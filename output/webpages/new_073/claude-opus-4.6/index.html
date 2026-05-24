@@ -1,0 +1,1276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DB Query Studio</title>
+<link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg-dark:#1e1e2e;--bg-panel:#252537;--bg-editor:#1a1a2e;--bg-sidebar:#202035;
+  --bg-tab:#2a2a42;--bg-tab-active:#33334d;--bg-hover:#33335a;--bg-input:#2d2d48;
+  --text-primary:#cdd6f4;--text-secondary:#a6adc8;--text-muted:#6c7086;
+  --accent:#89b4fa;--accent-dim:#45597a;--accent-green:#a6e3a1;--accent-yellow:#f9e2af;
+  --accent-red:#f38ba8;--accent-mauve:#cba6f7;--accent-teal:#94e2d5;--accent-peach:#fab387;
+  --border:#313244;--border-light:#45475a;
+  --radius:6px;--radius-sm:4px;
+  --shadow:0 2px 10px rgba(0,0,0,.3);
+  --font-mono:'Cascadia Code','Fira Code','JetBrains Mono','Consolas',monospace;
+  --font-ui:'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
+}
+html,body{height:100%;font-family:var(--font-ui);background:var(--bg-dark);color:var(--text-primary);overflow:hidden;font-size:13px}
+
+/* ===== LAYOUT ===== */
+.app{display:flex;flex-direction:column;height:100vh}
+.toolbar{display:flex;align-items:center;gap:10px;padding:6px 12px;background:var(--bg-panel);border-bottom:1px solid var(--border);flex-shrink:0}
+.toolbar .logo{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;color:var(--accent);margin-right:8px}
+.toolbar .logo i{font-size:18px}
+.main{display:flex;flex:1;overflow:hidden}
+
+/* ===== TOOLBAR BUTTONS ===== */
+.tb-btn{background:none;border:1px solid transparent;color:var(--text-secondary);padding:5px 10px;border-radius:var(--radius-sm);cursor:pointer;font-size:12px;display:flex;align-items:center;gap:5px;transition:.15s}
+.tb-btn:hover{background:var(--bg-hover);color:var(--text-primary);border-color:var(--border-light)}
+.tb-btn.primary{background:var(--accent);color:var(--bg-dark);font-weight:600;border-color:var(--accent)}
+.tb-btn.primary:hover{opacity:.85}
+.tb-divider{width:1px;height:20px;background:var(--border)}
+.tb-select{background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border);padding:4px 8px;border-radius:var(--radius-sm);font-size:12px;outline:none;cursor:pointer}
+.tb-select:focus{border-color:var(--accent)}
+
+/* ===== SIDEBAR ===== */
+.sidebar{width:280px;min-width:200px;background:var(--bg-sidebar);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0;position:relative;transition:width .2s}
+.sidebar.collapsed{width:40px;min-width:40px}
+.sidebar.collapsed .sidebar-content,.sidebar.collapsed .sidebar-header-text,.sidebar.collapsed .sidebar-search{display:none}
+.sidebar-header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--border);gap:6px}
+.sidebar-header-text{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden}
+.sidebar-toggle{background:none;border:none;color:var(--text-secondary);cursor:pointer;padding:4px;border-radius:var(--radius-sm);font-size:14px}
+.sidebar-toggle:hover{color:var(--text-primary);background:var(--bg-hover)}
+.sidebar-search{padding:8px 10px}
+.sidebar-search input{width:100%;background:var(--bg-input);border:1px solid var(--border);color:var(--text-primary);padding:5px 8px 5px 28px;border-radius:var(--radius-sm);font-size:12px;outline:none}
+.sidebar-search input:focus{border-color:var(--accent)}
+.sidebar-search{position:relative}
+.sidebar-search i{position:absolute;left:18px;top:50%;transform:translateY(-50%);color:var(--text-muted);font-size:11px}
+.sidebar-content{flex:1;overflow-y:auto;padding:4px 0}
+
+/* ===== TREE ===== */
+.tree-node{user-select:none}
+.tree-label{display:flex;align-items:center;gap:6px;padding:4px 8px 4px calc(var(--depth,0)*16px + 8px);cursor:pointer;transition:background .1s;white-space:nowrap;font-size:12.5px}
+.tree-label:hover{background:var(--bg-hover)}
+.tree-label.selected{background:var(--accent-dim);color:var(--accent)}
+.tree-label .arrow{font-size:9px;width:14px;text-align:center;color:var(--text-muted);transition:transform .15s;flex-shrink:0}
+.tree-label .arrow.expanded{transform:rotate(90deg)}
+.tree-label .arrow.hidden{visibility:hidden}
+.tree-label .node-icon{font-size:13px;width:16px;text-align:center;flex-shrink:0}
+.tree-label .node-text{overflow:hidden;text-overflow:ellipsis}
+.tree-label .node-badge{margin-left:auto;font-size:10px;color:var(--text-muted);background:var(--bg-dark);padding:1px 5px;border-radius:8px}
+.tree-children{overflow:hidden}
+.tree-children.collapsed{display:none}
+
+/* icon colors */
+.ic-db{color:var(--accent)}
+.ic-schema{color:var(--accent-mauve)}
+.ic-table{color:var(--accent-green)}
+.ic-view{color:var(--accent-teal)}
+.ic-col{color:var(--accent-yellow)}
+.ic-pk{color:var(--accent-peach)}
+.ic-fk{color:var(--accent-red)}
+.ic-idx{color:var(--accent-mauve)}
+.ic-func{color:var(--accent-teal)}
+.ic-proc{color:var(--accent-peach)}
+
+/* ===== RESIZE HANDLE ===== */
+.resize-handle{width:4px;cursor:col-resize;background:transparent;position:absolute;right:0;top:0;bottom:0;z-index:5}
+.resize-handle:hover,.resize-handle.active{background:var(--accent)}
+
+/* ===== WORKSPACE ===== */
+.workspace{flex:1;display:flex;flex-direction:column;overflow:hidden}
+
+/* ===== TABS ===== */
+.tab-bar{display:flex;align-items:center;background:var(--bg-panel);border-bottom:1px solid var(--border);flex-shrink:0;overflow-x:auto;scrollbar-width:none}
+.tab-bar::-webkit-scrollbar{display:none}
+.tab{display:flex;align-items:center;gap:6px;padding:7px 14px;cursor:pointer;border-right:1px solid var(--border);font-size:12.5px;color:var(--text-secondary);white-space:nowrap;min-width:0;position:relative;transition:.1s}
+.tab:hover{background:var(--bg-tab);color:var(--text-primary)}
+.tab.active{background:var(--bg-tab-active);color:var(--text-primary);box-shadow:inset 0 2px 0 var(--accent)}
+.tab .tab-icon{font-size:11px;color:var(--accent)}
+.tab .tab-close{opacity:0;font-size:10px;padding:2px 4px;border-radius:3px;transition:.1s}
+.tab:hover .tab-close{opacity:.6}
+.tab .tab-close:hover{opacity:1;background:var(--accent-red);color:#fff}
+.tab-dot{width:6px;height:6px;border-radius:50%;background:var(--accent-yellow);flex-shrink:0}
+.tab-add{padding:7px 12px;cursor:pointer;color:var(--text-muted);font-size:14px;border-right:1px solid var(--border);transition:.1s}
+.tab-add:hover{color:var(--accent);background:var(--bg-tab)}
+
+/* ===== SPLIT PANE (editor / results) ===== */
+.split-container{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.editor-pane{height:40%;min-height:80px;display:flex;flex-direction:column;position:relative;background:var(--bg-editor)}
+.h-resize{height:5px;cursor:row-resize;background:var(--border);flex-shrink:0;transition:background .15s}
+.h-resize:hover,.h-resize.active{background:var(--accent)}
+.result-pane{flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--bg-dark)}
+
+/* ===== EDITOR ===== */
+.editor-area{flex:1;display:flex;overflow:hidden}
+.line-numbers{padding:10px 0;text-align:right;color:var(--text-muted);font-family:var(--font-mono);font-size:13px;line-height:1.55;background:var(--bg-editor);border-right:1px solid var(--border);user-select:none;overflow:hidden;min-width:40px;padding-right:8px;padding-left:8px}
+.code-input{flex:1;background:transparent;color:var(--text-primary);border:none;resize:none;padding:10px 12px;font-family:var(--font-mono);font-size:13px;line-height:1.55;outline:none;tab-size:2;overflow:auto;white-space:pre;word-wrap:off}
+.code-input::placeholder{color:var(--text-muted)}
+.editor-status{display:flex;align-items:center;justify-content:space-between;padding:3px 10px;background:var(--bg-panel);border-top:1px solid var(--border);font-size:11px;color:var(--text-muted);flex-shrink:0}
+
+/* ===== RESULT TABLE ===== */
+.result-toolbar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--bg-panel);border-bottom:1px solid var(--border);flex-shrink:0}
+.result-toolbar .result-info{font-size:12px;color:var(--text-secondary)}
+.result-toolbar .result-info b{color:var(--accent-green);font-weight:600}
+.result-toolbar .result-info .err{color:var(--accent-red)}
+.result-tabs{display:flex;gap:2px;margin-right:auto}
+.result-tab{padding:3px 10px;border-radius:var(--radius-sm);cursor:pointer;font-size:11.5px;color:var(--text-muted);transition:.1s}
+.result-tab:hover{color:var(--text-primary);background:var(--bg-hover)}
+.result-tab.active{color:var(--accent);background:var(--accent-dim)}
+.table-wrap{flex:1;overflow:auto}
+table.data-table{width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:12.5px}
+table.data-table thead{position:sticky;top:0;z-index:2}
+table.data-table th{background:var(--bg-panel);color:var(--text-secondary);font-weight:600;padding:6px 12px;text-align:left;border-bottom:2px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;position:relative}
+table.data-table th:hover{color:var(--text-primary);background:var(--bg-hover)}
+table.data-table th .sort-icon{margin-left:4px;font-size:10px;color:var(--accent)}
+table.data-table td{padding:5px 12px;border-bottom:1px solid var(--border);white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis}
+table.data-table tr:hover td{background:rgba(137,180,250,.06)}
+table.data-table tr.selected td{background:rgba(137,180,250,.12)}
+td.null-val{color:var(--text-muted);font-style:italic}
+td.num-val{color:var(--accent-mauve);text-align:right}
+
+/* ===== MESSAGES ===== */
+.message-panel{flex:1;display:flex;flex-direction:column;padding:16px;overflow-y:auto}
+.msg-item{padding:8px 12px;border-radius:var(--radius-sm);margin-bottom:6px;font-size:12.5px;display:flex;align-items:flex-start;gap:8px}
+.msg-item i{margin-top:2px}
+.msg-success{background:rgba(166,227,161,.08);color:var(--accent-green)}
+.msg-error{background:rgba(243,139,168,.08);color:var(--accent-red)}
+.msg-info{background:rgba(137,180,250,.08);color:var(--accent)}
+.msg-time{color:var(--text-muted);font-size:11px;margin-left:auto;white-space:nowrap}
+
+/* ===== CONTEXT MENU ===== */
+.ctx-menu{position:fixed;background:var(--bg-panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:4px;z-index:100;min-width:180px}
+.ctx-menu-item{padding:6px 12px;cursor:pointer;border-radius:var(--radius-sm);font-size:12.5px;display:flex;align-items:center;gap:8px;color:var(--text-primary)}
+.ctx-menu-item:hover{background:var(--bg-hover)}
+.ctx-menu-item i{width:16px;text-align:center;color:var(--text-muted);font-size:12px}
+.ctx-menu-sep{height:1px;background:var(--border);margin:4px 8px}
+
+/* ===== MODAL ===== */
+.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;display:flex;align-items:center;justify-content:center}
+.modal{background:var(--bg-panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);width:420px;max-width:90vw}
+.modal-header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border);font-weight:600}
+.modal-body{padding:16px}
+.modal-footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--border)}
+
+/* ===== STATUS BAR ===== */
+.status-bar{display:flex;align-items:center;justify-content:space-between;padding:3px 12px;background:var(--bg-panel);border-top:1px solid var(--border);font-size:11px;color:var(--text-muted);flex-shrink:0}
+.status-bar .status-left,.status-bar .status-right{display:flex;align-items:center;gap:12px}
+.status-dot{width:7px;height:7px;border-radius:50%;background:var(--accent-green);box-shadow:0 0 4px var(--accent-green)}
+.status-dot.disconnected{background:var(--accent-red);box-shadow:0 0 4px var(--accent-red)}
+
+/* ===== SCROLLBAR ===== */
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border-light);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}
+::-webkit-scrollbar-corner{background:transparent}
+
+/* ===== ANIMATIONS ===== */
+@keyframes fadeIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.fade-in{animation:fadeIn .15s ease-out}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spinner{animation:spin .8s linear infinite}
+
+/* ===== EMPTY STATE ===== */
+.empty-state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--text-muted);gap:8px}
+.empty-state i{font-size:32px;opacity:.3}
+.empty-state p{font-size:13px}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <!-- Toolbar -->
+  <div class="toolbar">
+    <div class="logo"><i class="fas fa-database"></i> DB Query Studio</div>
+    <div class="tb-divider"></div>
+    <select class="tb-select" id="dbSelect" onchange="switchDatabase(this.value)">
+      <option value="ecommerce">ecommerce_db</option>
+      <option value="analytics">analytics_db</option>
+      <option value="hr">hr_management</option>
+    </select>
+    <div class="tb-divider"></div>
+    <button class="tb-btn" onclick="addTab()" title="新建查询 (Ctrl+T)"><i class="fas fa-plus"></i> 新建查询</button>
+    <button class="tb-btn primary" onclick="executeQuery()" title="执行 (Ctrl+Enter / F5)"><i class="fas fa-play"></i> 执行</button>
+    <button class="tb-btn" onclick="executeSelectedQuery()" title="执行选中"><i class="fas fa-play-circle"></i> 执行选中</button>
+    <div class="tb-divider"></div>
+    <button class="tb-btn" onclick="formatSQL()" title="格式化"><i class="fas fa-align-left"></i> 格式化</button>
+    <button class="tb-btn" onclick="clearEditor()" title="清空"><i class="fas fa-eraser"></i></button>
+    <div style="flex:1"></div>
+    <button class="tb-btn" onclick="exportResults()" title="导出"><i class="fas fa-download"></i> 导出</button>
+    <button class="tb-btn" id="historyBtn" onclick="showHistory()" title="历史"><i class="fas fa-history"></i></button>
+  </div>
+
+  <div class="main">
+    <!-- Sidebar -->
+    <div class="sidebar" id="sidebar">
+      <div class="resize-handle" id="sidebarResize"></div>
+      <div class="sidebar-header">
+        <span class="sidebar-header-text"><i class="fas fa-sitemap" style="margin-right:6px;color:var(--accent)"></i>对象浏览器</span>
+        <button class="sidebar-toggle" onclick="toggleSidebar()" title="折叠"><i class="fas fa-chevron-left"></i></button>
+      </div>
+      <div class="sidebar-search">
+        <i class="fas fa-search"></i>
+        <input type="text" id="treeSearch" placeholder="搜索表、视图、列..." oninput="filterTree(this.value)">
+      </div>
+      <div class="sidebar-content" id="treeContainer"></div>
+    </div>
+
+    <!-- Workspace -->
+    <div class="workspace">
+      <!-- Tab Bar -->
+      <div class="tab-bar" id="tabBar"></div>
+
+      <!-- Split Container -->
+      <div class="split-container">
+        <div class="editor-pane" id="editorPane">
+          <div class="editor-area">
+            <div class="line-numbers" id="lineNumbers">1</div>
+            <textarea class="code-input" id="codeInput" placeholder="-- 输入 SQL 查询语句...&#10;-- Ctrl+Enter 执行 | Ctrl+T 新建标签&#10;-- 双击树节点中的表名可自动生成 SELECT 语句" spellcheck="false"></textarea>
+          </div>
+          <div class="editor-status">
+            <span id="cursorPos">行 1, 列 1</span>
+            <span id="selectionInfo"></span>
+            <span>UTF-8 | SQL</span>
+          </div>
+        </div>
+        <div class="h-resize" id="hResize"></div>
+        <div class="result-pane" id="resultPane">
+          <div class="result-toolbar" id="resultToolbar">
+            <div class="result-tabs">
+              <div class="result-tab active" onclick="switchResultView('grid')"><i class="fas fa-table"></i> 结果</div>
+              <div class="result-tab" onclick="switchResultView('messages')"><i class="fas fa-comment-dots"></i> 消息</div>
+            </div>
+            <span class="result-info" id="resultInfo"></span>
+            <button class="tb-btn" onclick="copyResults()" title="复制结果"><i class="fas fa-copy"></i></button>
+          </div>
+          <div class="table-wrap" id="gridView">
+            <div class="empty-state">
+              <i class="fas fa-inbox"></i>
+              <p>执行查询以查看结果</p>
+            </div>
+          </div>
+          <div class="message-panel" id="messageView" style="display:none"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Status Bar -->
+  <div class="status-bar">
+    <div class="status-left">
+      <span style="display:flex;align-items:center;gap:5px"><span class="status-dot" id="statusDot"></span> <span id="connStatus">已连接</span></span>
+      <span id="statusDb">ecommerce_db</span>
+    </div>
+    <div class="status-right">
+      <span id="statusRows"></span>
+      <span id="statusTime"></span>
+    </div>
+  </div>
+</div>
+
+<!-- Context Menu (hidden) -->
+<div class="ctx-menu" id="ctxMenu" style="display:none"></div>
+
+<script>
+// ============================================================
+//  DATA LAYER — mock databases
+// ============================================================
+const DATABASES = {
+  ecommerce: {
+    name: 'ecommerce_db',
+    schemas: [{
+      name: 'public',
+      tables: [
+        { name: 'users', columns: [
+          {name:'id',type:'INT',pk:true},{name:'username',type:'VARCHAR(50)'},{name:'email',type:'VARCHAR(100)'},
+          {name:'created_at',type:'TIMESTAMP'},{name:'status',type:'VARCHAR(20)'},{name:'age',type:'INT'}
+        ], indices:['idx_users_email','idx_users_username'] },
+        { name: 'products', columns: [
+          {name:'id',type:'INT',pk:true},{name:'name',type:'VARCHAR(200)'},{name:'category_id',type:'INT',fk:'categories.id'},
+          {name:'price',type:'DECIMAL(10,2)'},{name:'stock',type:'INT'},{name:'created_at',type:'TIMESTAMP'}
+        ], indices:['idx_products_category','idx_products_price'] },
+        { name: 'orders', columns: [
+          {name:'id',type:'INT',pk:true},{name:'user_id',type:'INT',fk:'users.id'},{name:'total_amount',type:'DECIMAL(10,2)'},
+          {name:'status',type:'VARCHAR(20)'},{name:'order_date',type:'TIMESTAMP'},{name:'shipping_address',type:'TEXT'}
+        ], indices:['idx_orders_user','idx_orders_date'] },
+        { name: 'order_items', columns: [
+          {name:'id',type:'INT',pk:true},{name:'order_id',type:'INT',fk:'orders.id'},{name:'product_id',type:'INT',fk:'products.id'},
+          {name:'quantity',type:'INT'},{name:'unit_price',type:'DECIMAL(10,2)'}
+        ], indices:['idx_oi_order'] },
+        { name: 'categories', columns: [
+          {name:'id',type:'INT',pk:true},{name:'name',type:'VARCHAR(100)'},{name:'parent_id',type:'INT',fk:'categories.id'},
+          {name:'description',type:'TEXT'}
+        ], indices:[] }
+      ],
+      views: ['v_order_summary','v_product_stats','v_user_activity'],
+      functions: ['fn_calc_discount','fn_format_currency'],
+      procedures: ['sp_process_order','sp_update_inventory','sp_generate_report']
+    }]
+  },
+  analytics: {
+    name: 'analytics_db',
+    schemas: [{
+      name: 'public',
+      tables: [
+        { name: 'events', columns: [
+          {name:'id',type:'BIGINT',pk:true},{name:'event_type',type:'VARCHAR(50)'},{name:'user_id',type:'INT'},
+          {name:'payload',type:'JSONB'},{name:'created_at',type:'TIMESTAMP'}
+        ], indices:['idx_events_type','idx_events_user','idx_events_time'] },
+        { name: 'sessions', columns: [
+          {name:'id',type:'UUID',pk:true},{name:'user_id',type:'INT'},{name:'start_time',type:'TIMESTAMP'},
+          {name:'end_time',type:'TIMESTAMP'},{name:'duration_s',type:'INT'},{name:'device',type:'VARCHAR(50)'}
+        ], indices:['idx_sessions_user'] },
+        { name: 'page_views', columns: [
+          {name:'id',type:'BIGINT',pk:true},{name:'session_id',type:'UUID',fk:'sessions.id'},{name:'url',type:'TEXT'},
+          {name:'referrer',type:'TEXT'},{name:'view_time',type:'TIMESTAMP'}
+        ], indices:['idx_pv_session','idx_pv_time'] }
+      ],
+      views: ['v_daily_metrics','v_funnel_analysis'],
+      functions: ['fn_session_duration','fn_bounce_rate'],
+      procedures: ['sp_aggregate_daily','sp_cleanup_old']
+    }]
+  },
+  hr: {
+    name: 'hr_management',
+    schemas: [{
+      name: 'public',
+      tables: [
+        { name: 'employees', columns: [
+          {name:'id',type:'INT',pk:true},{name:'first_name',type:'VARCHAR(50)'},{name:'last_name',type:'VARCHAR(50)'},
+          {name:'department_id',type:'INT',fk:'departments.id'},{name:'hire_date',type:'DATE'},
+          {name:'salary',type:'DECIMAL(10,2)'},{name:'manager_id',type:'INT',fk:'employees.id'}
+        ], indices:['idx_emp_dept','idx_emp_manager'] },
+        { name: 'departments', columns: [
+          {name:'id',type:'INT',pk:true},{name:'name',type:'VARCHAR(100)'},{name:'location',type:'VARCHAR(100)'},
+          {name:'budget',type:'DECIMAL(12,2)'}
+        ], indices:[] },
+        { name: 'attendance', columns: [
+          {name:'id',type:'INT',pk:true},{name:'employee_id',type:'INT',fk:'employees.id'},
+          {name:'date',type:'DATE'},{name:'check_in',type:'TIME'},{name:'check_out',type:'TIME'},
+          {name:'status',type:'VARCHAR(20)'}
+        ], indices:['idx_att_emp','idx_att_date'] }
+      ],
+      views: ['v_dept_summary','v_salary_report'],
+      functions: ['fn_years_employed'],
+      procedures: ['sp_payroll_calc','sp_transfer_employee']
+    }]
+  }
+};
+
+// Mock data generation
+function generateMockData(tableName, db) {
+  const schema = DATABASES[db]?.schemas[0];
+  const tbl = schema?.tables.find(t => t.name === tableName);
+  if (!tbl) return { columns: [], rows: [] };
+
+  const cols = tbl.columns.map(c => c.name);
+  const rows = [];
+  const N = 20 + Math.floor(Math.random() * 30);
+
+  const names = ['Alice','Bob','Charlie','Diana','Eve','Frank','Grace','Helen','Ivan','Julia','Kevin','Lily','Mike','Nancy','Oscar'];
+  const lastNames = ['Smith','Johnson','Williams','Brown','Jones','Garcia','Miller','Davis','Rodriguez','Martinez'];
+  const emails = n => `${n.toLowerCase()}@example.com`;
+  const statuses = ['active','inactive','pending','suspended'];
+  const orderStatuses = ['completed','processing','shipped','cancelled','returned'];
+  const categories = ['Electronics','Books','Clothing','Home','Sports','Toys','Food','Beauty'];
+  const devices = ['Desktop','Mobile','Tablet'];
+  const depts = ['Engineering','Marketing','Sales','HR','Finance','Operations'];
+  const locations = ['New York','San Francisco','London','Tokyo','Berlin','Singapore'];
+  const attStatuses = ['present','absent','late','half-day','remote'];
+  const eventTypes = ['page_view','click','purchase','signup','logout','search'];
+  const urls = ['/home','/products','/cart','/checkout','/profile','/search','/about','/blog'];
+
+  for (let i = 0; i < N; i++) {
+    const row = {};
+    cols.forEach(c => {
+      if (c === 'id') row[c] = i + 1;
+      else if (c === 'username') row[c] = names[i % names.length].toLowerCase() + (i+1);
+      else if (c === 'first_name') row[c] = names[i % names.length];
+      else if (c === 'last_name') row[c] = lastNames[i % lastNames.length];
+      else if (c === 'email') row[c] = emails(names[i % names.length] + (i+1));
+      else if (c === 'name' && tableName === 'products') row[c] = `Product ${String.fromCharCode(65+i%26)}-${1000+i}`;
+      else if (c === 'name' && tableName === 'categories') row[c] = categories[i % categories.length];
+      else if (c === 'name' && tableName === 'departments') row[c] = depts[i % depts.length];
+      else if (c === 'name') row[c] = `Item ${i+1}`;
+      else if (c === 'category_id' || c === 'department_id') row[c] = (i % 8) + 1;
+      else if (c === 'parent_id') row[c] = i === 0 ? null : Math.ceil(Math.random()*Math.max(1,i));
+      else if (c === 'price' || c === 'unit_price') row[c] = +(Math.random()*500+5).toFixed(2);
+      else if (c === 'total_amount') row[c] = +(Math.random()*2000+10).toFixed(2);
+      else if (c === 'salary') row[c] = +(50000+Math.random()*100000).toFixed(2);
+      else if (c === 'budget') row[c] = +(500000+Math.random()*2000000).toFixed(2);
+      else if (c === 'stock' || c === 'quantity') row[c] = Math.floor(Math.random()*200);
+      else if (c === 'age') row[c] = 18 + Math.floor(Math.random()*50);
+      else if (c === 'status' && tableName==='orders') row[c] = orderStatuses[i % orderStatuses.length];
+      else if (c === 'status' && tableName==='attendance') row[c] = attStatuses[i % attStatuses.length];
+      else if (c === 'status') row[c] = statuses[i % statuses.length];
+      else if (c === 'user_id' || c === 'employee_id') row[c] = (i % 15) + 1;
+      else if (c === 'order_id') row[c] = (i % 20) + 1;
+      else if (c === 'product_id') row[c] = (i % 25) + 1;
+      else if (c === 'session_id') row[c] = crypto.randomUUID().slice(0,8);
+      else if (c === 'manager_id') row[c] = i === 0 ? null : (i % 5) + 1;
+      else if (c.includes('date') || c === 'created_at' || c === 'hire_date' || c === 'start_time' || c === 'view_time') {
+        const d = new Date(2024, Math.floor(Math.random()*12), Math.floor(Math.random()*28)+1, Math.floor(Math.random()*24), Math.floor(Math.random()*60));
+        row[c] = d.toISOString().replace('T',' ').slice(0,19);
+      }
+      else if (c === 'end_time') {
+        const d = new Date(2024, Math.floor(Math.random()*12), Math.floor(Math.random()*28)+1, Math.floor(Math.random()*24), Math.floor(Math.random()*60));
+        row[c] = d.toISOString().replace('T',' ').slice(0,19);
+      }
+      else if (c === 'check_in') row[c] = `0${8+Math.floor(Math.random()*2)}:${String(Math.floor(Math.random()*60)).padStart(2,'0')}`;
+      else if (c === 'check_out') row[c] = `${17+Math.floor(Math.random()*3)}:${String(Math.floor(Math.random()*60)).padStart(2,'0')}`;
+      else if (c === 'date') { const d = new Date(2024,Math.floor(Math.random()*12),Math.floor(Math.random()*28)+1); row[c]=d.toISOString().slice(0,10); }
+      else if (c === 'duration_s') row[c] = Math.floor(Math.random()*3600);
+      else if (c === 'device') row[c] = devices[i % devices.length];
+      else if (c === 'location') row[c] = locations[i % locations.length];
+      else if (c === 'event_type') row[c] = eventTypes[i % eventTypes.length];
+      else if (c === 'url') row[c] = urls[i % urls.length];
+      else if (c === 'referrer') row[c] = Math.random()>.3 ? 'https://google.com' : null;
+      else if (c === 'payload') row[c] = JSON.stringify({action:eventTypes[i%eventTypes.length],value:Math.floor(Math.random()*100)});
+      else if (c === 'description') row[c] = `Description for item ${i+1}`;
+      else if (c === 'shipping_address') row[c] = `${100+i} Main St, City ${i%10}`;
+      else row[c] = `val_${i}`;
+    });
+    rows.push(row);
+  }
+  return { columns: cols, rows };
+}
+
+// ============================================================
+//  STATE
+// ============================================================
+let currentDb = 'ecommerce';
+let tabs = [];
+let activeTabId = null;
+let tabCounter = 0;
+let queryHistory = [];
+let sortState = { col: null, dir: 'asc' };
+let selectedTreeNode = null;
+
+// ============================================================
+//  TREE VIEW
+// ============================================================
+function buildTree() {
+  const db = DATABASES[currentDb];
+  const container = document.getElementById('treeContainer');
+  container.innerHTML = '';
+
+  const dbNode = createTreeNode(db.name, 'fa-database', 'ic-db', 0, true, () => {});
+  container.appendChild(dbNode.el);
+
+  db.schemas.forEach(schema => {
+    const sNode = createTreeNode(schema.name, 'fa-folder', 'ic-schema', 1, true);
+    dbNode.childrenEl.appendChild(sNode.el);
+
+    // Tables group
+    const tablesGroup = createTreeNode('Tables', 'fa-table', 'ic-table', 2, true, null, schema.tables.length);
+    sNode.childrenEl.appendChild(tablesGroup.el);
+
+    schema.tables.forEach(tbl => {
+      const tNode = createTreeNode(tbl.name, 'fa-table', 'ic-table', 3, true);
+      tNode.labelEl.addEventListener('dblclick', () => generateSelectForTable(tbl.name));
+      tNode.labelEl.addEventListener('contextmenu', e => showTableCtxMenu(e, tbl.name));
+      tablesGroup.childrenEl.appendChild(tNode.el);
+
+      // Columns
+      const colGroup = createTreeNode('Columns', 'fa-columns', 'ic-col', 4, false, null, tbl.columns.length);
+      tNode.childrenEl.appendChild(colGroup.el);
+      tbl.columns.forEach(col => {
+        const icon = col.pk ? 'fa-key' : col.fk ? 'fa-link' : 'fa-minus';
+        const iconClass = col.pk ? 'ic-pk' : col.fk ? 'ic-fk' : 'ic-col';
+        const cNode = createTreeNode(`${col.name}  ${col.type}`, icon, iconClass, 5, false);
+        cNode.labelEl.classList.add('leaf');
+        colGroup.childrenEl.appendChild(cNode.el);
+      });
+
+      // Indices
+      if (tbl.indices.length) {
+        const idxGroup = createTreeNode('Indexes', 'fa-bolt', 'ic-idx', 4, false, null, tbl.indices.length);
+        tNode.childrenEl.appendChild(idxGroup.el);
+        tbl.indices.forEach(idx => {
+          const iNode = createTreeNode(idx, 'fa-bolt', 'ic-idx', 5, false);
+          iNode.labelEl.classList.add('leaf');
+          idxGroup.childrenEl.appendChild(iNode.el);
+        });
+      }
+    });
+
+    // Views
+    if (schema.views.length) {
+      const viewsGroup = createTreeNode('Views', 'fa-eye', 'ic-view', 2, false, null, schema.views.length);
+      sNode.childrenEl.appendChild(viewsGroup.el);
+      schema.views.forEach(v => {
+        const vn = createTreeNode(v, 'fa-eye', 'ic-view', 3, false);
+        vn.labelEl.classList.add('leaf');
+        viewsGroup.childrenEl.appendChild(vn.el);
+      });
+    }
+
+    // Functions
+    if (schema.functions.length) {
+      const fnGroup = createTreeNode('Functions', 'fa-code', 'ic-func', 2, false, null, schema.functions.length);
+      sNode.childrenEl.appendChild(fnGroup.el);
+      schema.functions.forEach(f => {
+        const fn = createTreeNode(f+'()', 'fa-code', 'ic-func', 3, false);
+        fn.labelEl.classList.add('leaf');
+        fnGroup.childrenEl.appendChild(fn.el);
+      });
+    }
+
+    // Procedures
+    if (schema.procedures.length) {
+      const prGroup = createTreeNode('Procedures', 'fa-cogs', 'ic-proc', 2, false, null, schema.procedures.length);
+      sNode.childrenEl.appendChild(prGroup.el);
+      schema.procedures.forEach(p => {
+        const pn = createTreeNode(p+'()', 'fa-cogs', 'ic-proc', 3, false);
+        pn.labelEl.classList.add('leaf');
+        prGroup.childrenEl.appendChild(pn.el);
+      });
+    }
+  });
+}
+
+function createTreeNode(text, icon, iconClass, depth, expanded, onClick, badge) {
+  const el = document.createElement('div');
+  el.className = 'tree-node';
+  el.dataset.text = text.toLowerCase();
+
+  const isLeaf = el.querySelector('.leaf') !== null || (iconClass && ['ic-col','ic-pk','ic-fk'].includes(iconClass) && depth >= 5);
+
+  const label = document.createElement('div');
+  label.className = 'tree-label';
+  label.style.setProperty('--depth', depth);
+
+  const hasChildren = !['ic-pk','ic-fk'].includes(iconClass) || depth < 5;
+
+  const arrowSpan = document.createElement('span');
+  arrowSpan.className = 'arrow' + (expanded ? ' expanded' : '');
+  arrowSpan.innerHTML = '<i class="fas fa-chevron-right"></i>';
+
+  const iconSpan = document.createElement('span');
+  iconSpan.className = `node-icon ${iconClass}`;
+  iconSpan.innerHTML = `<i class="fas ${icon}"></i>`;
+
+  const textSpan = document.createElement('span');
+  textSpan.className = 'node-text';
+  textSpan.textContent = text;
+
+  label.appendChild(arrowSpan);
+  label.appendChild(iconSpan);
+  label.appendChild(textSpan);
+
+  if (badge !== undefined) {
+    const b = document.createElement('span');
+    b.className = 'node-badge';
+    b.textContent = badge;
+    label.appendChild(b);
+  }
+
+  const childrenEl = document.createElement('div');
+  childrenEl.className = 'tree-children' + (expanded ? '' : ' collapsed');
+
+  label.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isExpanded = arrowSpan.classList.contains('expanded');
+    arrowSpan.classList.toggle('expanded');
+    childrenEl.classList.toggle('collapsed');
+    // select
+    document.querySelectorAll('.tree-label.selected').forEach(l=>l.classList.remove('selected'));
+    label.classList.add('selected');
+    selectedTreeNode = text;
+    if (onClick) onClick();
+  });
+
+  el.appendChild(label);
+  el.appendChild(childrenEl);
+
+  return { el, labelEl: label, childrenEl, arrowSpan };
+}
+
+function filterTree(query) {
+  const q = query.toLowerCase().trim();
+  const nodes = document.querySelectorAll('.tree-node');
+  if (!q) {
+    nodes.forEach(n => n.style.display = '');
+    return;
+  }
+  nodes.forEach(n => {
+    const match = n.dataset.text && n.dataset.text.includes(q);
+    n.style.display = match ? '' : 'none';
+    if (match) {
+      let parent = n.parentElement;
+      while (parent) {
+        if (parent.classList && parent.classList.contains('tree-node')) parent.style.display = '';
+        if (parent.classList && parent.classList.contains('tree-children')) parent.classList.remove('collapsed');
+        parent = parent.parentElement;
+      }
+    }
+  });
+}
+
+// ============================================================
+//  TABS
+// ============================================================
+function addTab(title, sql) {
+  tabCounter++;
+  const id = 'tab_' + tabCounter;
+  const tab = {
+    id,
+    title: title || `查询 ${tabCounter}`,
+    sql: sql || '',
+    results: null,
+    messages: [],
+    modified: false,
+    resultView: 'grid',
+    sortState: { col: null, dir: 'asc' }
+  };
+  tabs.push(tab);
+  activateTab(id);
+  renderTabs();
+  return id;
+}
+
+function activateTab(id) {
+  // save current
+  if (activeTabId) {
+    const cur = tabs.find(t => t.id === activeTabId);
+    if (cur) {
+      cur.sql = document.getElementById('codeInput').value;
+    }
+  }
+  activeTabId = id;
+  const tab = tabs.find(t => t.id === id);
+  if (!tab) return;
+  document.getElementById('codeInput').value = tab.sql;
+  sortState = tab.sortState;
+  updateLineNumbers();
+  renderTabs();
+  if (tab.results) {
+    renderResults(tab.results, false);
+  } else {
+    document.getElementById('gridView').innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i><p>执行查询以查看结果</p></div>';
+    document.getElementById('resultInfo').innerHTML = '';
+  }
+  renderMessages(tab.messages);
+  switchResultView(tab.resultView);
+}
+
+function closeTab(id, e) {
+  if (e) e.stopPropagation();
+  const idx = tabs.findIndex(t => t.id === id);
+  if (idx === -1) return;
+  tabs.splice(idx, 1);
+  if (tabs.length === 0) {
+    addTab();
+    return;
+  }
+  if (activeTabId === id) {
+    const newIdx = Math.min(idx, tabs.length - 1);
+    activateTab(tabs[newIdx].id);
+  }
+  renderTabs();
+}
+
+function renderTabs() {
+  const bar = document.getElementById('tabBar');
+  bar.innerHTML = '';
+  tabs.forEach(tab => {
+    const div = document.createElement('div');
+    div.className = 'tab' + (tab.id === activeTabId ? ' active' : '');
+    div.onclick = () => activateTab(tab.id);
+    div.innerHTML = `
+      <i class="fas fa-code tab-icon"></i>
+      ${tab.modified ? '<span class="tab-dot"></span>' : ''}
+      <span>${tab.title}</span>
+      <span class="tab-close" onclick="closeTab('${tab.id}',event)"><i class="fas fa-times"></i></span>
+    `;
+    bar.appendChild(div);
+  });
+  const addBtn = document.createElement('div');
+  addBtn.className = 'tab-add';
+  addBtn.innerHTML = '<i class="fas fa-plus"></i>';
+  addBtn.onclick = () => addTab();
+  bar.appendChild(addBtn);
+}
+
+// ============================================================
+//  EDITOR HELPERS
+// ============================================================
+function updateLineNumbers() {
+  const textarea = document.getElementById('codeInput');
+  const lines = textarea.value.split('\n').length;
+  const nums = Array.from({length: lines}, (_, i) => i + 1).join('\n');
+  document.getElementById('lineNumbers').textContent = nums;
+}
+
+function updateCursorPos() {
+  const ta = document.getElementById('codeInput');
+  const val = ta.value.substring(0, ta.selectionStart);
+  const line = val.split('\n').length;
+  const col = val.split('\n').pop().length + 1;
+  document.getElementById('cursorPos').textContent = `行 ${line}, 列 ${col}`;
+  const selLen = Math.abs(ta.selectionEnd - ta.selectionStart);
+  document.getElementById('selectionInfo').textContent = selLen ? `已选 ${selLen} 字符` : '';
+}
+
+// ============================================================
+//  SQL EXECUTION
+// ============================================================
+function executeQuery() {
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (!tab) return;
+  const sql = document.getElementById('codeInput').value.trim();
+  if (!sql) return;
+  tab.sql = sql;
+  tab.modified = true;
+  runSQL(sql, tab);
+}
+
+function executeSelectedQuery() {
+  const ta = document.getElementById('codeInput');
+  const sel = ta.value.substring(ta.selectionStart, ta.selectionEnd).trim();
+  if (!sel) { executeQuery(); return; }
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (!tab) return;
+  runSQL(sel, tab);
+}
+
+function runSQL(sql, tab) {
+  const startTime = performance.now();
+
+  // Parse the SQL to determine action
+  const upper = sql.toUpperCase().trim();
+  const timestamp = new Date().toLocaleTimeString();
+
+  // Add to history
+  queryHistory.unshift({ sql, db: currentDb, time: new Date().toISOString(), duration: 0 });
+  if (queryHistory.length > 50) queryHistory.pop();
+
+  // Simulate query
+  setTimeout(() => {
+    const elapsed = performance.now() - startTime;
+    queryHistory[0].duration = elapsed;
+
+    if (upper.startsWith('SELECT') || upper.startsWith('WITH') || upper.startsWith('SHOW') || upper.startsWith('DESCRIBE') || upper.startsWith('DESC')) {
+      // Extract table name
+      const tableMatch = sql.match(/FROM\s+["'`]?(\w+)["'`]?/i) || sql.match(/DESCRIBE\s+["'`]?(\w+)["'`]?/i) || sql.match(/DESC\s+["'`]?(\w+)["'`]?/i);
+      const tableName = tableMatch ? tableMatch[1] : DATABASES[currentDb].schemas[0].tables[0].name;
+      const data = generateMockData(tableName, currentDb);
+
+      // Handle LIMIT
+      const limitMatch = sql.match(/LIMIT\s+(\d+)/i);
+      if (limitMatch) {
+        data.rows = data.rows.slice(0, parseInt(limitMatch[1]));
+      }
+
+      // Handle WHERE (simple simulation — filter randomly to show fewer rows)
+      if (/WHERE/i.test(sql) && !limitMatch) {
+        const keep = Math.max(3, Math.floor(data.rows.length * 0.4));
+        data.rows = data.rows.slice(0, keep);
+      }
+
+      // Handle COUNT(*)
+      if (/COUNT\s*\(\s*\*\s*\)/i.test(sql)) {
+        data.columns = ['count'];
+        data.rows = [{ count: Math.floor(Math.random()*10000)+100 }];
+      }
+
+      tab.results = data;
+      tab.sortState = { col: null, dir: 'asc' };
+      sortState = tab.sortState;
+      tab.messages.push({ type: 'success', text: `查询成功: 返回 ${data.rows.length} 行 (${elapsed.toFixed(1)}ms)`, time: timestamp });
+      renderResults(data, true);
+      document.getElementById('statusRows').textContent = `${data.rows.length} 行`;
+      document.getElementById('statusTime').textContent = `${elapsed.toFixed(1)}ms`;
+    } else if (upper.startsWith('INSERT')) {
+      const affected = Math.floor(Math.random()*5)+1;
+      tab.messages.push({ type: 'success', text: `插入成功: 影响 ${affected} 行 (${elapsed.toFixed(1)}ms)`, time: timestamp });
+      tab.results = null;
+      document.getElementById('gridView').innerHTML = '<div class="empty-state"><i class="fas fa-check-circle" style="color:var(--accent-green)"></i><p>插入操作完成</p></div>';
+      document.getElementById('resultInfo').innerHTML = `<b>${affected}</b> 行受影响 | ${elapsed.toFixed(1)}ms`;
+    } else if (upper.startsWith('UPDATE')) {
+      const affected = Math.floor(Math.random()*10)+1;
+      tab.messages.push({ type: 'success', text: `更新成功: 影响 ${affected} 行 (${elapsed.toFixed(1)}ms)`, time: timestamp });
+      tab.results = null;
+      document.getElementById('gridView').innerHTML = '<div class="empty-state"><i class="fas fa-check-circle" style="color:var(--accent-green)"></i><p>更新操作完成</p></div>';
+      document.getElementById('resultInfo').innerHTML = `<b>${affected}</b> 行受影响 | ${elapsed.toFixed(1)}ms`;
+    } else if (upper.startsWith('DELETE')) {
+      const affected = Math.floor(Math.random()*8)+1;
+      tab.messages.push({ type: 'success', text: `删除成功: 影响 ${affected} 行 (${elapsed.toFixed(1)}ms)`, time: timestamp });
+      tab.results = null;
+      document.getElementById('gridView').innerHTML = '<div class="empty-state"><i class="fas fa-check-circle" style="color:var(--accent-green)"></i><p>删除操作完成</p></div>';
+      document.getElementById('resultInfo').innerHTML = `<b>${affected}</b> 行受影响 | ${elapsed.toFixed(1)}ms`;
+    } else if (upper.startsWith('CREATE') || upper.startsWith('ALTER') || upper.startsWith('DROP')) {
+      tab.messages.push({ type: 'success', text: `DDL 执行成功 (${elapsed.toFixed(1)}ms)`, time: timestamp });
+      tab.results = null;
+      document.getElementById('gridView').innerHTML = '<div class="empty-state"><i class="fas fa-check-circle" style="color:var(--accent-green)"></i><p>DDL 语句执行成功</p></div>';
+      document.getElementById('resultInfo').innerHTML = `执行完成 | ${elapsed.toFixed(1)}ms`;
+    } else {
+      // Unknown — simulate error for bad syntax
+      if (sql.length < 4 || /^[^a-zA-Z]/.test(sql)) {
+        tab.messages.push({ type: 'error', text: `语法错误: 无法解析查询语句 - "${sql.slice(0,50)}"`, time: timestamp });
+        document.getElementById('gridView').innerHTML = '<div class="empty-state"><i class="fas fa-exclamation-triangle" style="color:var(--accent-red)"></i><p>查询执行失败，请检查 SQL 语法</p></div>';
+        document.getElementById('resultInfo').innerHTML = '<span class="err">执行失败</span>';
+      } else {
+        tab.messages.push({ type: 'success', text: `语句执行成功 (${elapsed.toFixed(1)}ms)`, time: timestamp });
+        document.getElementById('gridView').innerHTML = '<div class="empty-state"><i class="fas fa-check-circle" style="color:var(--accent-green)"></i><p>语句执行成功</p></div>';
+        document.getElementById('resultInfo').innerHTML = `执行完成 | ${elapsed.toFixed(1)}ms`;
+      }
+    }
+
+    renderMessages(tab.messages);
+    renderTabs();
+  }, 100 + Math.random() * 200);
+}
+
+// ============================================================
+//  RESULT RENDERING
+// ============================================================
+function renderResults(data, animate) {
+  if (!data || !data.columns.length) return;
+
+  const info = document.getElementById('resultInfo');
+  info.innerHTML = `<b>${data.rows.length}</b> 行 | ${data.columns.length} 列`;
+
+  const wrap = document.getElementById('gridView');
+  const table = document.createElement('table');
+  table.className = 'data-table' + (animate ? ' fade-in' : '');
+
+  // head
+  const thead = document.createElement('thead');
+  const hRow = document.createElement('tr');
+  const rowNumTh = document.createElement('th');
+  rowNumTh.textContent = '#';
+  rowNumTh.style.cssText = 'width:40px;text-align:center;cursor:default';
+  hRow.appendChild(rowNumTh);
+
+  data.columns.forEach(col => {
+    const th = document.createElement('th');
+    th.textContent = col;
+    if (sortState.col === col) {
+      th.innerHTML += ` <span class="sort-icon"><i class="fas fa-sort-${sortState.dir === 'asc' ? 'up' : 'down'}"></i></span>`;
+    }
+    th.onclick = () => sortBy(col, data);
+    hRow.appendChild(th);
+  });
+  thead.appendChild(hRow);
+  table.appendChild(thead);
+
+  // body
+  const tbody = document.createElement('tbody');
+  const sortedRows = [...data.rows];
+  if (sortState.col) {
+    sortedRows.sort((a, b) => {
+      let va = a[sortState.col], vb = b[sortState.col];
+      if (va === null || va === undefined) return 1;
+      if (vb === null || vb === undefined) return -1;
+      if (typeof va === 'number' && typeof vb === 'number') return sortState.dir === 'asc' ? va - vb : vb - va;
+      va = String(va); vb = String(vb);
+      return sortState.dir === 'asc' ? va.localeCompare(vb) : vb.localeCompare(va);
+    });
+  }
+
+  sortedRows.forEach((row, ri) => {
+    const tr = document.createElement('tr');
+    tr.onclick = () => {
+      document.querySelectorAll('.data-table tr.selected').forEach(r => r.classList.remove('selected'));
+      tr.classList.add('selected');
+    };
+    const numTd = document.createElement('td');
+    numTd.textContent = ri + 1;
+    numTd.style.cssText = 'text-align:center;color:var(--text-muted);width:40px';
+    tr.appendChild(numTd);
+
+    data.columns.forEach(col => {
+      const td = document.createElement('td');
+      const val = row[col];
+      if (val === null || val === undefined) {
+        td.textContent = 'NULL';
+        td.className = 'null-val';
+      } else if (typeof val === 'number') {
+        td.textContent = val;
+        td.className = 'num-val';
+      } else {
+        td.textContent = val;
+      }
+      td.title = val === null ? 'NULL' : String(val);
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+
+  wrap.innerHTML = '';
+  wrap.appendChild(table);
+}
+
+function sortBy(col, data) {
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (sortState.col === col) {
+    sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+  } else {
+    sortState.col = col;
+    sortState.dir = 'asc';
+  }
+  if (tab) tab.sortState = { ...sortState };
+  renderResults(data, false);
+}
+
+function renderMessages(msgs) {
+  const panel = document.getElementById('messageView');
+  panel.innerHTML = '';
+  msgs.forEach(m => {
+    const div = document.createElement('div');
+    div.className = `msg-item msg-${m.type} fade-in`;
+    const icon = m.type === 'success' ? 'fa-check-circle' : m.type === 'error' ? 'fa-times-circle' : 'fa-info-circle';
+    div.innerHTML = `<i class="fas ${icon}"></i><span>${m.text}</span><span class="msg-time">${m.time}</span>`;
+    panel.appendChild(div);
+  });
+  panel.scrollTop = panel.scrollHeight;
+}
+
+function switchResultView(view) {
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (tab) tab.resultView = view;
+  document.getElementById('gridView').style.display = view === 'grid' ? '' : 'none';
+  document.getElementById('messageView').style.display = view === 'messages' ? '' : 'none';
+  document.querySelectorAll('.result-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.result-tab').forEach(t => {
+    if ((view === 'grid' && t.textContent.includes('结果')) || (view === 'messages' && t.textContent.includes('消息')))
+      t.classList.add('active');
+  });
+}
+
+// ============================================================
+//  TOOLBAR ACTIONS
+// ============================================================
+function generateSelectForTable(name) {
+  const db = DATABASES[currentDb];
+  const tbl = db.schemas[0].tables.find(t => t.name === name);
+  if (!tbl) return;
+  const cols = tbl.columns.map(c => c.name).join(', ');
+  const sql = `SELECT ${cols}\nFROM ${name}\nLIMIT 100;`;
+  document.getElementById('codeInput').value = sql;
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (tab) { tab.sql = sql; tab.modified = true; }
+  updateLineNumbers();
+  renderTabs();
+}
+
+function formatSQL() {
+  const ta = document.getElementById('codeInput');
+  let sql = ta.value;
+  const keywords = ['SELECT','FROM','WHERE','AND','OR','ORDER BY','GROUP BY','HAVING','LIMIT','OFFSET',
+    'JOIN','LEFT JOIN','RIGHT JOIN','INNER JOIN','OUTER JOIN','CROSS JOIN','ON','INSERT INTO','VALUES',
+    'UPDATE','SET','DELETE FROM','CREATE TABLE','ALTER TABLE','DROP TABLE','AS','IN','NOT','NULL',
+    'IS','BETWEEN','LIKE','EXISTS','UNION','ALL','DISTINCT','CASE','WHEN','THEN','ELSE','END','WITH','INTO'];
+
+  // Uppercase keywords
+  keywords.forEach(kw => {
+    const re = new RegExp('\\b' + kw.replace(/ /g, '\\s+') + '\\b', 'gi');
+    sql = sql.replace(re, kw);
+  });
+
+  // Add newlines before major clauses
+  const majorClauses = ['SELECT','FROM','WHERE','ORDER BY','GROUP BY','HAVING','LIMIT','JOIN','LEFT JOIN','RIGHT JOIN','INNER JOIN','UNION','WITH','SET','VALUES','INTO'];
+  majorClauses.forEach(clause => {
+    const re = new RegExp('\\s+(' + clause.replace(/ /g, '\\s+') + ')\\b', 'gi');
+    sql = sql.replace(re, '\n' + clause);
+  });
+
+  // Indent sub-clauses
+  sql = sql.replace(/\n(AND|OR)\b/gi, (m, kw) => '\n  ' + kw.toUpperCase());
+
+  ta.value = sql.trim();
+  updateLineNumbers();
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (tab) { tab.sql = ta.value; tab.modified = true; renderTabs(); }
+}
+
+function clearEditor() {
+  document.getElementById('codeInput').value = '';
+  updateLineNumbers();
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (tab) { tab.sql = ''; }
+}
+
+function switchDatabase(db) {
+  currentDb = db;
+  document.getElementById('statusDb').textContent = DATABASES[db].name;
+  buildTree();
+}
+
+function toggleSidebar() {
+  const sb = document.getElementById('sidebar');
+  sb.classList.toggle('collapsed');
+  const icon = sb.querySelector('.sidebar-toggle i');
+  icon.className = sb.classList.contains('collapsed') ? 'fas fa-chevron-right' : 'fas fa-chevron-left';
+}
+
+function exportResults() {
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (!tab || !tab.results) {
+    showNotification('没有可导出的结果', 'info');
+    return;
+  }
+  const { columns, rows } = tab.results;
+  let csv = columns.join(',') + '\n';
+  rows.forEach(r => {
+    csv += columns.map(c => {
+      const v = r[c];
+      if (v === null || v === undefined) return '';
+      const s = String(v);
+      return s.includes(',') || s.includes('"') ? `"${s.replace(/"/g,'""')}"` : s;
+    }).join(',') + '\n';
+  });
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `query_result_${Date.now()}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showNotification('CSV 文件已导出', 'success');
+}
+
+function copyResults() {
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (!tab || !tab.results) return;
+  const { columns, rows } = tab.results;
+  let text = columns.join('\t') + '\n';
+  rows.forEach(r => {
+    text += columns.map(c => r[c] === null ? 'NULL' : r[c]).join('\t') + '\n';
+  });
+  navigator.clipboard.writeText(text).then(() => showNotification('已复制到剪贴板', 'success'));
+}
+
+function showNotification(text, type) {
+  const div = document.createElement('div');
+  div.style.cssText = `position:fixed;top:12px;right:12px;padding:10px 16px;border-radius:6px;font-size:13px;z-index:300;animation:fadeIn .2s;display:flex;align-items:center;gap:8px;`;
+  if (type === 'success') div.style.cssText += 'background:rgba(166,227,161,.15);color:#a6e3a1;border:1px solid rgba(166,227,161,.3)';
+  else if (type === 'error') div.style.cssText += 'background:rgba(243,139,168,.15);color:#f38ba8;border:1px solid rgba(243,139,168,.3)';
+  else div.style.cssText += 'background:rgba(137,180,250,.15);color:#89b4fa;border:1px solid rgba(137,180,250,.3)';
+  const icon = type === 'success' ? 'fa-check-circle' : type === 'error' ? 'fa-times-circle' : 'fa-info-circle';
+  div.innerHTML = `<i class="fas ${icon}"></i> ${text}`;
+  document.body.appendChild(div);
+  setTimeout(() => { div.style.opacity = '0'; div.style.transition = 'opacity .3s'; setTimeout(() => div.remove(), 300); }, 2500);
+}
+
+// ============================================================
+//  CONTEXT MENUS
+// ============================================================
+function showTableCtxMenu(e, tableName) {
+  e.preventDefault();
+  e.stopPropagation();
+  const menu = document.getElementById('ctxMenu');
+  menu.innerHTML = `
+    <div class="ctx-menu-item" onclick="ctxAction('select','${tableName}')"><i class="fas fa-search"></i> SELECT * FROM ${tableName}</div>
+    <div class="ctx-menu-item" onclick="ctxAction('count','${tableName}')"><i class="fas fa-hashtag"></i> SELECT COUNT(*)</div>
+    <div class="ctx-menu-item" onclick="ctxAction('top10','${tableName}')"><i class="fas fa-list-ol"></i> 查询前 10 行</div>
+    <div class="ctx-menu-sep"></div>
+    <div class="ctx-menu-item" onclick="ctxAction('desc','${tableName}')"><i class="fas fa-info-circle"></i> 查看表结构</div>
+    <div class="ctx-menu-item" onclick="ctxAction('newtab','${tableName}')"><i class="fas fa-external-link-alt"></i> 在新标签中查询</div>
+  `;
+  menu.style.display = 'block';
+  menu.style.left = Math.min(e.clientX, window.innerWidth - 200) + 'px';
+  menu.style.top = Math.min(e.clientY, window.innerHeight - 180) + 'px';
+}
+
+function ctxAction(action, table) {
+  hideCtxMenu();
+  let sql = '';
+  const tbl = DATABASES[currentDb].schemas[0].tables.find(t => t.name === table);
+  const cols = tbl ? tbl.columns.map(c => c.name).join(', ') : '*';
+
+  switch (action) {
+    case 'select': sql = `SELECT ${cols}\nFROM ${table}\nLIMIT 100;`; break;
+    case 'count': sql = `SELECT COUNT(*) AS total\nFROM ${table};`; break;
+    case 'top10': sql = `SELECT ${cols}\nFROM ${table}\nLIMIT 10;`; break;
+    case 'desc': sql = `DESCRIBE ${table};`; break;
+    case 'newtab':
+      const id = addTab(`${table}`);
+      sql = `SELECT ${cols}\nFROM ${table}\nLIMIT 100;`;
+      break;
+  }
+  document.getElementById('codeInput').value = sql;
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (tab) { tab.sql = sql; tab.modified = true; }
+  updateLineNumbers();
+  renderTabs();
+}
+
+function hideCtxMenu() {
+  document.getElementById('ctxMenu').style.display = 'none';
+}
+
+// ============================================================
+//  HISTORY
+// ============================================================
+function showHistory() {
+  if (!queryHistory.length) {
+    showNotification('暂无查询历史', 'info');
+    return;
+  }
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop fade-in';
+  backdrop.onclick = (e) => { if (e.target === backdrop) backdrop.remove(); };
+
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.style.width = '560px';
+  modal.innerHTML = `
+    <div class="modal-header">
+      <span><i class="fas fa-history" style="margin-right:6px;color:var(--accent)"></i>查询历史</span>
+      <button class="sidebar-toggle" onclick="this.closest('.modal-backdrop').remove()"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body" style="max-height:400px;overflow-y:auto;padding:8px">
+      ${queryHistory.map((h, i) => `
+        <div style="padding:8px 10px;border-radius:4px;margin-bottom:4px;cursor:pointer;border:1px solid var(--border);background:var(--bg-dark);transition:.1s"
+             onmouseenter="this.style.borderColor='var(--accent)'" onmouseleave="this.style.borderColor='var(--border)'"
+             onclick="loadHistory(${i});this.closest('.modal-backdrop').remove()">
+          <div style="font-family:var(--font-mono);font-size:12px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHTML(h.sql.slice(0,100))}</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:4px;display:flex;gap:12px">
+            <span><i class="fas fa-database"></i> ${h.db}</span>
+            <span><i class="fas fa-clock"></i> ${new Date(h.time).toLocaleString()}</span>
+            <span><i class="fas fa-bolt"></i> ${h.duration.toFixed(1)}ms</span>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+  backdrop.appendChild(modal);
+  document.body.appendChild(backdrop);
+}
+
+function loadHistory(idx) {
+  const h = queryHistory[idx];
+  if (!h) return;
+  document.getElementById('codeInput').value = h.sql;
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (tab) { tab.sql = h.sql; tab.modified = true; }
+  updateLineNumbers();
+  renderTabs();
+}
+
+function escHTML(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ============================================================
+//  RESIZE HANDLING
+// ============================================================
+function setupResize() {
+  // Sidebar resize
+  const sidebarHandle = document.getElementById('sidebarResize');
+  const sidebar = document.getElementById('sidebar');
+  let sidebarDragging = false;
+
+  sidebarHandle.addEventListener('mousedown', e => {
+    sidebarDragging = true;
+    sidebarHandle.classList.add('active');
+    e.preventDefault();
+  });
+
+  // Horizontal split resize
+  const hResize = document.getElementById('hResize');
+  const editorPane = document.getElementById('editorPane');
+  let hDragging = false;
+
+  hResize.addEventListener('mousedown', e => {
+    hDragging = true;
+    hResize.classList.add('active');
+    e.preventDefault();
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (sidebarDragging) {
+      const w = Math.max(200, Math.min(500, e.clientX));
+      sidebar.style.width = w + 'px';
+    }
+    if (hDragging) {
+      const container = editorPane.parentElement;
+      const rect = container.getBoundingClientRect();
+      const y = e.clientY - rect.top;
+      const pct = (y / rect.height) * 100;
+      editorPane.style.height = Math.max(10, Math.min(85, pct)) + '%';
+    }
+  });
+
+  document.addEventListener('mouseup', () => {
+    sidebarDragging = false;
+    hDragging = false;
+    sidebarHandle.classList.remove('active');
+    hResize.classList.remove('active');
+  });
+}
+
+// ============================================================
+//  KEYBOARD SHORTCUTS
+// ============================================================
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    executeQuery();
+  }
+  if (e.key === 'F5') {
+    e.preventDefault();
+    executeQuery();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === 't') {
+    e.preventDefault();
+    addTab();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'w') {
+    e.preventDefault();
+    if (activeTabId) closeTab(activeTabId);
+  }
+});
+
+// ============================================================
+//  EDITOR EVENTS
+// ============================================================
+const codeInput = document.getElementById('codeInput');
+
+codeInput.addEventListener('input', () => {
+  updateLineNumbers();
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (tab) { tab.modified = true; renderTabs(); }
+});
+
+codeInput.addEventListener('scroll', () => {
+  document.getElementById('lineNumbers').scrollTop = codeInput.scrollTop;
+});
+
+codeInput.addEventListener('click', updateCursorPos);
+codeInput.addEventListener('keyup', updateCursorPos);
+
+// Tab key support
+codeInput.addEventListener('keydown', e => {
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const start = codeInput.selectionStart;
+    const end = codeInput.selectionEnd;
+    codeInput.value = codeInput.value.substring(0, start) + '  ' + codeInput.value.substring(end);
+    codeInput.selectionStart = codeInput.selectionEnd = start + 2;
+    updateLineNumbers();
+  }
+});
+
+// Close context menu
+document.addEventListener('click', hideCtxMenu);
+
+// ============================================================
+//  INIT
+// ============================================================
+function init() {
+  buildTree();
+  addTab('查询 1', `-- 欢迎使用 DB Query Studio\n-- 快捷键: Ctrl+Enter 执行 | Ctrl+T 新建标签 | F5 执行\n-- 双击左侧表名自动生成 SELECT 语句\n-- 右键表名查看更多操作\n\nSELECT u.id, u.username, u.email, u.status,\n       COUNT(o.id) AS order_count,\n       SUM(o.total_amount) AS total_spent\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nGROUP BY u.id, u.username, u.email, u.status\nORDER BY total_spent DESC\nLIMIT 20;`);
+  setupResize();
+  updateLineNumbers();
+}
+
+init();
+</script>
+</body>
+</html>

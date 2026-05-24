@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VirtualClassroom — Live Session</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #22263a;
+      --border: #2e3350;
+      --accent: #5b6af0;
+      --accent2: #7c8cf8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --yellow: #f59e0b;
+      --text: #e2e8f0;
+      --muted: #7b839e;
+      --radius: 10px;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ─── TOP BAR ─── */
+    #topbar {
+      height: 52px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      gap: 12px;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+    #topbar .logo {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--accent2);
+      letter-spacing: .5px;
+      margin-right: 8px;
+    }
+    #topbar .session-info {
+      font-size: .8rem;
+      color: var(--muted);
+    }
+    #topbar .session-info strong { color: var(--text); }
+    .spacer { flex: 1; }
+
+    /* Recording badge */
+    #rec-badge {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: .75rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 20px;
+      background: rgba(239,68,68,.12);
+      color: var(--red);
+      border: 1px solid rgba(239,68,68,.3);
+      cursor: pointer;
+      transition: background .2s;
+      user-select: none;
+    }
+    #rec-badge.paused {
+      background: rgba(245,158,11,.12);
+      color: var(--yellow);
+      border-color: rgba(245,158,11,.3);
+    }
+    #rec-badge .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    #rec-badge.recording .dot { animation: blink 1.2s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+    #rec-timer { font-variant-numeric: tabular-nums; }
+
+    .topbar-btn {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 5px 12px;
+      font-size: .78rem;
+      cursor: pointer;
+      transition: background .15s, border-color .15s;
+      white-space: nowrap;
+    }
+    .topbar-btn:hover { background: var(--border); }
+    .topbar-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    /* ─── MAIN LAYOUT ─── */
+    #main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ─── CENTER COLUMN ─── */
+    #center {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      gap: 0;
+    }
+
+    /* Tab strip */
+    #tab-strip {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 6px 12px 0;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .tab {
+      padding: 6px 16px;
+      border-radius: 6px 6px 0 0;
+      font-size: .8rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-bottom: none;
+      transition: color .15s, background .15s;
+    }
+    .tab:hover { color: var(--text); }
+    .tab.active {
+      color: var(--accent2);
+      background: var(--bg);
+      border-color: var(--border);
+    }
+
+    /* Content panels */
+    .panel { display: none; flex: 1; overflow: hidden; }
+    .panel.active { display: flex; flex-direction: column; flex: 1; }
+
+    /* ─── WHITEBOARD PANEL ─── */
+    #wb-panel {
+      background: var(--bg);
+      position: relative;
+    }
+
+    #wb-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    .tool-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 8px 0 0;
+      border-right: 1px solid var(--border);
+    }
+    .tool-group:last-child { border-right: none; }
+
+    .tool-btn {
+      width: 32px; height: 32px;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 6px;
+      background: transparent;
+      border: 1px solid transparent;
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 1rem;
+      transition: background .15s, color .15s, border-color .15s;
+    }
+    .tool-btn:hover { background: var(--surface2); color: var(--text); }
+    .tool-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    #color-picker-wrap {
+      display: flex; align-items: center; gap: 4px;
+    }
+    .color-swatch {
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: border-color .15s, transform .1s;
+    }
+    .color-swatch:hover { transform: scale(1.15); }
+    .color-swatch.active { border-color: #fff; }
+
+    #stroke-size {
+      width: 70px;
+      accent-color: var(--accent);
+    }
+    .label { font-size: .72rem; color: var(--muted); white-space: nowrap; }
+
+    #wb-canvas-wrap {
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+    }
+    #wb-canvas {
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    /* ─── SCREEN SHARE PANEL ─── */
+    #ss-panel {
+      flex-direction: column;
+      background: #000;
+      position: relative;
+    }
+    #ss-view {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+    #ss-placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      color: var(--muted);
+    }
+    #ss-placeholder svg { width: 72px; height: 72px; opacity: .35; }
+    #ss-placeholder p { font-size: .9rem; }
+    #ss-screen {
+      display: none;
+      width: 100%; height: 100%;
+      object-fit: contain;
+      background: #111;
+    }
+    #ss-overlay {
+      position: absolute;
+      top: 12px; left: 12px;
+      background: rgba(0,0,0,.6);
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: .72rem;
+      color: #fff;
+      display: none;
+    }
+    #ss-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    /* Fake screen content canvas */
+    #fake-screen-canvas { display: none; }
+
+    /* ─── RIGHT SIDEBAR ─── */
+    #sidebar {
+      width: 280px;
+      min-width: 240px;
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+
+    /* Participants */
+    #participants-header {
+      padding: 10px 14px;
+      font-size: .8rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .6px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    #participants-header .count {
+      background: var(--surface2);
+      border-radius: 20px;
+      padding: 1px 8px;
+      font-size: .72rem;
+      color: var(--accent2);
+    }
+    #participants-list {
+      flex: 0 0 auto;
+      max-height: 200px;
+      overflow-y: auto;
+      padding: 6px 0;
+    }
+    .participant {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 14px;
+      transition: background .15s;
+      position: relative;
+    }
+    .participant:hover { background: var(--surface2); }
+    .avatar {
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: .8rem;
+      font-weight: 700;
+      flex-shrink: 0;
+      position: relative;
+    }
+    .avatar .status-dot {
+      position: absolute;
+      bottom: 0; right: 0;
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      border: 2px solid var(--surface);
+    }
+    .p-name { font-size: .82rem; flex: 1; }
+    .p-role { font-size: .68rem; color: var(--muted); display: block; }
+    .p-icons { display: flex; gap: 4px; color: var(--muted); font-size: .75rem; }
+    .p-icons span { cursor: default; }
+    .you-badge {
+      font-size: .6rem;
+      background: var(--accent);
+      color: #fff;
+      padding: 1px 5px;
+      border-radius: 10px;
+      font-weight: 600;
+    }
+
+    /* Chat */
+    #chat-header {
+      padding: 10px 14px;
+      font-size: .8rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .6px;
+      border-bottom: 1px solid var(--border);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    #chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      scroll-behavior: smooth;
+    }
+    .chat-msg {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .chat-msg .meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: .7rem;
+    }
+    .chat-msg .meta .name { font-weight: 700; }
+    .chat-msg .meta .time { color: var(--muted); }
+    .chat-msg .bubble {
+      background: var(--surface2);
+      border-radius: 4px 10px 10px 10px;
+      padding: 6px 10px;
+      font-size: .8rem;
+      line-height: 1.45;
+      max-width: 100%;
+      word-break: break-word;
+    }
+    .chat-msg.self .bubble {
+      background: rgba(91,106,240,.2);
+      border-radius: 10px 4px 10px 10px;
+      border: 1px solid rgba(91,106,240,.3);
+    }
+    .chat-msg.self .meta { flex-direction: row-reverse; }
+    .chat-msg.self { align-items: flex-end; }
+
+    /* System message */
+    .sys-msg {
+      text-align: center;
+      font-size: .7rem;
+      color: var(--muted);
+      font-style: italic;
+      padding: 2px 0;
+    }
+
+    #chat-input-row {
+      display: flex;
+      gap: 6px;
+      padding: 8px 10px;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    #chat-input {
+      flex: 1;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      padding: 6px 10px;
+      font-size: .82rem;
+      outline: none;
+      resize: none;
+      height: 36px;
+      font-family: inherit;
+      transition: border-color .15s;
+    }
+    #chat-input:focus { border-color: var(--accent); }
+    #chat-send {
+      background: var(--accent);
+      border: none;
+      color: #fff;
+      border-radius: 6px;
+      width: 36px;
+      cursor: pointer;
+      font-size: 1rem;
+      display: flex; align-items: center; justify-content: center;
+      transition: background .15s;
+      flex-shrink: 0;
+    }
+    #chat-send:hover { background: var(--accent2); }
+
+    /* ─── SCROLLBARS ─── */
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+    /* ─── TOAST ─── */
+    #toast {
+      position: fixed;
+      bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 18px;
+      border-radius: 8px;
+      font-size: .8rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .3s;
+      z-index: 999;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; }
+
+    /* ─── RESPONSIVE ─── */
+    @media (max-width: 700px) {
+      #sidebar { width: 220px; min-width: 180px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div id="topbar">
+  <span class="logo">&#9654; VirtualClass</span>
+  <div class="session-info">
+    <strong>Advanced Web Development</strong> &nbsp;·&nbsp; Room 4B
+  </div>
+  <div class="spacer"></div>
+  <div id="rec-badge" class="recording" title="Click to pause/resume recording" onclick="toggleRecording()">
+    <div class="dot"></div>
+    <span>REC</span>
+    <span id="rec-timer">00:00</span>
+  </div>
+  <button class="topbar-btn" onclick="showToast('Invite link copied!')">&#128279; Invite</button>
+  <button class="topbar-btn active" id="share-btn" onclick="toggleScreenShare()">&#128247; Share Screen</button>
+  <button class="topbar-btn" style="background:rgba(239,68,68,.15);border-color:rgba(239,68,68,.3);color:#f87171;" onclick="showToast('Session ended.')">&#128683; End</button>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+
+  <!-- CENTER -->
+  <div id="center">
+    <div id="tab-strip">
+      <div class="tab active" id="tab-wb" onclick="switchTab('wb')">&#9998; Whiteboard</div>
+      <div class="tab" id="tab-ss" onclick="switchTab('ss')">&#128247; Screen Share</div>
+    </div>
+
+    <!-- WHITEBOARD PANEL -->
+    <div class="panel active" id="wb-panel">
+      <div id="wb-toolbar">
+        <div class="tool-group">
+          <button class="tool-btn active" id="tool-pen"    title="Pen"       onclick="setTool('pen')">&#9998;</button>
+          <button class="tool-btn"        id="tool-line"   title="Line"      onclick="setTool('line')">&#8598;</button>
+          <button class="tool-btn"        id="tool-rect"   title="Rectangle" onclick="setTool('rect')">&#9645;</button>
+          <button class="tool-btn"        id="tool-circle" title="Circle"    onclick="setTool('circle')">&#9711;</button>
+          <button class="tool-btn"        id="tool-text"   title="Text"      onclick="setTool('text')">T</button>
+          <button class="tool-btn"        id="tool-eraser" title="Eraser"    onclick="setTool('eraser')">&#9003;</button>
+        </div>
+        <div class="tool-group" id="color-picker-wrap">
+          <span class="label">Color</span>
+          <div class="color-swatch active" style="background:#ffffff;" data-color="#ffffff" onclick="setColor(this)"></div>
+          <div class="color-swatch" style="background:#5b6af0;" data-color="#5b6af0" onclick="setColor(this)"></div>
+          <div class="color-swatch" style="background:#22c55e;" data-color="#22c55e" onclick="setColor(this)"></div>
+          <div class="color-swatch" style="background:#f59e0b;" data-color="#f59e0b" onclick="setColor(this)"></div>
+          <div class="color-swatch" style="background:#ef4444;" data-color="#ef4444" onclick="setColor(this)"></div>
+          <div class="color-swatch" style="background:#e879f9;" data-color="#e879f9" onclick="setColor(this)"></div>
+          <input type="color" id="custom-color" value="#ffffff" title="Custom color"
+            style="width:22px;height:22px;border-radius:50%;border:2px solid var(--border);cursor:pointer;background:none;padding:0;"
+            oninput="setCustomColor(this.value)" />
+        </div>
+        <div class="tool-group">
+          <span class="label">Size</span>
+          <input type="range" id="stroke-size" min="1" max="30" value="3" oninput="updateSize(this.value)" />
+          <span class="label" id="size-label">3px</span>
+        </div>
+        <div class="tool-group">
+          <button class="tool-btn" title="Undo (Ctrl+Z)" onclick="undo()">&#8617;</button>
+          <button class="tool-btn" title="Clear board"   onclick="clearBoard()">&#128465;</button>
+        </div>
+      </div>
+      <div id="wb-canvas-wrap">
+        <canvas id="wb-canvas"></canvas>
+      </div>
+    </div>
+
+    <!-- SCREEN SHARE PANEL -->
+    <div class="panel" id="ss-panel">
+      <div id="ss-view">
+        <div id="ss-placeholder">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2">
+            <rect x="2" y="3" width="20" height="14" rx="2"/>
+            <path d="M8 21h8M12 17v4"/>
+          </svg>
+          <p>No screen is being shared.</p>
+          <button class="topbar-btn active" style="margin-top:4px;" onclick="toggleScreenShare()">Start Sharing</button>
+        </div>
+        <canvas id="fake-screen-canvas" width="1280" height="720"></canvas>
+        <div id="ss-overlay">&#128247; You are sharing your screen</div>
+      </div>
+      <div id="ss-bar">
+        <span style="font-size:.8rem;color:var(--muted);">Presenter:</span>
+        <span style="font-size:.8rem;" id="ss-presenter">—</span>
+        <div class="spacer"></div>
+        <button class="topbar-btn" onclick="toggleScreenShare()" id="ss-stop-btn">&#9632; Stop Sharing</button>
+      </div>
+    </div>
+  </div><!-- /center -->
+
+  <!-- SIDEBAR -->
+  <div id="sidebar">
+    <div id="participants-header">
+      Participants
+      <span class="count" id="p-count">0</span>
+    </div>
+    <div id="participants-list"></div>
+
+    <div id="chat-header">
+      Chat
+      <span style="font-size:.7rem;color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0;">in-session</span>
+    </div>
+    <div id="chat-messages"></div>
+    <div id="chat-input-row">
+      <textarea id="chat-input" placeholder="Send a message…" rows="1"
+        onkeydown="handleChatKey(event)"></textarea>
+      <button id="chat-send" onclick="sendMessage()" title="Send">&#9658;</button>
+    </div>
+  </div>
+
+</div><!-- /main -->
+
+<div id="toast"></div>
+
+<script>
+/* ════════════════════════════════════════════
+   PARTICIPANTS DATA
+════════════════════════════════════════════ */
+const PARTICIPANTS = [
+  { name: 'You',          initials: 'YO', color: '#5b6af0', role: 'Student',     mic: true,  cam: true,  hand: false, online: true,  self: true  },
+  { name: 'Prof. Carter', initials: 'PC', color: '#22c55e', role: 'Instructor',  mic: true,  cam: true,  hand: false, online: true,  self: false },
+  { name: 'Aisha Mensah', initials: 'AM', color: '#e879f9', role: 'Student',     mic: false, cam: false, hand: true,  online: true,  self: false },
+  { name: 'Liam Torres',  initials: 'LT', color: '#f59e0b', role: 'Student',     mic: false, cam: true,  hand: false, online: true,  self: false },
+  { name: 'Mei Lin',      initials: 'ML', color: '#ef4444', role: 'Student',     mic: false, cam: false, hand: false, online: false, self: false },
+  { name: 'Kai Andersen', initials: 'KA', color: '#38bdf8', role: 'Student',     mic: true,  cam: false, hand: false, online: true,  self: false },
+];
+
+function renderParticipants() {
+  const list = document.getElementById('participants-list');
+  list.innerHTML = '';
+  PARTICIPANTS.forEach(p => {
+    const el = document.createElement('div');
+    el.className = 'participant';
+    el.innerHTML = `
+      <div class="avatar" style="background:${p.color}22;color:${p.color};">
+        ${p.initials}
+        <div class="status-dot" style="background:${p.online ? '#22c55e' : '#6b7280'};"></div>
+      </div>
+      <div style="flex:1;min-width:0;">
+        <div class="p-name">
+          ${p.name}
+          ${p.self ? '<span class="you-badge">You</span>' : ''}
+          ${p.hand ? '<span style="font-size:.75rem;" title="Hand raised">&#9995;</span>' : ''}
+        </div>
+        <span class="p-role">${p.role}</span>
+      </div>
+      <div class="p-icons">
+        <span title="${p.mic  ? 'Mic on'  : 'Mic off'}"  style="color:${p.mic  ? '#22c55e' : '#ef444488'};">${p.mic  ? '&#127897;' : '&#128263;'}</span>
+        <span title="${p.cam  ? 'Cam on'  : 'Cam off'}"  style="color:${p.cam  ? '#22c55e' : '#ef444488'};">${p.cam  ? '&#128249;' : '&#128250;'}</span>
+      </div>`;
+    list.appendChild(el);
+  });
+  document.getElementById('p-count').textContent = PARTICIPANTS.filter(p=>p.online).length;
+}
+renderParticipants();
+
+/* ════════════════════════════════════════════
+   CHAT
+════════════════════════════════════════════ */
+const SEED_MESSAGES = [
+  { from: 'Prof. Carter', color: '#22c55e', text: 'Welcome everyone! Let\'s get started with today\'s session on async/await patterns.',       time: -420 },
+  { from: 'Aisha Mensah', color: '#e879f9', text: 'Quick question — will the recording be available after class?',                              time: -300 },
+  { from: 'Prof. Carter', color: '#22c55e', text: 'Yes, it\'ll be posted to the portal within 24 hours.',                                       time: -250 },
+  { from: 'Liam Torres',  color: '#f59e0b', text: 'Could you share the demo code on the whiteboard once more?',                                 time: -180 },
+  { from: 'Kai Andersen', color: '#38bdf8', text: '&#128077; Thanks for the screen share, this makes it much clearer.',                          time: -90  },
+];
+
+const BOT_REPLIES = [
+  "Great question! Let me pull that up on the whiteboard.",
+  "Check the shared notes link I posted in the course portal.",
+  "Does everyone see the diagram I just drew?",
+  "Let's take a 5-minute break and reconvene.",
+  "Can everyone try the exercise on their own first?",
+  "Excellent point — that's exactly the edge case we need to handle.",
+  "I've just updated the whiteboard with the corrected version.",
+  "Please raise your hand using the button if you have a question.",
+];
+
+const chatMessages = document.getElementById('chat-messages');
+
+function formatTime(d) {
+  return d.getHours().toString().padStart(2,'0') + ':' + d.getMinutes().toString().padStart(2,'0');
+}
+
+function addChatMsg(from, color, text, self=false) {
+  const el = document.createElement('div');
+  el.className = 'chat-msg' + (self ? ' self' : '');
+  const now = new Date();
+  el.innerHTML = `
+    <div class="meta">
+      <span class="name" style="color:${color};">${from}</span>
+      <span class="time">${formatTime(now)}</span>
+    </div>
+    <div class="bubble">${text}</div>`;
+  chatMessages.appendChild(el);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function addSysMsg(text) {
+  const el = document.createElement('div');
+  el.className = 'sys-msg';
+  el.textContent = text;
+  chatMessages.appendChild(el);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+// Seed chat
+const now = Date.now();
+SEED_MESSAGES.forEach(m => {
+  // Manually build with seeded time
+  const el = document.createElement('div');
+  el.className = 'chat-msg';
+  const t = new Date(now + m.time * 1000);
+  el.innerHTML = `
+    <div class="meta">
+      <span class="name" style="color:${m.color};">${m.from}</span>
+      <span class="time">${formatTime(t)}</span>
+    </div>
+    <div class="bubble">${m.text}</div>`;
+  chatMessages.appendChild(el);
+});
+chatMessages.scrollTop = chatMessages.scrollHeight;
+
+function sendMessage() {
+  const input = document.getElementById('chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+  addChatMsg('You', '#5b6af0', escapeHtml(text), true);
+  input.value = '';
+  input.style.height = '36px';
+
+  // Simulated bot reply
+  const delay = 1400 + Math.random() * 2000;
+  setTimeout(() => {
+    const p = PARTICIPANTS.filter(x => !x.self && x.online)[Math.floor(Math.random() * 3)];
+    addChatMsg(p.name, p.color, BOT_REPLIES[Math.floor(Math.random() * BOT_REPLIES.length)]);
+  }, delay);
+}
+
+function handleChatKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Periodic automated chat messages
+const autoMessages = [
+  { from: 'Aisha Mensah', color: '#e879f9', text: 'I\'m getting a TypeError — is that expected at this stage?' },
+  { from: 'Liam Torres',  color: '#f59e0b', text: 'My canvas looks different, which browser should I use?' },
+  { from: 'Kai Andersen', color: '#38bdf8', text: 'Can we go over the Promise.all() example one more time?' },
+  { from: 'Prof. Carter', color: '#22c55e', text: 'Take a look at the whiteboard — I\'ve added some annotations.' },
+];
+let autoIdx = 0;
+function scheduleAutoMsg() {
+  const delay = 18000 + Math.random() * 20000;
+  setTimeout(() => {
+    const m = autoMessages[autoIdx % autoMessages.length];
+    addChatMsg(m.from, m.color, m.text);
+    autoIdx++;
+    scheduleAutoMsg();
+  }, delay);
+}
+scheduleAutoMsg();
+
+/* ════════════════════════════════════════════
+   RECORDING TIMER
+════════════════════════════════════════════ */
+let recSeconds = 0;
+let recRunning = true;
+let recInterval = setInterval(tickRec, 1000);
+
+function tickRec() {
+  if (!recRunning) return;
+  recSeconds++;
+  const m = Math.floor(recSeconds / 60).toString().padStart(2,'0');
+  const s = (recSeconds % 60).toString().padStart(2,'0');
+  document.getElementById('rec-timer').textContent = m + ':' + s;
+}
+
+function toggleRecording() {
+  recRunning = !recRunning;
+  const badge = document.getElementById('rec-badge');
+  if (recRunning) {
+    badge.classList.remove('paused');
+    badge.classList.add('recording');
+    badge.querySelector('span').textContent = 'REC';
+    showToast('Recording resumed');
+    addSysMsg('Recording resumed.');
+  } else {
+    badge.classList.remove('recording');
+    badge.classList.add('paused');
+    badge.querySelector('span').textContent = 'PAUSED';
+    showToast('Recording paused');
+    addSysMsg('Recording paused.');
+  }
+}
+
+/* ════════════════════════════════════════════
+   TABS
+════════════════════════════════════════════ */
+function switchTab(id) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  document.getElementById(id + '-panel').classList.add('active');
+  if (id === 'wb') resizeCanvas();
+}
+
+/* ════════════════════════════════════════════
+   WHITEBOARD
+════════════════════════════════════════════ */
+const canvas   = document.getElementById('wb-canvas');
+const ctx      = canvas.getContext('2d');
+let tool       = 'pen';
+let color      = '#ffffff';
+let lineWidth  = 3;
+let drawing    = false;
+let startX, startY;
+let snapshot;
+let history    = [];
+let textMode   = false;
+
+function resizeCanvas() {
+  const wrap = document.getElementById('wb-canvas-wrap');
+  const w = wrap.clientWidth;
+  const h = wrap.clientHeight;
+  // Save content
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  canvas.width  = w;
+  canvas.height = h;
+  // Restore
+  ctx.putImageData(img, 0, 0);
+  // Default bg
+  if (history.length === 0) drawGrid();
+}
+
+function drawGrid() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.strokeStyle = '#ffffff08';
+  ctx.lineWidth = 1;
+  const step = 32;
+  for (let x = 0; x < canvas.width; x += step) {
+    ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); ctx.stroke();
+  }
+  for (let y = 0; y < canvas.height; y += step) {
+    ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); ctx.stroke();
+  }
+}
+
+window.addEventListener('resize', resizeCanvas);
+setTimeout(resizeCanvas, 50);
+
+function getPos(e) {
+  const r = canvas.getBoundingClientRect();
+  const src = e.touches ? e.touches[0] : e;
+  return { x: src.clientX - r.left, y: src.clientY - r.top };
+}
+
+canvas.addEventListener('mousedown',  startDraw);
+canvas.addEventListener('mousemove',  draw);
+canvas.addEventListener('mouseup',    endDraw);
+canvas.addEventListener('mouseleave', endDraw);
+canvas.addEventListener('touchstart', e => { e.preventDefault(); startDraw(e); }, {passive:false});
+canvas.addEventListener('touchmove',  e => { e.preventDefault(); draw(e);      }, {passive:false});
+canvas.addEventListener('touchend',   e => { e.preventDefault(); endDraw(e);   }, {passive:false});
+
+function startDraw(e) {
+  if (tool === 'text') { handleTextTool(e); return; }
+  drawing = true;
+  const p = getPos(e);
+  startX = p.x; startY = p.y;
+  snapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  if (tool === 'pen' || tool === 'eraser') {
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+  }
+}
+
+function draw(e) {
+  if (!drawing) return;
+  const p = getPos(e);
+  if (tool === 'pen') {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = color;
+    ctx.lineWidth   = lineWidth;
+    ctx.lineCap     = 'round';
+    ctx.lineJoin    = 'round';
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  } else if (tool === 'eraser') {
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.lineWidth   = lineWidth * 4;
+    ctx.lineCap     = 'round';
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
+  } else {
+    // Shape preview
+    ctx.putImageData(snapshot, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = color;
+    ctx.lineWidth   = lineWidth;
+    ctx.lineCap     = 'round';
+    if (tool === 'line') {
+      ctx.beginPath(); ctx.moveTo(startX,startY); ctx.lineTo(p.x,p.y); ctx.stroke();
+    } else if (tool === 'rect') {
+      ctx.strokeRect(startX, startY, p.x-startX, p.y-startY);
+    } else if (tool === 'circle') {
+      const rx = (p.x-startX)/2, ry = (p.y-startY)/2;
+      ctx.beginPath();
+      ctx.ellipse(startX+rx, startY+ry, Math.abs(rx), Math.abs(ry), 0, 0, Math.PI*2);
+      ctx.stroke();
+    }
+  }
+}
+
+function endDraw(e) {
+  if (!drawing) return;
+  drawing = false;
+  history.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+  if (history.length > 40) history.shift();
+}
+
+function handleTextTool(e) {
+  const p = getPos(e);
+  const inp = document.createElement('input');
+  inp.style.cssText = `position:fixed;left:${e.clientX}px;top:${e.clientY}px;
+    background:transparent;border:1px dashed ${color};color:${color};
+    font-size:${Math.max(14, lineWidth*3)}px;outline:none;min-width:80px;
+    font-family:inherit;padding:2px 4px;z-index:1000;`;
+  document.body.appendChild(inp);
+  inp.focus();
+  inp.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' || ev.key === 'Escape') {
+      const txt = inp.value.trim();
+      if (txt) {
+        ctx.font = `${Math.max(14, lineWidth*3)}px Segoe UI, sans-serif`;
+        ctx.fillStyle = color;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillText(txt, p.x, p.y);
+        history.push(ctx.getImageData(0,0,canvas.width,canvas.height));
+      }
+      document.body.removeChild(inp);
+    }
+  });
+  inp.addEventListener('blur', () => {
+    if (document.body.contains(inp)) document.body.removeChild(inp);
+  });
+}
+
+function setTool(t) {
+  tool = t;
+  document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tool-' + t).classList.add('active');
+  canvas.style.cursor = t === 'eraser' ? 'cell' : t === 'text' ? 'text' : 'crosshair';
+}
+
+function setColor(el) {
+  color = el.dataset.color;
+  document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+  el.classList.add('active');
+}
+
+function setCustomColor(val) {
+  color = val;
+  document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+}
+
+function updateSize(v) {
+  lineWidth = parseInt(v);
+  document.getElementById('size-label').textContent = v + 'px';
+}
+
+function undo() {
+  if (history.length === 0) { drawGrid(); return; }
+  history.pop();
+  if (history.length > 0) {
+    ctx.putImageData(history[history.length - 1], 0, 0);
+  } else {
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawGrid();
+  }
+}
+
+function clearBoard() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  drawGrid();
+  history = [];
+  showToast('Whiteboard cleared');
+  addSysMsg('Whiteboard was cleared.');
+}
+
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
+});
+
+// Draw some initial content on the whiteboard
+function seedWhiteboard() {
+  const w = canvas.width, h = canvas.height;
+  if (w < 10 || h < 10) { setTimeout(seedWhiteboard, 200); return; }
+
+  // Title
+  ctx.font = 'bold 22px Segoe UI';
+  ctx.fillStyle = '#5b6af0';
+  ctx.fillText('async / await — Event Loop', 30, 50);
+
+  // Box 1
+  ctx.strokeStyle = '#22c55e';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(30, 80, 160, 60);
+  ctx.fillStyle = '#22c55e';
+  ctx.font = '13px Segoe UI';
+  ctx.fillText('async function', 50, 115);
+
+  // Arrow
+  ctx.strokeStyle = '#ffffff55';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(190,110); ctx.lineTo(260,110); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(255,104); ctx.lineTo(265,110); ctx.lineTo(255,116); ctx.fillStyle='#ffffff55'; ctx.fill();
+
+  // Box 2
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(260, 80, 140, 60);
+  ctx.fillStyle = '#f59e0b';
+  ctx.font = '13px Segoe UI';
+  ctx.fillText('Promise / .then()', 272, 115);
+
+  // Note
+  ctx.fillStyle = '#7b839e';
+  ctx.font = 'italic 12px Segoe UI';
+  ctx.fillText('Microtask queue runs before next task', 30, 175);
+
+  // Diagram circle
+  ctx.strokeStyle = '#e879f9';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(80, 250, 55, 55, 0, 0, Math.PI*2);
+  ctx.stroke();
+  ctx.fillStyle = '#e879f9';
+  ctx.font = '11px Segoe UI';
+  ctx.fillText('Call Stack', 53, 255);
+
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(220, 250, 55, 55, 0, 0, Math.PI*2);
+  ctx.stroke();
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillText('Task Queue', 193, 255);
+
+  // Arrow between circles
+  ctx.strokeStyle = '#ffffff44';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(135,250); ctx.lineTo(165,250); ctx.stroke();
+
+  history.push(ctx.getImageData(0,0,canvas.width,canvas.height));
+}
+setTimeout(seedWhiteboard, 300);
+
+/* ════════════════════════════════════════════
+   SIMULATED SCREEN SHARE
+════════════════════════════════════════════ */
+let sharing = false;
+let fakeAnimFrame;
+const fakeCanvas = document.getElementById('fake-screen-canvas');
+const fakeCtx    = fakeCanvas.getContext('2d');
+let fakeT = 0;
+
+function renderFakeScreen() {
+  fakeT++;
+  const w = fakeCanvas.width, h = fakeCanvas.height;
+  fakeCtx.fillStyle = '#1e1e2e';
+  fakeCtx.fillRect(0,0,w,h);
+
+  // Title bar
+  fakeCtx.fillStyle = '#2a2a3e';
+  fakeCtx.fillRect(0,0,w,36);
+  fakeCtx.fillStyle = '#ef4444'; fakeCtx.beginPath(); fakeCtx.arc(16,18,6,0,Math.PI*2); fakeCtx.fill();
+  fakeCtx.fillStyle = '#f59e0b'; fakeCtx.beginPath(); fakeCtx.arc(34,18,6,0,Math.PI*2); fakeCtx.fill();
+  fakeCtx.fillStyle = '#22c55e'; fakeCtx.beginPath(); fakeCtx.arc(52,18,6,0,Math.PI*2); fakeCtx.fill();
+  fakeCtx.fillStyle = '#888';
+  fakeCtx.font = '13px monospace';
+  fakeCtx.fillText('code-demo.js — VSCode', w/2 - 100, 23);
+
+  // Code lines
+  const lines = [
+    { indent:0, color:'#569cd6', text:'async function fetchUserData(userId) {' },
+    { indent:2, color:'#c586c0', text:'  try {' },
+    { indent:4, color:'#9cdcfe', text:'    const response = await fetch(`/api/users/${userId}`);' },
+    { indent:4, color:'#9cdcfe', text:'    const data     = await response.json();' },
+    { indent:4, color:'#4ec9b0', text:'    return data;' },
+    { indent:2, color:'#c586c0', text:'  } catch (err) {' },
+    { indent:4, color:'#ce9178', text:"    console.error('Fetch failed:', err);" },
+    { indent:4, color:'#c586c0', text:'    throw err;' },
+    { indent:2, color:'#c586c0', text:'  }' },
+    { indent:0, color:'#569cd6', text:'}' },
+    { indent:0, color:'#888',    text:'' },
+    { indent:0, color:'#608b4e', text:'// Usage — called from event handler' },
+    { indent:0, color:'#569cd6', text:'fetchUserData(42).then(user => {' },
+    { indent:2, color:'#9cdcfe', text:'  updateUI(user);' },
+    { indent:0, color:'#569cd6', text:'});' },
+  ];
+
+  // Highlight line (blinking cursor simulation)
+  const highlightLine = 3 + Math.floor((Math.sin(fakeT * 0.018) + 1) * 2.5);
+  fakeCtx.fillStyle = 'rgba(255,255,255,0.05)';
+  fakeCtx.fillRect(0, 54 + highlightLine * 24, w, 24);
+
+  fakeCtx.font = '14px Consolas, monospace';
+  lines.forEach((l, i) => {
+    fakeCtx.fillStyle = l.color;
+    fakeCtx.fillText(l.text, 60, 72 + i * 24);
+    // Line numbers
+    fakeCtx.fillStyle = '#555';
+    fakeCtx.fillText((i+1).toString().padStart(2,' '), 20, 72 + i * 24);
+  });
+
+  // Cursor blink
+  if (Math.floor(fakeT / 30) % 2 === 0) {
+    const curX = 60 + lines[highlightLine] ? fakeCtx.measureText(lines[Math.min(highlightLine, lines.length-1)].text).width : 60;
+    fakeCtx.fillStyle = '#ffffffcc';
+    fakeCtx.fillRect(typeof curX === 'number' ? curX + 60 : 120, 55 + highlightLine * 24, 2, 20);
+  }
+
+  // Status bar
+  fakeCtx.fillStyle = '#0078d4';
+  fakeCtx.fillRect(0, h-24, w, 24);
+  fakeCtx.fillStyle = '#fff';
+  fakeCtx.font = '12px Segoe UI, sans-serif';
+  fakeCtx.fillText('JavaScript  UTF-8  LF  Ln '+( highlightLine+1)+', Col 1', 16, h-7);
+}
+
+function animateFakeScreen() {
+  renderFakeScreen();
+  fakeAnimFrame = requestAnimationFrame(animateFakeScreen);
+}
+
+function toggleScreenShare() {
+  sharing = !sharing;
+  const btn       = document.getElementById('share-btn');
+  const overlay   = document.getElementById('ss-overlay');
+  const presenter = document.getElementById('ss-presenter');
+  const ph        = document.getElementById('ss-placeholder');
+  const fc        = document.getElementById('fake-screen-canvas');
+
+  if (sharing) {
+    btn.textContent = '&#9632; Stop Share';
+    btn.classList.add('active');
+    overlay.style.display = 'block';
+    ph.style.display = 'none';
+    fc.style.display = 'block';
+    presenter.textContent = 'You';
+    animateFakeScreen();
+    addSysMsg('You started screen sharing.');
+    showToast('Screen sharing started');
+    switchTab('ss');
+  } else {
+    btn.innerHTML = '&#128247; Share Screen';
+    btn.classList.remove('active');
+    overlay.style.display = 'none';
+    ph.style.display = 'flex';
+    fc.style.display = 'none';
+    presenter.textContent = '—';
+    cancelAnimationFrame(fakeAnimFrame);
+    addSysMsg('Screen sharing ended.');
+    showToast('Screen sharing stopped');
+  }
+}
+
+/* ════════════════════════════════════════════
+   TOAST
+════════════════════════════════════════════ */
+let toastTimeout;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => t.classList.remove('show'), 2500);
+}
+</script>
+</body>
+</html>

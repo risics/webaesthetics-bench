@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>色彩调色板生成器</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #232738;
+    --border: #2e3347;
+    --text: #e8eaf0;
+    --text2: #8b90a7;
+    --accent: #6c63ff;
+    --accent2: #ff6584;
+    --radius: 12px;
+    --shadow: 0 4px 24px rgba(0,0,0,0.4);
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    padding: 20px 32px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--surface);
+  }
+
+  header h1 {
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+    background: linear-gradient(135deg, #6c63ff, #ff6584);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  header .subtitle {
+    font-size: 0.8rem;
+    color: var(--text2);
+    margin-left: 4px;
+    -webkit-text-fill-color: var(--text2);
+  }
+
+  .main-layout {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    gap: 0;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .left-panel {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 24px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .right-panel {
+    padding: 24px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .section-title {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--text2);
+    margin-bottom: 12px;
+  }
+
+  /* Color preview */
+  .color-preview-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  #colorPreview {
+    width: 100%;
+    height: 120px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    transition: background 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  #colorPreview::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(255,255,255,0.08) 0%, transparent 60%);
+    border-radius: inherit;
+  }
+
+  .color-values {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .color-value-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 12px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    position: relative;
+  }
+
+  .color-value-row:hover {
+    border-color: var(--accent);
+    background: #1e2232;
+  }
+
+  .color-value-row .fmt-label {
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    color: var(--accent);
+    min-width: 36px;
+  }
+
+  .color-value-row .fmt-value {
+    font-size: 0.82rem;
+    color: var(--text);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    flex: 1;
+  }
+
+  .copy-icon {
+    opacity: 0;
+    transition: opacity 0.15s;
+    color: var(--text2);
+  }
+
+  .color-value-row:hover .copy-icon { opacity: 1; }
+
+  .copied-tip {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: var(--accent);
+    color: #fff;
+    font-size: 0.65rem;
+    padding: 2px 8px;
+    border-radius: 4px;
+    opacity: 0;
+    transition: opacity 0.2s;
+    pointer-events: none;
+  }
+
+  .copied-tip.show { opacity: 1; }
+
+  /* Sliders */
+  .sliders-group {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .slider-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .slider-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .slider-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text2);
+  }
+
+  .slider-num {
+    font-size: 0.78rem;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--text);
+    min-width: 40px;
+    text-align: right;
+  }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid var(--accent);
+    box-shadow: 0 1px 6px rgba(0,0,0,0.4);
+    cursor: pointer;
+    transition: transform 0.1s;
+  }
+
+  input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.15); }
+  input[type=range]::-moz-range-thumb {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; border: 2px solid var(--accent);
+    cursor: pointer;
+  }
+
+  #hSlider { background: linear-gradient(to right, #ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000); }
+
+  /* Harmony */
+  .harmony-buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .harmony-btn {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-align: center;
+  }
+
+  .harmony-btn:hover, .harmony-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(108,99,255,0.1);
+  }
+
+  /* Save palette */
+  .save-btn {
+    width: 100%;
+    background: linear-gradient(135deg, var(--accent), #8b5cf6);
+    border: none;
+    color: #fff;
+    padding: 11px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+    letter-spacing: 0.3px;
+  }
+
+  .save-btn:hover { opacity: 0.88; transform: translateY(-1px); }
+  .save-btn:active { transform: translateY(0); }
+
+  /* Palette display */
+  .palette-strip {
+    display: flex;
+    border-radius: var(--radius);
+    overflow: hidden;
+    height: 80px;
+    border: 1px solid var(--border);
+  }
+
+  .palette-swatch {
+    flex: 1;
+    cursor: pointer;
+    position: relative;
+    transition: flex 0.2s;
+  }
+
+  .palette-swatch:hover { flex: 1.6; }
+
+  .palette-swatch .swatch-label {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.6rem;
+    color: rgba(255,255,255,0.85);
+    font-family: monospace;
+    background: rgba(0,0,0,0.35);
+    padding: 1px 5px;
+    border-radius: 3px;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.15s;
+    pointer-events: none;
+  }
+
+  .palette-swatch:hover .swatch-label { opacity: 1; }
+
+  .palette-name {
+    font-size: 0.72rem;
+    color: var(--text2);
+    margin-bottom: 8px;
+  }
+
+  /* History */
+  .history-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 12px;
+  }
+
+  .history-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    cursor: pointer;
+    transition: border-color 0.15s, transform 0.15s;
+  }
+
+  .history-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+
+  .history-strip {
+    height: 48px;
+    display: flex;
+  }
+
+  .history-strip > div { flex: 1; }
+
+  .history-info {
+    padding: 8px 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .history-info .h-name {
+    font-size: 0.72rem;
+    color: var(--text2);
+  }
+
+  .history-info .h-date {
+    font-size: 0.65rem;
+    color: var(--border);
+  }
+
+  .del-btn {
+    background: none;
+    border: none;
+    color: var(--text2);
+    cursor: pointer;
+    font-size: 0.75rem;
+    padding: 2px 4px;
+    border-radius: 4px;
+    transition: color 0.1s, background 0.1s;
+  }
+  .del-btn:hover { color: var(--accent2); background: rgba(255,101,132,0.1); }
+
+  /* Randomize */
+  .random-btn {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 9px 16px;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .random-btn:hover {
+    border-color: var(--accent2);
+    color: var(--accent2);
+    background: rgba(255,101,132,0.08);
+  }
+
+  .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+
+  .empty-state {
+    color: var(--text2);
+    font-size: 0.82rem;
+    text-align: center;
+    padding: 32px 0;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+  }
+
+  /* Hex input */
+  .hex-input-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .hex-input {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-family: monospace;
+    flex: 1;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  .hex-input:focus { border-color: var(--accent); }
+
+  .hex-btn {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 0.78rem;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .hex-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text2); }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    bottom: 28px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--accent);
+    color: #fff;
+    padding: 9px 20px;
+    border-radius: 20px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    opacity: 0;
+    transition: opacity 0.25s, transform 0.25s;
+    pointer-events: none;
+    z-index: 9999;
+    box-shadow: 0 4px 20px rgba(108,99,255,0.5);
+  }
+
+  #toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  @media (max-width: 760px) {
+    .main-layout { grid-template-columns: 1fr; }
+    .left-panel { border-right: none; border-bottom: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+    <circle cx="10" cy="14" r="8" fill="#6c63ff" opacity="0.85"/>
+    <circle cx="18" cy="14" r="8" fill="#ff6584" opacity="0.85"/>
+    <circle cx="14" cy="10" r="6" fill="#ffd166" opacity="0.7"/>
+  </svg>
+  <h1>色彩调色板生成器</h1>
+  <span class="subtitle">Color Palette Studio</span>
+</header>
+
+<div class="main-layout">
+  <!-- LEFT PANEL -->
+  <div class="left-panel">
+
+    <!-- Preview -->
+    <div class="color-preview-wrap">
+      <p class="section-title">当前颜色</p>
+      <div id="colorPreview"></div>
+
+      <!-- Hex quick input -->
+      <div class="hex-input-row">
+        <input class="hex-input" id="hexInput" type="text" placeholder="#6c63ff" maxlength="7" spellcheck="false"/>
+        <button class="hex-btn" onclick="applyHexInput()">应用</button>
+        <button class="random-btn" onclick="randomize()" title="随机颜色">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/>
+            <polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="color-values" id="colorValues"></div>
+    </div>
+
+    <!-- HSL Sliders -->
+    <div>
+      <p class="section-title">HSL 调节</p>
+      <div class="sliders-group">
+        <div class="slider-row">
+          <div class="slider-header">
+            <span class="slider-label">色相 (H)</span>
+            <span class="slider-num" id="hVal">220</span>
+          </div>
+          <input type="range" id="hSlider" min="0" max="359" value="220" oninput="onSlider()">
+        </div>
+        <div class="slider-row">
+          <div class="slider-header">
+            <span class="slider-label">饱和度 (S)</span>
+            <span class="slider-num" id="sVal">70%</span>
+          </div>
+          <input type="range" id="sSlider" min="0" max="100" value="70" oninput="onSlider()">
+          <style>#sSlider { background: linear-gradient(to right, hsl(220,0%,50%), hsl(220,100%,50%)); }</style>
+        </div>
+        <div class="slider-row">
+          <div class="slider-header">
+            <span class="slider-label">亮度 (L)</span>
+            <span class="slider-num" id="lVal">55%</span>
+          </div>
+          <input type="range" id="lSlider" min="0" max="100" value="55" oninput="onSlider()">
+          <style>#lSlider { background: linear-gradient(to right, #000, hsl(220,70%,50%), #fff); }</style>
+        </div>
+      </div>
+    </div>
+
+    <!-- Harmony schemes -->
+    <div>
+      <p class="section-title">和谐配色方案</p>
+      <div class="harmony-buttons">
+        <button class="harmony-btn active" data-scheme="complementary" onclick="setScheme(this)">互补色</button>
+        <button class="harmony-btn" data-scheme="triadic" onclick="setScheme(this)">三角色</button>
+        <button class="harmony-btn" data-scheme="analogous" onclick="setScheme(this)">类似色</button>
+        <button class="harmony-btn" data-scheme="split" onclick="setScheme(this)">分裂互补</button>
+        <button class="harmony-btn" data-scheme="tetradic" onclick="setScheme(this)">四方色</button>
+        <button class="harmony-btn" data-scheme="monochromatic" onclick="setScheme(this)">单色调</button>
+      </div>
+    </div>
+
+    <!-- Save -->
+    <button class="save-btn" onclick="savePalette()">
+      ＋ 保存当前调色板
+    </button>
+
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="right-panel">
+
+    <!-- Current Palette -->
+    <div>
+      <div class="panel-header">
+        <p class="section-title" style="margin:0">当前配色方案</p>
+        <span id="schemeName" style="font-size:0.75rem;color:var(--text2)">互补色</span>
+      </div>
+      <div id="currentPalette"></div>
+    </div>
+
+    <!-- Shades -->
+    <div>
+      <div class="panel-header">
+        <p class="section-title" style="margin:0">色调梯度</p>
+        <span style="font-size:0.75rem;color:var(--text2)">10 阶梯度</span>
+      </div>
+      <div id="shadesStrip" class="palette-strip"></div>
+    </div>
+
+    <!-- History -->
+    <div>
+      <div class="panel-header">
+        <p class="section-title" style="margin:0">历史调色板</p>
+        <button class="random-btn" onclick="clearHistory()" style="font-size:0.72rem;padding:5px 10px;">清空历史</button>
+      </div>
+      <div id="historyGrid" class="history-grid"></div>
+    </div>
+
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────────────────
+let H = 220, S = 70, L = 55;
+let currentScheme = 'complementary';
+let history = JSON.parse(localStorage.getItem('cpg_history') || '[]');
+
+const SCHEME_NAMES = {
+  complementary: '互补色',
+  triadic: '三角色',
+  analogous: '类似色',
+  split: '分裂互补',
+  tetradic: '四方色',
+  monochromatic: '单色调'
+};
+
+// ─── Color Math ──────────────────────────────────────────────────────────────
+function hslToRgb(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [Math.round(f(0)*255), Math.round(f(8)*255), Math.round(f(4)*255)];
+}
+
+function rgbToHex(r, g, b) {
+  return '#' + [r,g,b].map(x => x.toString(16).padStart(2,'0')).join('');
+}
+
+function hexToRgb(hex) {
+  hex = hex.replace(/^#/, '');
+  if (hex.length === 3) hex = hex.split('').map(c=>c+c).join('');
+  const n = parseInt(hex, 16);
+  return [(n>>16)&255, (n>>8)&255, n&255];
+}
+
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r,g,b), min = Math.min(r,g,b);
+  let h, s, l = (max+min)/2;
+  if (max === min) { h = s = 0; }
+  else {
+    const d = max - min;
+    s = l > 0.5 ? d/(2-max-min) : d/(max+min);
+    switch(max) {
+      case r: h = ((g-b)/d + (g<b?6:0))/6; break;
+      case g: h = ((b-r)/d + 2)/6; break;
+      case b: h = ((r-g)/d + 4)/6; break;
+    }
+  }
+  return [Math.round(h*360), Math.round(s*100), Math.round(l*100)];
+}
+
+function hslStr(h, s, l) { return `hsl(${h},${s}%,${l}%)`; }
+
+function getLuminance(r, g, b) {
+  const c = [r,g,b].map(v => { v/=255; return v<=0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055,2.4); });
+  return 0.2126*c[0] + 0.7152*c[1] + 0.0722*c[2];
+}
+
+function textColor(r, g, b) {
+  return getLuminance(r,g,b) > 0.35 ? '#1a1d27' : '#ffffff';
+}
+
+// ─── Harmony Schemes ─────────────────────────────────────────────────────────
+function getHarmony(h, s, l, scheme) {
+  const base = {h, s, l};
+  const rot = deg => ((h + deg) % 360 + 360) % 360;
+  switch(scheme) {
+    case 'complementary':
+      return [base, {h:rot(180), s, l}];
+    case 'triadic':
+      return [base, {h:rot(120), s, l}, {h:rot(240), s, l}];
+    case 'analogous':
+      return [base, {h:rot(-30), s, l}, {h:rot(30), s, l}, {h:rot(-60), s, l}, {h:rot(60), s, l}];
+    case 'split':
+      return [base, {h:rot(150), s, l}, {h:rot(210), s, l}];
+    case 'tetradic':
+      return [base, {h:rot(90), s, l}, {h:rot(180), s, l}, {h:rot(270), s, l}];
+    case 'monochromatic':
+      return [
+        {h, s, l: Math.max(10, l-30)},
+        {h, s, l: Math.max(10, l-15)},
+        base,
+        {h, s, l: Math.min(90, l+15)},
+        {h, s, l: Math.min(90, l+30)},
+      ];
+    default:
+      return [base];
+  }
+}
+
+// ─── Shades ───────────────────────────────────────────────────────────────────
+function getShades(h, s) {
+  return Array.from({length:10}, (_,i) => ({ h, s, l: 5 + i*9 }));
+}
+
+// ─── UI Render ───────────────────────────────────────────────────────────────
+function renderAll() {
+  const [r, g, b] = hslToRgb(H, S, L);
+  const hex = rgbToHex(r, g, b);
+
+  // Update sliders S and L gradient
+  document.getElementById('sSlider').style.background =
+    `linear-gradient(to right, hsl(${H},0%,${L}%), hsl(${H},100%,${L}%))`;
+  document.getElementById('lSlider').style.background =
+    `linear-gradient(to right, #000, hsl(${H},${S}%,50%), #fff)`;
+
+  // Preview
+  document.getElementById('colorPreview').style.background = hslStr(H,S,L);
+  document.getElementById('hexInput').value = hex;
+
+  // Slider displays
+  document.getElementById('hVal').textContent = H;
+  document.getElementById('sVal').textContent = S + '%';
+  document.getElementById('lVal').textContent = L + '%';
+  document.getElementById('hSlider').value = H;
+  document.getElementById('sSlider').value = S;
+  document.getElementById('lSlider').value = L;
+
+  // Color values
+  const cmyk = rgbToCmyk(r,g,b);
+  const values = [
+    { fmt:'HEX', val: hex },
+    { fmt:'RGB', val: `rgb(${r}, ${g}, ${b})` },
+    { fmt:'HSL', val: `hsl(${H}, ${S}%, ${L}%)` },
+    { fmt:'CMYK', val: `cmyk(${cmyk[0]}%, ${cmyk[1]}%, ${cmyk[2]}%, ${cmyk[3]}%)` },
+  ];
+
+  document.getElementById('colorValues').innerHTML = values.map(v => `
+    <div class="color-value-row" onclick="copyText('${v.val}', this)">
+      <span class="fmt-label">${v.fmt}</span>
+      <span class="fmt-value">${v.val}</span>
+      <svg class="copy-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+      </svg>
+      <span class="copied-tip">已复制!</span>
+    </div>
+  `).join('');
+
+  // Harmony palette
+  const swatches = getHarmony(H, S, L, currentScheme);
+  document.getElementById('currentPalette').innerHTML = renderPaletteStrip(swatches, true);
+  document.getElementById('schemeName').textContent = SCHEME_NAMES[currentScheme];
+
+  // Shades
+  const shades = getShades(H, S);
+  const shadesEl = document.getElementById('shadesStrip');
+  shadesEl.innerHTML = shades.map(c => {
+    const [cr,cg,cb] = hslToRgb(c.h, c.s, c.l);
+    const chex = rgbToHex(cr,cg,cb);
+    return `<div class="palette-swatch" style="background:${hslStr(c.h,c.s,c.l)}" onclick="loadColor(${c.h},${c.s},${c.l})" title="${chex}">
+      <span class="swatch-label">${chex}</span>
+    </div>`;
+  }).join('');
+}
+
+function renderPaletteStrip(swatches, clickable=false) {
+  return `<div style="margin-bottom:10px">
+    <div class="palette-strip" style="height:100px">
+      ${swatches.map(c => {
+        const [r,g,b] = hslToRgb(c.h, c.s, c.l);
+        const hex = rgbToHex(r,g,b);
+        const tc = textColor(r,g,b);
+        const click = clickable ? `onclick="loadColor(${c.h},${c.s},${c.l})"` : '';
+        return `<div class="palette-swatch" style="background:${hslStr(c.h,c.s,c.l)};display:flex;align-items:center;justify-content:center;" ${click} title="${hex}">
+          <span class="swatch-label" style="color:${tc}">${hex}</span>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
+}
+
+function renderHistory() {
+  const el = document.getElementById('historyGrid');
+  if (!history.length) {
+    el.innerHTML = '<div class="empty-state">暂无保存的调色板<br><small>调整颜色后点击"保存"按钮</small></div>';
+    return;
+  }
+  el.innerHTML = history.slice().reverse().map((p, ri) => {
+    const i = history.length - 1 - ri;
+    return `<div class="history-card" onclick="restorePalette(${i})">
+      <div class="history-strip">
+        ${p.colors.slice(0,5).map(c=>`<div style="background:${hslStr(c.h,c.s,c.l)}"></div>`).join('')}
+      </div>
+      <div class="history-info">
+        <span class="h-name">${p.scheme}</span>
+        <span class="h-date">${p.time}</span>
+        <button class="del-btn" onclick="event.stopPropagation();deleteHistory(${i})" title="删除">✕</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ─── Event Handlers ──────────────────────────────────────────────────────────
+function onSlider() {
+  H = parseInt(document.getElementById('hSlider').value);
+  S = parseInt(document.getElementById('sSlider').value);
+  L = parseInt(document.getElementById('lSlider').value);
+  renderAll();
+}
+
+function setScheme(btn) {
+  document.querySelectorAll('.harmony-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  currentScheme = btn.dataset.scheme;
+  renderAll();
+}
+
+function loadColor(h, s, l) {
+  H = h; S = s; L = l;
+  renderAll();
+  showToast('已加载颜色');
+}
+
+function applyHexInput() {
+  const val = document.getElementById('hexInput').value.trim();
+  const hex = val.startsWith('#') ? val : '#'+val;
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) { showToast('无效的十六进制颜色'); return; }
+  const [r,g,b] = hexToRgb(hex);
+  [H,S,L] = rgbToHsl(r,g,b);
+  renderAll();
+}
+
+function randomize() {
+  H = Math.floor(Math.random()*360);
+  S = 45 + Math.floor(Math.random()*45);
+  L = 35 + Math.floor(Math.random()*35);
+  renderAll();
+  showToast('随机颜色已生成');
+}
+
+function copyText(text, el) {
+  navigator.clipboard.writeText(text).then(() => {
+    const tip = el.querySelector('.copied-tip');
+    tip.classList.add('show');
+    setTimeout(() => tip.classList.remove('show'), 1400);
+    showToast('已复制: ' + text);
+  }).catch(() => {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta);
+    ta.select(); document.execCommand('copy');
+    document.body.removeChild(ta);
+    showToast('已复制: ' + text);
+  });
+}
+
+function savePalette() {
+  const colors = getHarmony(H, S, L, currentScheme);
+  const now = new Date();
+  const time = `${now.getMonth()+1}/${now.getDate()} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  history.push({ colors, scheme: SCHEME_NAMES[currentScheme], time, baseH: H, baseS: S, baseL: L });
+  localStorage.setItem('cpg_history', JSON.stringify(history));
+  renderHistory();
+  showToast('调色板已保存！');
+}
+
+function restorePalette(i) {
+  const p = history[i];
+  H = p.baseH; S = p.baseS; L = p.baseL;
+  currentScheme = Object.entries(SCHEME_NAMES).find(([k,v])=>v===p.scheme)?.[0] || 'complementary';
+  document.querySelectorAll('.harmony-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.scheme === currentScheme);
+  });
+  renderAll();
+  showToast('已恢复调色板');
+}
+
+function deleteHistory(i) {
+  history.splice(i, 1);
+  localStorage.setItem('cpg_history', JSON.stringify(history));
+  renderHistory();
+}
+
+function clearHistory() {
+  if (!history.length) return;
+  history = [];
+  localStorage.removeItem('cpg_history');
+  renderHistory();
+  showToast('历史已清空');
+}
+
+// ─── Utilities ────────────────────────────────────────────────────────────────
+function rgbToCmyk(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const k = 1 - Math.max(r, g, b);
+  if (k === 1) return [0, 0, 0, 100];
+  const c = Math.round(((1-r-k)/(1-k))*100);
+  const m = Math.round(((1-g-k)/(1-k))*100);
+  const y = Math.round(((1-b-k)/(1-k))*100);
+  return [c, m, y, Math.round(k*100)];
+}
+
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+// ─── Hex input enter key ──────────────────────────────────────────────────────
+document.getElementById('hexInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') applyHexInput();
+});
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+renderAll();
+renderHistory();
+</script>
+</body>
+</html>

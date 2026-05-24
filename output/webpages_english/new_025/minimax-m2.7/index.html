@@ -1,0 +1,1097 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Server Monitoring Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        *, *::before, *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-primary: #0a0e17;
+            --bg-card: #111827;
+            --border-card: #1f2937;
+            --accent-primary: #00d4aa;
+            --accent-secondary: #6366f1;
+            --color-warning: #f59e0b;
+            --color-danger: #ef4444;
+            --color-success: #22c55e;
+            --text-primary: #f9fafb;
+            --text-secondary: #9ca3af;
+            --text-muted: #6b7280;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Header */
+        .header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 60px;
+            background: linear-gradient(180deg, rgba(17, 24, 39, 0.95) 0%, rgba(17, 24, 39, 0.8) 100%);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid var(--border-card);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 32px;
+            z-index: 100;
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .logo {
+            width: 36px;
+            height: 36px;
+            background: linear-gradient(135deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 700;
+            font-size: 16px;
+        }
+
+        .header-title {
+            font-size: 20px;
+            font-weight: 600;
+            letter-spacing: -0.5px;
+        }
+
+        .header-title span {
+            color: var(--accent-primary);
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 24px;
+        }
+
+        .current-time {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .connection-status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 12px;
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            border-radius: 20px;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            background: var(--color-success);
+            border-radius: 50%;
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.4); }
+            50% { opacity: 0.8; box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
+        }
+
+        .connection-status.connected {
+            color: var(--color-success);
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        /* Main Content */
+        .main {
+            padding: 80px 32px 32px;
+            max-width: 1800px;
+            margin: 0 auto;
+        }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        @media (max-width: 1400px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-card);
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+            transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+            border-color: rgba(0, 212, 170, 0.3);
+        }
+
+        .card-title {
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: var(--text-muted);
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .card-title::before {
+            content: '';
+            width: 4px;
+            height: 16px;
+            background: var(--accent-primary);
+            border-radius: 2px;
+        }
+
+        /* Server Status Cards */
+        .servers-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+        }
+
+        .server-card {
+            background: rgba(31, 41, 55, 0.5);
+            border: 1px solid var(--border-card);
+            border-radius: 10px;
+            padding: 16px;
+            transition: all 0.3s ease;
+        }
+
+        .server-card:hover {
+            background: rgba(31, 41, 55, 0.8);
+            border-color: rgba(0, 212, 170, 0.4);
+        }
+
+        .server-card.warning {
+            border-left: 3px solid var(--color-warning);
+        }
+
+        .server-card.offline {
+            border-left: 3px solid var(--color-danger);
+            opacity: 0.7;
+        }
+
+        .server-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 12px;
+        }
+
+        .server-info h3 {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .server-info .ip {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .server-status {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-weight: 500;
+        }
+
+        .server-status .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        .server-status.online .dot {
+            background: var(--color-success);
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        .server-status.online {
+            color: var(--color-success);
+        }
+
+        .server-status.warning .dot {
+            background: var(--color-warning);
+        }
+
+        .server-status.warning {
+            color: var(--color-warning);
+        }
+
+        .server-status.offline .dot {
+            background: var(--color-danger);
+        }
+
+        .server-status.offline {
+            color: var(--color-danger);
+        }
+
+        .server-uptime {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-bottom: 12px;
+        }
+
+        .server-stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+        }
+
+        .stat {
+            text-align: center;
+        }
+
+        .stat-label {
+            font-size: 10px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 4px;
+        }
+
+        .stat-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .stat-value.high {
+            color: var(--color-danger);
+        }
+
+        .stat-value.medium {
+            color: var(--color-warning);
+        }
+
+        /* Charts */
+        .chart-container {
+            position: relative;
+            height: 200px;
+        }
+
+        /* Alert List */
+        .alert-list {
+            max-height: 320px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .alert-list::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .alert-list::-webkit-scrollbar-track {
+            background: var(--border-card);
+            border-radius: 3px;
+        }
+
+        .alert-list::-webkit-scrollbar-thumb {
+            background: var(--text-muted);
+            border-radius: 3px;
+        }
+
+        .alert-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 12px;
+            background: rgba(31, 41, 55, 0.5);
+            border-radius: 8px;
+            border-left: 3px solid;
+            animation: slideIn 0.3s ease;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .alert-item.critical {
+            border-left-color: var(--color-danger);
+            background: rgba(239, 68, 68, 0.1);
+        }
+
+        .alert-item.warning {
+            border-left-color: var(--color-warning);
+            background: rgba(245, 158, 11, 0.1);
+        }
+
+        .alert-item.info {
+            border-left-color: var(--accent-primary);
+            background: rgba(0, 212, 170, 0.05);
+        }
+
+        .alert-icon {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            flex-shrink: 0;
+        }
+
+        .alert-item.critical .alert-icon {
+            background: rgba(239, 68, 68, 0.2);
+            color: var(--color-danger);
+        }
+
+        .alert-item.warning .alert-icon {
+            background: rgba(245, 158, 11, 0.2);
+            color: var(--color-warning);
+        }
+
+        .alert-item.info .alert-icon {
+            background: rgba(0, 212, 170, 0.2);
+            color: var(--accent-primary);
+        }
+
+        .alert-content {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .alert-message {
+            font-size: 13px;
+            margin-bottom: 4px;
+            line-height: 1.4;
+        }
+
+        .alert-meta {
+            display: flex;
+            gap: 12px;
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .alert-server {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .no-alerts {
+            text-align: center;
+            padding: 40px 20px;
+            color: var(--text-muted);
+        }
+
+        .no-alerts svg {
+            width: 48px;
+            height: 48px;
+            margin-bottom: 12px;
+            opacity: 0.5;
+        }
+
+        /* Heatmap */
+        .heatmap-container {
+            overflow-x: auto;
+        }
+
+        .heatmap {
+            display: grid;
+            grid-template-columns: 80px repeat(24, 1fr);
+            gap: 2px;
+            min-width: 600px;
+        }
+
+        .heatmap-header {
+            font-size: 10px;
+            color: var(--text-muted);
+            text-align: center;
+            padding: 4px;
+        }
+
+        .heatmap-row-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            padding-right: 8px;
+        }
+
+        .heatmap-cell {
+            aspect-ratio: 1;
+            min-height: 24px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            position: relative;
+        }
+
+        .heatmap-cell:hover {
+            transform: scale(1.2);
+            box-shadow: 0 0 12px currentColor;
+            z-index: 10;
+        }
+
+        .heatmap-cell.tooltip {
+            position: absolute;
+            bottom: calc(100% + 8px);
+            left: 50%;
+            transform: translateX(-50%) scale(1);
+            padding: 6px 10px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-card);
+            border-radius: 6px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            white-space: nowrap;
+            pointer-events: none;
+            z-index: 100;
+        }
+
+        .heatmap-legend {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 8px;
+            margin-top: 16px;
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .heatmap-legend-scale {
+            display: flex;
+            gap: 2px;
+        }
+
+        .heatmap-legend-scale span {
+            width: 20px;
+            height: 12px;
+            border-radius: 2px;
+        }
+
+        /* Footer Stats */
+        .footer-stats {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 20px;
+            padding-top: 16px;
+            border-top: 1px solid var(--border-card);
+        }
+
+        .footer-stat {
+            text-align: center;
+        }
+
+        .footer-stat-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--accent-primary);
+        }
+
+        .footer-stat-label {
+            font-size: 10px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <div class="header-left">
+            <div class="logo">SM</div>
+            <h1 class="header-title">Server <span>Monitor</span></h1>
+        </div>
+        <div class="header-right">
+            <div class="current-time" id="currentTime">--:--:--</div>
+            <div class="connection-status connected">
+                <span class="status-dot"></span>
+                <span>Connected</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="main">
+        <div class="dashboard-grid">
+            <!-- Left Column -->
+            <div class="left-column">
+                <!-- Server Status Cards -->
+                <div class="card" style="margin-bottom: 20px;">
+                    <h2 class="card-title">Server Status</h2>
+                    <div class="servers-grid" id="serversGrid">
+                        <!-- Server cards will be injected here -->
+                    </div>
+                </div>
+
+                <!-- CPU Usage Chart -->
+                <div class="card" style="margin-bottom: 20px;">
+                    <h2 class="card-title">CPU Usage</h2>
+                    <div class="chart-container">
+                        <canvas id="cpuChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Memory Usage Chart -->
+                <div class="card">
+                    <h2 class="card-title">Memory Usage</h2>
+                    <div class="chart-container">
+                        <canvas id="memoryChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column -->
+            <div class="right-column">
+                <!-- Alert List -->
+                <div class="card" style="margin-bottom: 20px;">
+                    <h2 class="card-title">Alerts</h2>
+                    <div class="alert-list" id="alertList">
+                        <div class="no-alerts">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                            <p>No active alerts</p>
+                        </div>
+                    </div>
+                    <div class="footer-stats" id="alertStats">
+                        <div class="footer-stat">
+                            <div class="footer-stat-value" id="totalAlerts">0</div>
+                            <div class="footer-stat-label">Total Alerts</div>
+                        </div>
+                        <div class="footer-stat">
+                            <div class="footer-stat-value" id="criticalCount">0</div>
+                            <div class="footer-stat-label">Critical</div>
+                        </div>
+                        <div class="footer-stat">
+                            <div class="footer-stat-value" id="warningCount">0</div>
+                            <div class="footer-stat-label">Warning</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Response Time Heatmap -->
+                <div class="card">
+                    <h2 class="card-title">Response Time Heatmap (24h)</h2>
+                    <div class="heatmap-container">
+                        <div class="heatmap" id="heatmap">
+                            <!-- Heatmap will be injected here -->
+                        </div>
+                    </div>
+                    <div class="heatmap-legend">
+                        <span>&lt;100ms</span>
+                        <div class="heatmap-legend-scale" id="heatmapLegend">
+                            <!-- Legend will be injected -->
+                        </div>
+                        <span>&gt;500ms</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // Server configuration
+        const SERVERS = [
+            { id: 'web-01', name: 'Web Server 01', ip: '192.168.1.101', baseLoad: 35 },
+            { id: 'web-02', name: 'Web Server 02', ip: '192.168.1.102', baseLoad: 42 },
+            { id: 'api-01', name: 'API Gateway', ip: '192.168.1.201', baseLoad: 55 },
+            { id: 'db-01', name: 'Database Primary', ip: '192.168.1.301', baseLoad: 48 }
+        ];
+
+        const SERVER_COLORS = {
+            'web-01': { color: '#00d4aa', border: '#00d4aa' },
+            'web-02': { color: '#6366f1', border: '#6366f1' },
+            'api-01': { color: '#f59e0b', border: '#f59e0b' },
+            'db-01': { color: '#ef4444', border: '#ef4444' }
+        };
+
+        // State
+        let serverData = {};
+        let cpuHistory = { 'web-01': [], 'web-02': [], 'api-01': [], 'db-01': [] };
+        let memoryHistory = { 'web-01': [], 'web-02': [], 'api-01': [], 'db-01': [] };
+        let alerts = [];
+        let heatmapData = {};
+        const HISTORY_LENGTH = 20;
+        const UPDATE_INTERVAL = 2000;
+
+        // Initialize server data
+        function initServers() {
+            SERVERS.forEach(server => {
+                serverData[server.id] = {
+                    ...server,
+                    status: 'online',
+                    uptime: Math.floor(Math.random() * 30 * 24 * 60), // minutes
+                    cpu: server.baseLoad + Math.random() * 20,
+                    memory: 40 + Math.random() * 30,
+                    disk: 30 + Math.random() * 40,
+                    responseTime: 50 + Math.random() * 100
+                };
+
+                // Initialize heatmap data (24 hours)
+                heatmapData[server.id] = [];
+                for (let h = 0; h < 24; h++) {
+                    heatmapData[server.id].push({
+                        hour: h,
+                        responseTime: 30 + Math.random() * 200
+                    });
+                }
+
+                // Initialize history
+                for (let i = 0; i < HISTORY_LENGTH; i++) {
+                    cpuHistory[server.id].push(server.baseLoad + Math.random() * 15);
+                    memoryHistory[server.id].push(40 + Math.random() * 25);
+                }
+            });
+        }
+
+        // Update server data
+        function updateServerData() {
+            SERVERS.forEach(server => {
+                const data = serverData[server.id];
+
+                // Random status changes
+                const rand = Math.random();
+                if (rand < 0.01) {
+                    data.status = 'offline';
+                } else if (rand < 0.06) {
+                    data.status = 'warning';
+                } else {
+                    data.status = 'online';
+                }
+
+                // Update metrics
+                data.cpu = Math.max(5, Math.min(98, data.cpu + (Math.random() - 0.5) * 20));
+                data.memory = Math.max(20, Math.min(95, data.memory + (Math.random() - 0.5) * 10));
+                data.disk = Math.min(100, data.disk + Math.random() * 0.5);
+                data.responseTime = Math.max(10, Math.min(800, data.responseTime + (Math.random() - 0.5) * 50));
+                data.uptime += 2 / 60; // Increment by update interval
+
+                // Update history
+                cpuHistory[server.id].push(data.cpu);
+                if (cpuHistory[server.id].length > HISTORY_LENGTH) {
+                    cpuHistory[server.id].shift();
+                }
+
+                memoryHistory[server.id].push(data.memory);
+                if (memoryHistory[server.id].length > HISTORY_LENGTH) {
+                    memoryHistory[server.id].shift();
+                }
+
+                // Generate alerts
+                generateAlerts(server.id, data);
+
+                // Update heatmap (move data point every update)
+                if (Math.random() < 0.1) { // Only update occasionally to show variation
+                    const currentHour = new Date().getHours();
+                    heatmapData[server.id][currentHour].responseTime = data.responseTime;
+                }
+            });
+        }
+
+        // Generate alerts
+        function generateAlerts(serverId, data) {
+            const server = SERVERS.find(s => s.id === serverId);
+            const existingAlert = alerts.find(a => a.serverId === serverId && !a.resolved);
+
+            if (data.cpu > 90 && (!existingAlert || existingAlert.type !== 'cpu_critical')) {
+                alerts.unshift({
+                    id: Date.now(),
+                    serverId,
+                    serverName: server.name,
+                    type: 'cpu_critical',
+                    severity: 'critical',
+                    message: `CPU usage critical: ${data.cpu.toFixed(1)}%`,
+                    timestamp: new Date()
+                });
+                if (alerts.length > 20) alerts.pop();
+            }
+
+            if (data.memory > 85 && (!existingAlert || existingAlert.type !== 'memory_warning')) {
+                alerts.unshift({
+                    id: Date.now(),
+                    serverId,
+                    serverName: server.name,
+                    type: 'memory_warning',
+                    severity: 'warning',
+                    message: `High memory usage: ${data.memory.toFixed(1)}%`,
+                    timestamp: new Date()
+                });
+                if (alerts.length > 20) alerts.pop();
+            }
+
+            if (data.responseTime > 500 && (!existingAlert || existingAlert.type !== 'response_critical')) {
+                alerts.unshift({
+                    id: Date.now(),
+                    serverId,
+                    serverName: server.name,
+                    type: 'response_critical',
+                    severity: 'critical',
+                    message: `Response time critical: ${data.responseTime.toFixed(0)}ms`,
+                    timestamp: new Date()
+                });
+                if (alerts.length > 20) alerts.pop();
+            }
+
+            if (data.status === 'offline') {
+                alerts.unshift({
+                    id: Date.now(),
+                    serverId,
+                    serverName: server.name,
+                    type: 'offline',
+                    severity: 'critical',
+                    message: `Server is offline`,
+                    timestamp: new Date()
+                });
+                if (alerts.length > 20) alerts.pop();
+            }
+        }
+
+        // Format uptime
+        function formatUptime(minutes) {
+            const days = Math.floor(minutes / (24 * 60));
+            const hours = Math.floor((minutes % (24 * 60)) / 60);
+            const mins = Math.floor(minutes % 60);
+
+            if (days > 0) return `${days}d ${hours}h ${mins}m`;
+            if (hours > 0) return `${hours}h ${mins}m`;
+            return `${mins}m`;
+        }
+
+        // Format relative time
+        function formatRelativeTime(date) {
+            const seconds = Math.floor((new Date() - date) / 1000);
+            if (seconds < 60) return 'Just now';
+            if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+            if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+            return `${Math.floor(seconds / 86400)}d ago`;
+        }
+
+        // Render server cards
+        function renderServerCards() {
+            const grid = document.getElementById('serversGrid');
+            grid.innerHTML = SERVERS.map(server => {
+                const data = serverData[server.id];
+                const cpuClass = data.cpu > 80 ? 'high' : data.cpu > 60 ? 'medium' : '';
+                const memClass = data.memory > 85 ? 'high' : data.memory > 70 ? 'medium' : '';
+                const diskClass = data.disk > 90 ? 'high' : data.disk > 75 ? 'medium' : '';
+
+                return `
+                    <div class="server-card ${data.status}">
+                        <div class="server-header">
+                            <div class="server-info">
+                                <h3>${server.name}</h3>
+                                <span class="ip">${server.ip}</span>
+                            </div>
+                            <div class="server-status ${data.status}">
+                                <span class="dot"></span>
+                                <span>${data.status.charAt(0).toUpperCase() + data.status.slice(1)}</span>
+                            </div>
+                        </div>
+                        <div class="server-uptime">Uptime: ${formatUptime(data.uptime)}</div>
+                        <div class="server-stats">
+                            <div class="stat">
+                                <div class="stat-label">CPU</div>
+                                <div class="stat-value ${cpuClass}">${data.cpu.toFixed(1)}%</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-label">Memory</div>
+                                <div class="stat-value ${memClass}">${data.memory.toFixed(1)}%</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-label">Disk</div>
+                                <div class="stat-value ${diskClass}">${data.disk.toFixed(1)}%</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // Render alert list
+        function renderAlertList() {
+            const list = document.getElementById('alertList');
+
+            if (alerts.length === 0) {
+                list.innerHTML = `
+                    <div class="no-alerts">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                            <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                        <p>No active alerts</p>
+                    </div>
+                `;
+            } else {
+                list.innerHTML = alerts.slice(0, 6).map(alert => `
+                    <div class="alert-item ${alert.severity}">
+                        <div class="alert-icon">
+                            ${alert.severity === 'critical' ? '!' : alert.severity === 'warning' ? '⚠' : 'ℹ'}
+                        </div>
+                        <div class="alert-content">
+                            <div class="alert-message">${alert.message}</div>
+                            <div class="alert-meta">
+                                <span class="alert-server">${alert.serverName}</span>
+                                <span class="alert-time">${formatRelativeTime(alert.timestamp)}</span>
+                            </div>
+                        </div>
+                    </div>
+                `).join('');
+            }
+
+            // Update stats
+            document.getElementById('totalAlerts').textContent = alerts.length;
+            document.getElementById('criticalCount').textContent = alerts.filter(a => a.severity === 'critical').length;
+            document.getElementById('warningCount').textContent = alerts.filter(a => a.severity === 'warning').length;
+        }
+
+        // Render heatmap
+        function renderHeatmap() {
+            const heatmap = document.getElementById('heatmap');
+            const hours = Array.from({ length: 24 }, (_, i) => i);
+
+            // Header row
+            let html = '<div class="heatmap-header"></div>';
+            hours.forEach(h => {
+                html += `<div class="heatmap-header">${h}:00</div>`;
+            });
+
+            // Server rows
+            SERVERS.forEach(server => {
+                html += `<div class="heatmap-row-label">${server.id}</div>`;
+                heatmapData[server.id].forEach(data => {
+                    const color = getHeatmapColor(data.responseTime);
+                    html += `<div class="heatmap-cell" style="background: ${color}; color: ${color}" title="${server.name}: ${data.responseTime.toFixed(0)}ms"></div>`;
+                });
+            });
+
+            heatmap.innerHTML = html;
+
+            // Legend
+            const legend = document.getElementById('heatmapLegend');
+            const steps = 10;
+            let legendHtml = '';
+            for (let i = 0; i <= steps; i++) {
+                const t = i / steps;
+                const color = getHeatmapColor(100 + t * 400);
+                legendHtml += `<span style="background: ${color}"></span>`;
+            }
+            legend.innerHTML = legendHtml;
+        }
+
+        // Get heatmap color based on response time
+        function getHeatmapColor(ms) {
+            if (ms < 100) {
+                return '#22c55e'; // green
+            } else if (ms < 200) {
+                const t = (ms - 100) / 100;
+                return interpolateColor('#22c55e', '#facc15', t);
+            } else if (ms < 300) {
+                const t = (ms - 200) / 100;
+                return interpolateColor('#facc15', '#f59e0b', t);
+            } else if (ms < 500) {
+                const t = (ms - 300) / 200;
+                return interpolateColor('#f59e0b', '#ef4444', t);
+            } else {
+                return '#dc2626'; // dark red
+            }
+        }
+
+        // Interpolate between two colors
+        function interpolateColor(color1, color2, t) {
+            const c1 = hexToRgb(color1);
+            const c2 = hexToRgb(color2);
+            const r = Math.round(c1.r + (c2.r - c1.r) * t);
+            const g = Math.round(c1.g + (c2.g - c1.g) * t);
+            const b = Math.round(c1.b + (c2.b - c1.b) * t);
+            return `rgb(${r}, ${g}, ${b})`;
+        }
+
+        function hexToRgb(hex) {
+            const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return result ? {
+                r: parseInt(result[1], 16),
+                g: parseInt(result[2], 16),
+                b: parseInt(result[3], 16)
+            } : null;
+        }
+
+        // Charts
+        let cpuChart, memoryChart;
+
+        function initCharts() {
+            const cpuCtx = document.getElementById('cpuChart').getContext('2d');
+            const memCtx = document.getElementById('memoryChart').getContext('2d');
+
+            const commonOptions = {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: {
+                    duration: 300
+                },
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top',
+                        labels: {
+                            color: '#9ca3af',
+                            font: {
+                                family: "'JetBrains Mono', monospace",
+                                size: 10
+                            },
+                            boxWidth: 12,
+                            padding: 16
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        display: false
+                    },
+                    y: {
+                        min: 0,
+                        max: 100,
+                        grid: {
+                            color: 'rgba(107, 114, 128, 0.1)'
+                        },
+                        ticks: {
+                            color: '#6b7280',
+                            font: {
+                                family: "'JetBrains Mono', monospace",
+                                size: 10
+                            },
+                            callback: value => value + '%'
+                        }
+                    }
+                }
+            };
+
+            cpuChart = new Chart(cpuCtx, {
+                type: 'line',
+                data: {
+                    labels: Array(HISTORY_LENGTH).fill(''),
+                    datasets: SERVERS.map(server => ({
+                        label: server.id,
+                        data: [...cpuHistory[server.id]],
+                        borderColor: SERVER_COLORS[server.id].color,
+                        backgroundColor: 'transparent',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        pointHoverRadius: 4,
+                        tension: 0.4,
+                        fill: false
+                    }))
+                },
+                options: commonOptions
+            });
+
+            memoryChart = new Chart(memCtx, {
+                type: 'line',
+                data: {
+                    labels: Array(HISTORY_LENGTH).fill(''),
+                    datasets: SERVERS.map(server => ({
+                        label: server.id,
+                        data: [...memoryHistory[server.id]],
+                        borderColor: SERVER_COLORS[server.id].color,
+                        backgroundColor: `${SERVER_COLORS[server.id].color}20`,
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        pointHoverRadius: 4,
+                        tension: 0.4,
+                        fill: true
+                    }))
+                },
+                options: commonOptions
+            });
+        }
+
+        function updateCharts() {
+            cpuChart.data.datasets.forEach((dataset, i) => {
+                dataset.data = [...cpuHistory[SERVERS[i].id]];
+            });
+            cpuChart.update('none');
+
+            memoryChart.data.datasets.forEach((dataset, i) => {
+                dataset.data = [...memoryHistory[SERVERS[i].id]];
+            });
+            memoryChart.update('none');
+        }
+
+        // Update time display
+        function updateTime() {
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('en-US', { hour12: false });
+            document.getElementById('currentTime').textContent = timeStr;
+        }
+
+        // Main update loop
+        function update() {
+            updateServerData();
+            renderServerCards();
+            renderAlertList();
+            renderHeatmap();
+            updateCharts();
+        }
+
+        // Initialize
+        function init() {
+            initServers();
+            renderServerCards();
+            renderAlertList();
+            renderHeatmap();
+            initCharts();
+            updateTime();
+
+            // Start updates
+            setInterval(update, UPDATE_INTERVAL);
+            setInterval(updateTime, 1000);
+        }
+
+        // Start when DOM is ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    </script>
+</body>
+</html>

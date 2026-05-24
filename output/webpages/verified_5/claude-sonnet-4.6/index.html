@@ -1,0 +1,1461 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>表格转图表工具</title>
+<script src="https://cdn.bootcdn.net/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #22263a;
+    --border: #2e3450;
+    --accent: #5b6af0;
+    --accent2: #7c88f8;
+    --success: #34d399;
+    --warning: #fbbf24;
+    --danger: #f87171;
+    --text: #e2e8f0;
+    --text-dim: #8892b0;
+    --text-faint: #4a5270;
+    --radius: 10px;
+    --shadow: 0 4px 24px rgba(0,0,0,0.4);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* HEADER */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 28px;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 1.1rem;
+    letter-spacing: .02em;
+  }
+  .logo-icon {
+    width: 32px;
+    height: 32px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+  }
+  .header-actions { display: flex; gap: 10px; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 16px;
+    border-radius: 7px;
+    border: none;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all .15s;
+    white-space: nowrap;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent2); transform: translateY(-1px); }
+  .btn-ghost { background: transparent; color: var(--text-dim); border: 1px solid var(--border); }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent2); }
+  .btn-success { background: var(--success); color: #0a2e1e; }
+  .btn-success:hover { filter: brightness(1.1); transform: translateY(-1px); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; transform: none !important; }
+
+  /* MAIN LAYOUT */
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    grid-template-rows: 1fr;
+    gap: 0;
+    height: calc(100vh - 56px);
+    overflow: hidden;
+  }
+
+  /* SIDEBAR */
+  aside {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar-tab {
+    flex: 1;
+    padding: 12px 8px;
+    text-align: center;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    color: var(--text-dim);
+    border-bottom: 2px solid transparent;
+    transition: all .15s;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+  }
+  .sidebar-tab.active {
+    color: var(--accent2);
+    border-bottom-color: var(--accent);
+  }
+  .sidebar-panel {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    display: none;
+  }
+  .sidebar-panel.active { display: flex; flex-direction: column; gap: 14px; }
+  .sidebar-panel::-webkit-scrollbar { width: 4px; }
+  .sidebar-panel::-webkit-scrollbar-track { background: transparent; }
+  .sidebar-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* FORM ELEMENTS */
+  .field-group { display: flex; flex-direction: column; gap: 6px; }
+  label { font-size: 0.78rem; font-weight: 600; color: var(--text-dim); letter-spacing: .05em; text-transform: uppercase; }
+  select, input[type="number"], input[type="text"] {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    width: 100%;
+    outline: none;
+    transition: border-color .15s;
+  }
+  select:focus, input:focus { border-color: var(--accent); }
+  select option { background: var(--surface2); }
+
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  /* UPLOAD ZONE */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 24px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: all .2s;
+    background: var(--surface2);
+    position: relative;
+  }
+  .upload-zone:hover, .upload-zone.drag { border-color: var(--accent); background: rgba(91,106,240,.08); }
+  .upload-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .upload-icon { font-size: 2rem; margin-bottom: 8px; }
+  .upload-zone p { font-size: 0.82rem; color: var(--text-dim); line-height: 1.6; }
+  .upload-zone strong { color: var(--accent2); }
+
+  /* FILE INFO */
+  .file-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 9px 12px;
+    font-size: 0.82rem;
+  }
+  .file-badge .icon { font-size: 1.2rem; }
+  .file-badge .name { flex: 1; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-badge .size { color: var(--text-dim); font-size: 0.75rem; }
+
+  /* CHART TYPE GRID */
+  .chart-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+  }
+  .chart-card {
+    background: var(--surface2);
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 6px;
+    text-align: center;
+    cursor: pointer;
+    transition: all .15s;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .chart-card:hover { border-color: var(--accent); }
+  .chart-card.selected { border-color: var(--accent); background: rgba(91,106,240,.15); }
+  .chart-card .chart-icon { font-size: 1.4rem; }
+  .chart-card .chart-name { font-size: 0.7rem; font-weight: 600; color: var(--text-dim); }
+  .chart-card.selected .chart-name { color: var(--accent2); }
+
+  /* COLOR SWATCHES */
+  .color-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .color-swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: all .15s;
+  }
+  .color-swatch.active { border-color: #fff; transform: scale(1.2); }
+
+  /* DIVIDER */
+  .divider { border: none; border-top: 1px solid var(--border); margin: 2px 0; }
+
+  /* SECTION TITLE */
+  .section-title {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--text-faint);
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    padding-bottom: 2px;
+  }
+
+  /* CONTENT AREA */
+  .content {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  /* TABS */
+  .content-tabs {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 0 20px;
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+  .content-tab {
+    padding: 14px 18px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-dim);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all .15s;
+  }
+  .content-tab.active { color: var(--accent2); border-bottom-color: var(--accent); }
+  .content-tab:hover:not(.active) { color: var(--text); }
+
+  .content-body {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* TABLE PANEL */
+  .table-panel {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    padding: 20px;
+    display: none;
+  }
+  .table-panel.active { display: block; }
+  .table-panel::-webkit-scrollbar { width: 6px; height: 6px; }
+  .table-panel::-webkit-scrollbar-track { background: transparent; }
+  .table-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  .table-wrapper {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+  }
+  thead th {
+    background: var(--surface2);
+    padding: 10px 12px;
+    text-align: left;
+    font-weight: 700;
+    color: var(--text-dim);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    font-size: 0.75rem;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+  }
+  thead th:first-child { width: 48px; text-align: center; color: var(--text-faint); }
+  tbody tr:hover { background: rgba(255,255,255,.03); }
+  tbody tr:nth-child(even) { background: rgba(255,255,255,.015); }
+  tbody td {
+    padding: 0;
+    border-bottom: 1px solid rgba(46,52,80,.5);
+    vertical-align: middle;
+  }
+  tbody td:first-child {
+    text-align: center;
+    color: var(--text-faint);
+    font-size: 0.72rem;
+    padding: 8px 12px;
+    pointer-events: none;
+  }
+  .cell-input {
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-size: 0.82rem;
+    padding: 8px 12px;
+    width: 100%;
+    min-width: 80px;
+    font-family: inherit;
+  }
+  .cell-input:focus {
+    background: rgba(91,106,240,.1);
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+
+  /* CHART PANEL */
+  .chart-panel {
+    position: absolute;
+    inset: 0;
+    padding: 24px;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+  }
+  .chart-panel.active { display: flex; }
+
+  .chart-container {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    width: 100%;
+    max-width: 900px;
+    position: relative;
+    box-shadow: var(--shadow);
+    flex-shrink: 0;
+  }
+  .chart-canvas-wrap {
+    position: relative;
+    height: 420px;
+  }
+  .chart-title-input {
+    background: transparent;
+    border: none;
+    border-bottom: 1px dashed var(--border);
+    outline: none;
+    color: var(--text);
+    font-size: 1rem;
+    font-weight: 700;
+    text-align: center;
+    width: 100%;
+    padding: 4px 8px;
+    margin-bottom: 16px;
+    transition: border-color .15s;
+    font-family: inherit;
+  }
+  .chart-title-input:focus { border-bottom-color: var(--accent); }
+
+  .chart-export-row {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  /* EMPTY STATE */
+  .empty-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    color: var(--text-dim);
+  }
+  .empty-state .big-icon { font-size: 3.5rem; opacity: .3; }
+  .empty-state h3 { font-size: 1.1rem; font-weight: 700; opacity: .6; }
+  .empty-state p { font-size: 0.85rem; opacity: .5; text-align: center; max-width: 280px; line-height: 1.6; }
+
+  /* STATS BAR */
+  .stats-bar {
+    display: flex;
+    gap: 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 20px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .stat-item { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--text-dim); }
+  .stat-val { color: var(--accent2); font-weight: 700; font-size: 0.85rem; }
+
+  /* TOAST */
+  #toast-container {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 9999;
+  }
+  .toast {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 18px;
+    font-size: 0.85rem;
+    box-shadow: var(--shadow);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    animation: slideIn .2s ease;
+    max-width: 320px;
+  }
+  .toast.success { border-left: 3px solid var(--success); }
+  .toast.error { border-left: 3px solid var(--danger); }
+  .toast.info { border-left: 3px solid var(--accent); }
+  @keyframes slideIn { from { transform: translateX(40px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+  /* RANGE SELECTOR */
+  .range-badge {
+    display: inline-block;
+    background: rgba(91,106,240,.2);
+    color: var(--accent2);
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-family: monospace;
+  }
+
+  /* SHEET TABS */
+  .sheet-tabs {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    padding: 8px 20px 0;
+    background: var(--surface);
+    flex-shrink: 0;
+    border-bottom: none;
+  }
+  .sheet-tabs::-webkit-scrollbar { height: 3px; }
+  .sheet-tabs::-webkit-scrollbar-thumb { background: var(--border); }
+  .sheet-tab {
+    padding: 6px 14px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-bottom: none;
+    border-radius: 6px 6px 0 0;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-dim);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all .15s;
+  }
+  .sheet-tab.active { background: var(--bg); color: var(--text); border-color: var(--accent); }
+
+  /* Toggle */
+  .toggle-wrap { display: flex; align-items: center; gap: 8px; }
+  .toggle {
+    width: 36px;
+    height: 20px;
+    background: var(--border);
+    border-radius: 10px;
+    cursor: pointer;
+    position: relative;
+    transition: background .15s;
+    flex-shrink: 0;
+  }
+  .toggle::after {
+    content: '';
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    background: #fff;
+    border-radius: 50%;
+    top: 3px;
+    left: 3px;
+    transition: left .15s;
+  }
+  .toggle.on { background: var(--accent); }
+  .toggle.on::after { left: 19px; }
+  .toggle-label { font-size: 0.8rem; color: var(--text-dim); }
+
+  /* Scrollbar for main panels */
+  .sidebar-panel::-webkit-scrollbar { width: 4px; }
+
+  /* Responsive */
+  @media (max-width: 780px) {
+    main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    aside { max-height: 340px; }
+  }
+
+  /* LOADING */
+  .spinner {
+    width: 36px; height: 36px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .axis-col-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 140px;
+    overflow-y: auto;
+  }
+  .axis-col-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 8px;
+    border-radius: 5px;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: background .1s;
+    color: var(--text-dim);
+  }
+  .axis-col-item:hover { background: var(--surface2); }
+  .axis-col-item input[type="checkbox"] { accent-color: var(--accent); width: 14px; height: 14px; flex-shrink: 0; }
+  .axis-col-item.selected { color: var(--text); }
+
+  .legend-dot {
+    display: inline-block;
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">📊</div>
+    表格转图表
+  </div>
+  <div class="header-actions">
+    <button class="btn btn-ghost" id="btn-reset">重置</button>
+    <button class="btn btn-success" id="btn-export-png" disabled>⬇ 导出 PNG</button>
+    <button class="btn btn-primary" id="btn-generate" disabled>✦ 生成图表</button>
+  </div>
+</header>
+
+<main>
+  <!-- SIDEBAR -->
+  <aside>
+    <div class="sidebar-tabs">
+      <div class="sidebar-tab active" data-panel="panel-data">数据</div>
+      <div class="sidebar-tab" data-panel="panel-chart">图表</div>
+      <div class="sidebar-tab" data-panel="panel-style">样式</div>
+    </div>
+
+    <!-- DATA PANEL -->
+    <div class="sidebar-panel active" id="panel-data">
+      <div class="section-title">文件上传</div>
+      <div class="upload-zone" id="upload-zone">
+        <input type="file" id="file-input" accept=".xlsx,.xls,.csv">
+        <div class="upload-icon">📂</div>
+        <p><strong>点击或拖拽文件</strong><br>支持 .xlsx, .xls, .csv</p>
+      </div>
+      <div id="file-info" style="display:none"></div>
+
+      <hr class="divider">
+      <div class="section-title">数据范围</div>
+      <div class="field-group">
+        <label>起始行</label>
+        <input type="number" id="range-start-row" value="1" min="1">
+      </div>
+      <div class="row2">
+        <div class="field-group">
+          <label>起始列</label>
+          <input type="number" id="range-start-col" value="1" min="1">
+        </div>
+        <div class="field-group">
+          <label>结束列</label>
+          <input type="number" id="range-end-col" value="" placeholder="全部">
+        </div>
+      </div>
+      <div class="field-group">
+        <div class="toggle-wrap">
+          <div class="toggle on" id="toggle-header"></div>
+          <span class="toggle-label">第一行为标题</span>
+        </div>
+      </div>
+
+      <hr class="divider">
+      <div class="section-title">坐标轴映射</div>
+      <div class="field-group">
+        <label>X 轴 / 分类列</label>
+        <select id="x-axis-col">
+          <option value="">-- 请先上传数据 --</option>
+        </select>
+      </div>
+      <div class="field-group">
+        <label>Y 轴数据列（可多选）</label>
+        <div class="axis-col-list" id="y-axis-list">
+          <span style="font-size:0.78rem;color:var(--text-faint);padding:6px 8px;">暂无列</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- CHART PANEL -->
+    <div class="sidebar-panel" id="panel-chart">
+      <div class="section-title">图表类型</div>
+      <div class="chart-grid" id="chart-type-grid">
+        <div class="chart-card selected" data-type="bar">
+          <div class="chart-icon">📊</div>
+          <div class="chart-name">柱状图</div>
+        </div>
+        <div class="chart-card" data-type="line">
+          <div class="chart-icon">📈</div>
+          <div class="chart-name">折线图</div>
+        </div>
+        <div class="chart-card" data-type="pie">
+          <div class="chart-icon">🥧</div>
+          <div class="chart-name">饼图</div>
+        </div>
+        <div class="chart-card" data-type="doughnut">
+          <div class="chart-icon">🍩</div>
+          <div class="chart-name">环形图</div>
+        </div>
+        <div class="chart-card" data-type="radar">
+          <div class="chart-icon">🕸</div>
+          <div class="chart-name">雷达图</div>
+        </div>
+        <div class="chart-card" data-type="polarArea">
+          <div class="chart-icon">🎯</div>
+          <div class="chart-name">极坐标</div>
+        </div>
+        <div class="chart-card" data-type="scatter">
+          <div class="chart-icon">✦</div>
+          <div class="chart-name">散点图</div>
+        </div>
+        <div class="chart-card" data-type="bubble">
+          <div class="chart-icon">🫧</div>
+          <div class="chart-name">气泡图</div>
+        </div>
+        <div class="chart-card" data-type="area">
+          <div class="chart-icon">🏔</div>
+          <div class="chart-name">面积图</div>
+        </div>
+      </div>
+
+      <hr class="divider">
+      <div class="section-title">图表标题</div>
+      <div class="field-group">
+        <input type="text" id="chart-title-sidebar" placeholder="输入图表标题…" value="数据图表">
+      </div>
+
+      <hr class="divider">
+      <div class="section-title">显示选项</div>
+      <div class="field-group" style="gap:10px">
+        <div class="toggle-wrap">
+          <div class="toggle on" id="toggle-legend"></div>
+          <span class="toggle-label">显示图例</span>
+        </div>
+        <div class="toggle-wrap">
+          <div class="toggle on" id="toggle-grid"></div>
+          <span class="toggle-label">显示网格线</span>
+        </div>
+        <div class="toggle-wrap">
+          <div class="toggle" id="toggle-smooth"></div>
+          <span class="toggle-label">平滑曲线</span>
+        </div>
+        <div class="toggle-wrap">
+          <div class="toggle" id="toggle-stacked"></div>
+          <span class="toggle-label">堆叠模式</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- STYLE PANEL -->
+    <div class="sidebar-panel" id="panel-style">
+      <div class="section-title">配色方案</div>
+      <div class="chart-grid" id="palette-grid" style="grid-template-columns:repeat(2,1fr);gap:6px;">
+        <div class="chart-card selected" data-palette="vivid" style="padding:8px 6px;">
+          <div style="display:flex;gap:3px;justify-content:center">
+            <span style="width:10px;height:10px;border-radius:3px;background:#5b6af0;display:inline-block"></span>
+            <span style="width:10px;height:10px;border-radius:3px;background:#f87171;display:inline-block"></span>
+            <span style="width:10px;height:10px;border-radius:3px;background:#34d399;display:inline-block"></span>
+          </div>
+          <div class="chart-name">活力</div>
+        </div>
+        <div class="chart-card" data-palette="ocean" style="padding:8px 6px;">
+          <div style="display:flex;gap:3px;justify-content:center">
+            <span style="width:10px;height:10px;border-radius:3px;background:#06b6d4;display:inline-block"></span>
+            <span style="width:10px;height:10px;border-radius:3px;background:#3b82f6;display:inline-block"></span>
+            <span style="width:10px;height:10px;border-radius:3px;background:#8b5cf6;display:inline-block"></span>
+          </div>
+          <div class="chart-name">海洋</div>
+        </div>
+        <div class="chart-card" data-palette="sunset" style="padding:8px 6px;">
+          <div style="display:flex;gap:3px;justify-content:center">
+            <span style="width:10px;height:10px;border-radius:3px;background:#f97316;display:inline-block"></span>
+            <span style="width:10px;height:10px;border-radius:3px;background:#ef4444;display:inline-block"></span>
+            <span style="width:10px;height:10px;border-radius:3px;background:#fbbf24;display:inline-block"></span>
+          </div>
+          <div class="chart-name">日落</div>
+        </div>
+        <div class="chart-card" data-palette="forest" style="padding:8px 6px;">
+          <div style="display:flex;gap:3px;justify-content:center">
+            <span style="width:10px;height:10px;border-radius:3px;background:#22c55e;display:inline-block"></span>
+            <span style="width:10px;height:10px;border-radius:3px;background:#84cc16;display:inline-block"></span>
+            <span style="width:10px;height:10px;border-radius:3px;background:#10b981;display:inline-block"></span>
+          </div>
+          <div class="chart-name">森林</div>
+        </div>
+        <div class="chart-card" data-palette="candy" style="padding:8px 6px;">
+          <div style="display:flex;gap:3px;justify-content:center">
+            <span style="width:10px;height:10px;border-radius:3px;background:#f472b6;display:inline-block"></span>
+            <span style="width:10px;height:10px;border-radius:3px;background:#a78bfa;display:inline-block"></span>
+            <span style="width:10px;height:10px;border-radius:3px;background:#fb923c;display:inline-block"></span>
+          </div>
+          <div class="chart-name">糖果</div>
+        </div>
+        <div class="chart-card" data-palette="mono" style="padding:8px 6px;">
+          <div style="display:flex;gap:3px;justify-content:center">
+            <span style="width:10px;height:10px;border-radius:3px;background:#94a3b8;display:inline-block"></span>
+            <span style="width:10px;height:10px;border-radius:3px;background:#64748b;display:inline-block"></span>
+            <span style="width:10px;height:10px;border-radius:3px;background:#475569;display:inline-block"></span>
+          </div>
+          <div class="chart-name">单色</div>
+        </div>
+      </div>
+
+      <hr class="divider">
+      <div class="section-title">背景颜色</div>
+      <div class="field-group">
+        <select id="bg-color">
+          <option value="dark">深色（默认）</option>
+          <option value="light">浅色</option>
+          <option value="white">纯白</option>
+          <option value="transparent">透明</option>
+        </select>
+      </div>
+
+      <hr class="divider">
+      <div class="section-title">字体大小</div>
+      <div class="field-group">
+        <select id="font-size">
+          <option value="12">小（12px）</option>
+          <option value="14" selected>中（14px）</option>
+          <option value="16">大（16px）</option>
+          <option value="18">特大（18px）</option>
+        </select>
+      </div>
+
+      <hr class="divider">
+      <div class="section-title">边框圆角（柱状图）</div>
+      <div class="field-group">
+        <select id="bar-radius">
+          <option value="0">直角</option>
+          <option value="4" selected>小圆角</option>
+          <option value="8">中圆角</option>
+          <option value="16">大圆角</option>
+        </select>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN CONTENT -->
+  <div class="content">
+    <!-- Sheet tabs (hidden until file loaded) -->
+    <div class="sheet-tabs" id="sheet-tabs" style="display:none"></div>
+
+    <!-- Stats bar -->
+    <div class="stats-bar" id="stats-bar" style="display:none">
+      <div class="stat-item">行数 <span class="stat-val" id="stat-rows">0</span></div>
+      <div class="stat-item">列数 <span class="stat-val" id="stat-cols">0</span></div>
+      <div class="stat-item">数据范围 <span class="range-badge" id="stat-range">-</span></div>
+      <div class="stat-item" id="stat-sel" style="display:none">已选 <span class="stat-val" id="stat-sel-val">0</span> 列</div>
+    </div>
+
+    <!-- Content tabs -->
+    <div class="content-tabs">
+      <div class="content-tab active" data-tab="tab-table">数据预览</div>
+      <div class="content-tab" data-tab="tab-chart">图表预览</div>
+    </div>
+
+    <div class="content-body">
+      <!-- TABLE VIEW -->
+      <div class="table-panel active" id="tab-table">
+        <div class="empty-state" id="empty-table">
+          <div class="big-icon">📋</div>
+          <h3>暂无数据</h3>
+          <p>请上传 Excel 或 CSV 文件，数据将展示在此处，支持直接编辑单元格</p>
+        </div>
+        <div id="table-container" style="display:none"></div>
+      </div>
+
+      <!-- CHART VIEW -->
+      <div class="chart-panel" id="tab-chart">
+        <div class="empty-state" id="empty-chart">
+          <div class="big-icon">📊</div>
+          <h3>尚未生成图表</h3>
+          <p>上传数据并配置坐标轴后，点击右上角「生成图表」按钮</p>
+        </div>
+        <div class="chart-container" id="chart-container" style="display:none">
+          <input type="text" class="chart-title-input" id="chart-title-display" value="数据图表" placeholder="点击编辑标题…">
+          <div class="chart-canvas-wrap">
+            <canvas id="main-chart"></canvas>
+          </div>
+        </div>
+        <div class="chart-export-row" id="chart-export-row" style="display:none">
+          <button class="btn btn-success" id="btn-export-png2">⬇ 导出 PNG</button>
+          <button class="btn btn-ghost" id="btn-export-svg">⬇ 导出 SVG</button>
+          <button class="btn btn-ghost" id="btn-copy-img">📋 复制图片</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="toast-container"></div>
+
+<script>
+// ─── STATE ───────────────────────────────────────────────────────────────────
+const state = {
+  workbook: null,
+  sheets: {},          // { sheetName: [[...rows]] }
+  activeSheet: '',
+  rawData: [],         // 2D array
+  headers: [],         // column headers
+  displayData: [],     // data without header row
+  selectedYCols: new Set(),
+  chartInstance: null,
+  chartType: 'bar',
+  palette: 'vivid',
+  hasHeader: true,
+  chartTitle: '数据图表',
+  bgColor: 'dark',
+};
+
+// ─── PALETTES ────────────────────────────────────────────────────────────────
+const PALETTES = {
+  vivid:  ['#5b6af0','#f87171','#34d399','#fbbf24','#a78bfa','#fb923c','#38bdf8','#f472b6','#4ade80','#facc15'],
+  ocean:  ['#06b6d4','#3b82f6','#8b5cf6','#0ea5e9','#6366f1','#a855f7','#14b8a6','#60a5fa','#7c3aed','#0284c7'],
+  sunset: ['#f97316','#ef4444','#fbbf24','#fb923c','#dc2626','#f59e0b','#ea580c','#b91c1c','#d97706','#c2410c'],
+  forest: ['#22c55e','#84cc16','#10b981','#16a34a','#65a30d','#059669','#15803d','#4d7c0f','#047857','#166534'],
+  candy:  ['#f472b6','#a78bfa','#fb923c','#e879f9','#818cf8','#f43f5e','#c084fc','#fb7185','#7c3aed','#ec4899'],
+  mono:   ['#94a3b8','#64748b','#475569','#334155','#1e293b','#b0bec5','#78909c','#546e7a','#90a4ae','#cfd8dc'],
+};
+
+// ─── UTILS ───────────────────────────────────────────────────────────────────
+function toast(msg, type = 'info', duration = 3000) {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  const icons = { success: '✓', error: '✕', info: 'ℹ' };
+  el.innerHTML = `<span>${icons[type]||'ℹ'}</span><span>${msg}</span>`;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => el.remove(), duration);
+}
+
+function colLetter(n) {
+  let s = '';
+  while (n >= 0) { s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26) - 1; }
+  return s;
+}
+
+function formatFileSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024*1024) return (bytes/1024).toFixed(1) + ' KB';
+  return (bytes/1024/1024).toFixed(1) + ' MB';
+}
+
+// ─── TOGGLE ──────────────────────────────────────────────────────────────────
+document.querySelectorAll('.toggle').forEach(t => {
+  t.addEventListener('click', () => {
+    t.classList.toggle('on');
+    if (t.id === 'toggle-header') {
+      state.hasHeader = t.classList.contains('on');
+      if (state.rawData.length) reprocessData();
+    } else {
+      if (state.chartInstance) renderChart();
+    }
+  });
+});
+function toggleVal(id) { return document.getElementById(id).classList.contains('on'); }
+
+// ─── SIDEBAR TABS ─────────────────────────────────────────────────────────────
+document.querySelectorAll('.sidebar-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.sidebar-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.sidebar-panel').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById(tab.dataset.panel).classList.add('active');
+  });
+});
+
+// ─── CONTENT TABS ─────────────────────────────────────────────────────────────
+document.querySelectorAll('.content-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.content-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.table-panel, .chart-panel').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById(tab.dataset.tab).classList.add('active');
+  });
+});
+
+// ─── CHART TYPE ───────────────────────────────────────────────────────────────
+document.querySelectorAll('.chart-card').forEach(card => {
+  if (!card.dataset.type) return;
+  card.addEventListener('click', () => {
+    document.querySelectorAll('#chart-type-grid .chart-card').forEach(c => c.classList.remove('selected'));
+    card.classList.add('selected');
+    state.chartType = card.dataset.type;
+    if (state.chartInstance) renderChart();
+  });
+});
+
+// ─── PALETTE ──────────────────────────────────────────────────────────────────
+document.querySelectorAll('#palette-grid .chart-card').forEach(card => {
+  card.addEventListener('click', () => {
+    document.querySelectorAll('#palette-grid .chart-card').forEach(c => c.classList.remove('selected'));
+    card.classList.add('selected');
+    state.palette = card.dataset.palette;
+    if (state.chartInstance) renderChart();
+  });
+});
+
+// ─── STYLE CONTROLS ──────────────────────────────────────────────────────────
+['bg-color','font-size','bar-radius'].forEach(id => {
+  document.getElementById(id).addEventListener('change', () => {
+    if (state.chartInstance) renderChart();
+  });
+});
+
+// ─── CHART TITLE SYNC ────────────────────────────────────────────────────────
+document.getElementById('chart-title-sidebar').addEventListener('input', function() {
+  state.chartTitle = this.value;
+  document.getElementById('chart-title-display').value = this.value;
+  if (state.chartInstance) renderChart();
+});
+document.getElementById('chart-title-display').addEventListener('input', function() {
+  state.chartTitle = this.value;
+  document.getElementById('chart-title-sidebar').value = this.value;
+  if (state.chartInstance) renderChart();
+});
+
+// ─── FILE UPLOAD ──────────────────────────────────────────────────────────────
+const uploadZone = document.getElementById('upload-zone');
+const fileInput  = document.getElementById('file-input');
+
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag');
+  const file = e.dataTransfer.files[0];
+  if (file) processFile(file);
+});
+fileInput.addEventListener('change', e => { if (e.target.files[0]) processFile(e.target.files[0]); });
+
+function processFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  if (!['xlsx','xls','csv'].includes(ext)) { toast('不支持的文件格式', 'error'); return; }
+
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = new Uint8Array(e.target.result);
+      const wb = XLSX.read(data, { type: 'array' });
+      state.workbook = wb;
+      state.sheets = {};
+      wb.SheetNames.forEach(name => {
+        state.sheets[name] = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });
+      });
+      state.activeSheet = wb.SheetNames[0];
+      renderSheetTabs(wb.SheetNames);
+      loadSheet(state.activeSheet);
+
+      // File badge
+      const fi = document.getElementById('file-info');
+      fi.style.display = 'block';
+      fi.innerHTML = `<div class="file-badge"><span class="icon">📄</span><span class="name">${file.name}</span><span class="size">${formatFileSize(file.size)}</span></div>`;
+
+      toast(`已加载：${file.name}`, 'success');
+    } catch(err) {
+      toast('文件读取失败：' + err.message, 'error');
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function renderSheetTabs(names) {
+  const container = document.getElementById('sheet-tabs');
+  container.style.display = names.length > 1 ? 'flex' : 'none';
+  container.innerHTML = names.map(n =>
+    `<div class="sheet-tab ${n===state.activeSheet?'active':''}" data-sheet="${n}">${n}</div>`
+  ).join('');
+  container.querySelectorAll('.sheet-tab').forEach(t => {
+    t.addEventListener('click', () => {
+      state.activeSheet = t.dataset.sheet;
+      container.querySelectorAll('.sheet-tab').forEach(s => s.classList.remove('active'));
+      t.classList.add('active');
+      loadSheet(state.activeSheet);
+    });
+  });
+}
+
+function loadSheet(name) {
+  state.rawData = state.sheets[name] || [];
+  reprocessData();
+}
+
+// ─── DATA RANGE ───────────────────────────────────────────────────────────────
+['range-start-row','range-start-col','range-end-col'].forEach(id => {
+  document.getElementById(id).addEventListener('change', () => {
+    if (state.rawData.length) reprocessData();
+  });
+});
+
+function reprocessData() {
+  const startRow = Math.max(1, parseInt(document.getElementById('range-start-row').value) || 1) - 1;
+  const startCol = Math.max(1, parseInt(document.getElementById('range-start-col').value) || 1) - 1;
+  const endColInput = document.getElementById('range-end-col').value;
+
+  let sliced = state.rawData.slice(startRow);
+  const maxCols = sliced.reduce((m, r) => Math.max(m, r.length), 0);
+  const endCol = endColInput ? Math.min(parseInt(endColInput), maxCols) : maxCols;
+
+  sliced = sliced.map(r => r.slice(startCol, endCol));
+
+  if (state.hasHeader && sliced.length > 0) {
+    state.headers    = sliced[0].map((h, i) => h !== '' && h !== undefined ? String(h) : `列${i+1}`);
+    state.displayData = sliced.slice(1);
+  } else {
+    state.headers    = sliced[0] ? sliced[0].map((_, i) => `列${i+1}`) : [];
+    state.displayData = sliced;
+  }
+
+  updateColumnSelectors();
+  renderTable();
+  updateStats();
+  document.getElementById('btn-generate').disabled = false;
+}
+
+// ─── COLUMN SELECTORS ─────────────────────────────────────────────────────────
+function updateColumnSelectors() {
+  // X axis
+  const xSel = document.getElementById('x-axis-col');
+  const prevX = xSel.value;
+  xSel.innerHTML = state.headers.map((h, i) => `<option value="${i}">${h}</option>`).join('');
+  if (state.headers.includes(prevX)) xSel.value = prevX;
+
+  // Y axis checkboxes
+  const yList = document.getElementById('y-axis-list');
+  const colors = PALETTES[state.palette];
+  if (state.headers.length === 0) {
+    yList.innerHTML = '<span style="font-size:0.78rem;color:var(--text-faint);padding:6px 8px;">暂无列</span>';
+    return;
+  }
+
+  // Preserve existing selections
+  const existingSelected = new Set(state.selectedYCols);
+  if (existingSelected.size === 0) {
+    // default: select all numeric-looking cols except first
+    state.headers.forEach((h, i) => {
+      if (i > 0) existingSelected.add(i);
+    });
+  }
+  state.selectedYCols = existingSelected;
+
+  yList.innerHTML = state.headers.map((h, i) => {
+    const checked = state.selectedYCols.has(i);
+    const col = colors[i % colors.length];
+    return `<label class="axis-col-item ${checked?'selected':''}" data-col="${i}">
+      <input type="checkbox" ${checked?'checked':''} data-col="${i}">
+      <span class="legend-dot" style="background:${col}"></span>
+      <span>${h}</span>
+    </label>`;
+  }).join('');
+
+  yList.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+    cb.addEventListener('change', function() {
+      const idx = parseInt(this.dataset.col);
+      const item = this.closest('.axis-col-item');
+      if (this.checked) { state.selectedYCols.add(idx); item.classList.add('selected'); }
+      else              { state.selectedYCols.delete(idx); item.classList.remove('selected'); }
+      updateStatSel();
+      if (state.chartInstance) renderChart();
+    });
+  });
+  updateStatSel();
+}
+
+function updateStatSel() {
+  const si = document.getElementById('stat-sel');
+  const sv = document.getElementById('stat-sel-val');
+  si.style.display = state.selectedYCols.size > 0 ? '' : 'none';
+  sv.textContent = state.selectedYCols.size;
+}
+
+// ─── RENDER TABLE ─────────────────────────────────────────────────────────────
+function renderTable() {
+  const container = document.getElementById('table-container');
+  const empty = document.getElementById('empty-table');
+
+  if (!state.displayData.length) {
+    container.style.display = 'none';
+    empty.style.display = '';
+    return;
+  }
+  container.style.display = 'block';
+  empty.style.display = 'none';
+
+  const thead = state.headers.map(h => `<th>${h}</th>`).join('');
+  const tbody = state.displayData.map((row, ri) => {
+    const cells = state.headers.map((_, ci) => {
+      const val = row[ci] !== undefined ? row[ci] : '';
+      return `<td><input class="cell-input" data-row="${ri}" data-col="${ci}" value="${String(val).replace(/"/g,'&quot;')}"></td>`;
+    }).join('');
+    return `<tr><td>${ri+1}</td>${cells}</tr>`;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="table-wrapper">
+      <table>
+        <thead><tr><th>#</th>${thead}</tr></thead>
+        <tbody>${tbody}</tbody>
+      </table>
+    </div>`;
+
+  // Live editing
+  container.querySelectorAll('.cell-input').forEach(inp => {
+    inp.addEventListener('input', function() {
+      const r = parseInt(this.dataset.row), c = parseInt(this.dataset.col);
+      if (!state.displayData[r]) state.displayData[r] = [];
+      state.displayData[r][c] = isNaN(Number(this.value)) ? this.value : Number(this.value);
+      if (state.chartInstance) renderChart();
+    });
+  });
+}
+
+// ─── STATS ────────────────────────────────────────────────────────────────────
+function updateStats() {
+  const bar = document.getElementById('stats-bar');
+  bar.style.display = state.displayData.length ? '' : 'none';
+  document.getElementById('stat-rows').textContent = state.displayData.length;
+  document.getElementById('stat-cols').textContent = state.headers.length;
+  const startRow = parseInt(document.getElementById('range-start-row').value)||1;
+  const startCol = parseInt(document.getElementById('range-start-col').value)||1;
+  const endCol   = document.getElementById('range-end-col').value || state.headers.length + startCol - 1;
+  document.getElementById('stat-range').textContent = `${colLetter(startCol-1)}${startRow}:${colLetter(parseInt(endCol)-1)}${startRow + state.displayData.length}`;
+}
+
+// ─── GENERATE CHART ───────────────────────────────────────────────────────────
+document.getElementById('btn-generate').addEventListener('click', generateChart);
+document.getElementById('x-axis-col').addEventListener('change', () => { if (state.chartInstance) renderChart(); });
+
+function generateChart() {
+  if (!state.displayData.length) { toast('请先上传数据', 'error'); return; }
+
+  // Switch to chart tab
+  document.querySelectorAll('.content-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.table-panel,.chart-panel').forEach(p => p.classList.remove('active'));
+  document.querySelector('[data-tab="tab-chart"]').classList.add('active');
+  document.getElementById('tab-chart').classList.add('active');
+
+  renderChart();
+  document.getElementById('chart-container').style.display = '';
+  document.getElementById('empty-chart').style.display = 'none';
+  document.getElementById('chart-export-row').style.display = '';
+  document.getElementById('btn-export-png').disabled = false;
+  toast('图表已生成', 'success');
+}
+
+function getChartColors(n) {
+  const palette = PALETTES[state.palette];
+  return Array.from({length: n}, (_, i) => palette[i % palette.length]);
+}
+
+function getBgConfig() {
+  const bg = document.getElementById('bg-color').value;
+  const container = document.getElementById('chart-container');
+  if (bg === 'dark')  container.style.background = 'var(--surface)';
+  if (bg === 'light') container.style.background = '#1e2235';
+  if (bg === 'white') container.style.background = '#ffffff';
+  if (bg === 'transparent') container.style.background = 'transparent';
+}
+
+function renderChart() {
+  const xColIdx   = parseInt(document.getElementById('x-axis-col').value) || 0;
+  const yColIdxs  = [...state.selectedYCols].filter(i => i !== xColIdx);
+  if (!yColIdxs.length) { toast('请至少选择一列 Y 轴数据', 'error'); return; }
+
+  const labels    = state.displayData.map(r => String(r[xColIdx] !== undefined ? r[xColIdx] : ''));
+  const colors    = getChartColors(yColIdxs.length);
+  const smooth    = toggleVal('toggle-smooth');
+  const stacked   = toggleVal('toggle-stacked');
+  const showGrid  = toggleVal('toggle-grid');
+  const showLegend= toggleVal('toggle-legend');
+  const fontSize  = parseInt(document.getElementById('font-size').value);
+  const barRadius = parseInt(document.getElementById('bar-radius').value);
+  getBgConfig();
+
+  const isPie = ['pie','doughnut','polarArea'].includes(state.chartType);
+  const isScatter = state.chartType === 'scatter';
+  const isBubble  = state.chartType === 'bubble';
+  const isArea    = state.chartType === 'area';
+
+  let datasets;
+  if (isPie) {
+    // Use first Y col only for pie/doughnut
+    const ci = yColIdxs[0];
+    const data = state.displayData.map(r => parseFloat(r[ci]) || 0);
+    datasets = [{
+      label: state.headers[ci],
+      data,
+      backgroundColor: data.map((_,i) => getChartColors(data.length)[i]),
+      borderColor: 'rgba(0,0,0,0.2)',
+      borderWidth: 1,
+    }];
+  } else if (isScatter) {
+    datasets = yColIdxs.map((ci, di) => ({
+      label: state.headers[ci],
+      data: state.displayData.map(r => ({ x: parseFloat(r[xColIdx])||0, y: parseFloat(r[ci])||0 })),
+      backgroundColor: colors[di] + 'cc',
+      borderColor: colors[di],
+      pointRadius: 5,
+      pointHoverRadius: 8,
+    }));
+  } else if (isBubble) {
+    datasets = yColIdxs.slice(0, Math.floor(yColIdxs.length/2)+1).map((ci, di) => {
+      const r2i = yColIdxs[di+1] || ci;
+      return {
+        label: state.headers[ci],
+        data: state.displayData.map(r => ({
+          x: parseFloat(r[xColIdx])||0,
+          y: parseFloat(r[ci])||0,
+          r: Math.max(3, Math.min(20, Math.abs(parseFloat(r[r2i])||5))),
+        })),
+        backgroundColor: colors[di] + '99',
+        borderColor: colors[di],
+      };
+    });
+  } else {
+    datasets = yColIdxs.map((ci, di) => {
+      const base = {
+        label: state.headers[ci],
+        data: state.displayData.map(r => parseFloat(r[ci]) || 0),
+        backgroundColor: isArea ? colors[di] + '40' : colors[di] + 'cc',
+        borderColor: colors[di],
+        borderWidth: 2,
+        borderRadius: state.chartType === 'bar' ? barRadius : 0,
+      };
+      if (state.chartType === 'line' || isArea) {
+        base.tension = smooth ? 0.4 : 0;
+        base.fill = isArea;
+        base.pointRadius = 4;
+        base.pointHoverRadius = 7;
+      }
+      return base;
+    });
+  }
+
+  // Destroy old chart
+  if (state.chartInstance) { state.chartInstance.destroy(); state.chartInstance = null; }
+
+  const canvas = document.getElementById('main-chart');
+  const ctx = canvas.getContext('2d');
+
+  const chartTypeMap = { area: 'line' };
+  const actualType = chartTypeMap[state.chartType] || state.chartType;
+
+  const gridColor = 'rgba(255,255,255,0.07)';
+  const tickColor = '#8892b0';
+  const bgColor = document.getElementById('bg-color').value === 'white' ? '#000' : '#fff';
+
+  Chart.defaults.color = tickColor;
+  Chart.defaults.font.family = "'Segoe UI', system-ui, sans-serif";
+  Chart.defaults.font.size = fontSize;
+
+  const scales = isPie || actualType === 'radar' ? undefined : {
+    x: {
+      stacked,
+      grid: { color: showGrid ? gridColor : 'transparent', drawBorder: false },
+      ticks: { color: tickColor },
+    },
+    y: {
+      stacked,
+      grid: { color: showGrid ? gridColor : 'transparent', drawBorder: false },
+      ticks: { color: tickColor },
+    },
+  };
+
+  state.chartInstance = new Chart(ctx, {
+    type: actualType,
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: true,
+      animation: { duration: 500, easing: 'easeInOutQuart' },
+      plugins: {
+        legend: {
+          display: showLegend,
+          labels: { color: tickColor, usePointStyle: true, padding: 16, font: { size: fontSize } },
+        },
+        title: {
+          display: false,
+        },
+        tooltip: {
+          backgroundColor: 'rgba(15,17,23,0.95)',
+          borderColor: 'rgba(91,106,240,0.4)',
+          borderWidth: 1,
+          titleColor: '#e2e8f0',
+          bodyColor: '#8892b0',
+          padding: 12,
+          cornerRadius: 8,
+        },
+      },
+      scales,
+      elements: {
+        line: { tension: smooth ? 0.4 : 0 },
+      },
+    },
+  });
+}
+
+// ─── EXPORT ───────────────────────────────────────────────────────────────────
+function exportPNG() {
+  if (!state.chartInstance) { toast('请先生成图表', 'error'); return; }
+  const link = document.createElement('a');
+  link.download = (state.chartTitle || 'chart') + '.png';
+  link.href = document.getElementById('main-chart').toDataURL('image/png', 1.0);
+  link.click();
+  toast('PNG 已导出', 'success');
+}
+
+document.getElementById('btn-export-png').addEventListener('click', exportPNG);
+document.getElementById('btn-export-png2').addEventListener('click', exportPNG);
+
+document.getElementById('btn-export-svg').addEventListener('click', () => {
+  toast('SVG 导出需要 Chart.js 插件支持，已改为 PNG 导出', 'info');
+  exportPNG();
+});
+
+document.getElementById('btn-copy-img').addEventListener('click', async () => {
+  if (!state.chartInstance) { toast('请先生成图表', 'error'); return; }
+  try {
+    const canvas = document.getElementById('main-chart');
+    canvas.toBlob(async blob => {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      toast('图片已复制到剪贴板', 'success');
+    });
+  } catch(e) {
+    toast('复制失败，请使用导出 PNG', 'error');
+  }
+});
+
+// ─── RESET ────────────────────────────────────────────────────────────────────
+document.getElementById('btn-reset').addEventListener('click', () => {
+  state.workbook = null; state.sheets = {}; state.activeSheet = '';
+  state.rawData = []; state.headers = []; state.displayData = [];
+  state.selectedYCols = new Set(); state.chartTitle = '数据图表';
+  if (state.chartInstance) { state.chartInstance.destroy(); state.chartInstance = null; }
+  document.getElementById('file-info').style.display = 'none';
+  document.getElementById('table-container').style.display = 'none';
+  document.getElementById('empty-table').style.display = '';
+  document.getElementById('chart-container').style.display = 'none';
+  document.getElementById('empty-chart').style.display = '';
+  document.getElementById('chart-export-row').style.display = 'none';
+  document.getElementById('stats-bar').style.display = 'none';
+  document.getElementById('sheet-tabs').style.display = 'none';
+  document.getElementById('btn-generate').disabled = true;
+  document.getElementById('btn-export-png').disabled = true;
+  document.getElementById('x-axis-col').innerHTML = '<option value="">-- 请先上传数据 --</option>';
+  document.getElementById('y-axis-list').innerHTML = '<span style="font-size:0.78rem;color:var(--text-faint);padding:6px 8px;">暂无列</span>';
+  fileInput.value = '';
+  // Switch back to table tab
+  document.querySelectorAll('.content-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.table-panel,.chart-panel').forEach(p => p.classList.remove('active'));
+  document.querySelector('[data-tab="tab-table"]').classList.add('active');
+  document.getElementById('tab-table').classList.add('active');
+  toast('已重置', 'info');
+});
+
+// ─── DEMO DATA (auto-load sample) ────────────────────────────────────────────
+function loadSampleData() {
+  const sample = [
+    ['月份','销售额','利润','成本','客户数'],
+    ['1月', 12500, 3200, 9300, 145],
+    ['2月', 15800, 4100, 11700, 188],
+    ['3月', 9700,  2300, 7400, 112],
+    ['4月', 18200, 5400, 12800, 215],
+    ['5月', 22100, 6800, 15300, 267],
+    ['6月', 19600, 5900, 13700, 241],
+    ['7月', 25400, 7900, 17500, 312],
+    ['8月', 28700, 9100, 19600, 355],
+    ['9月', 21300, 6500, 14800, 276],
+    ['10月',24600, 7700, 16900, 298],
+    ['11月',31200, 9800, 21400, 389],
+    ['12月',38500, 12400, 26100, 471],
+  ];
+
+  state.sheets['示例数据'] = sample;
+  state.rawData = sample;
+  state.activeSheet = '示例数据';
+  state.hasHeader = true;
+  renderSheetTabs(['示例数据']);
+  reprocessData();
+
+  const fi = document.getElementById('file-info');
+  fi.style.display = 'block';
+  fi.innerHTML = `<div class="file-badge"><span class="icon">📊</span><span class="name">示例数据（演示）</span><span class="size">内置</span></div>`;
+
+  document.getElementById('btn-generate').disabled = false;
+}
+
+// Load sample data on startup
+loadSampleData();
+</script>
+</body>
+</html>

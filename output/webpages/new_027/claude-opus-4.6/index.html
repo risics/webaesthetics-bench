@@ -1,0 +1,1343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>服务器告警管理系统</title>
+<script src="https://cdn.bootcdn.net/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg-primary: #0f1923;
+  --bg-secondary: #1a2736;
+  --bg-card: #1e3044;
+  --bg-hover: #243b53;
+  --bg-modal: #162232;
+  --border-color: #2a4a6b;
+  --text-primary: #e8edf3;
+  --text-secondary: #8fa3b8;
+  --text-muted: #5d7a94;
+  --accent-blue: #3b82f6;
+  --accent-blue-hover: #2563eb;
+  --critical: #ef4444;
+  --critical-bg: rgba(239, 68, 68, 0.12);
+  --critical-border: rgba(239, 68, 68, 0.3);
+  --warning: #f59e0b;
+  --warning-bg: rgba(245, 158, 11, 0.12);
+  --warning-border: rgba(245, 158, 11, 0.3);
+  --info: #3b82f6;
+  --info-bg: rgba(59, 130, 246, 0.12);
+  --info-border: rgba(59, 130, 246, 0.3);
+  --success: #10b981;
+  --success-bg: rgba(16, 185, 129, 0.12);
+  --success-border: rgba(16, 185, 129, 0.3);
+  --shadow: 0 4px 24px rgba(0,0,0,0.3);
+  --radius: 10px;
+  --radius-sm: 6px;
+  --transition: 0.25s ease;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  min-height: 100vh;
+  line-height: 1.6;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg-primary); }
+::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+/* Header */
+.header {
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+  padding: 0 32px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+.header-left { display: flex; align-items: center; gap: 16px; }
+.header-logo {
+  width: 36px; height: 36px;
+  background: linear-gradient(135deg, var(--accent-blue), #8b5cf6);
+  border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px; color: #fff; font-weight: 700;
+}
+.header-title { font-size: 20px; font-weight: 700; color: var(--text-primary); }
+.header-subtitle { font-size: 12px; color: var(--text-muted); margin-top: -2px; }
+.header-right { display: flex; align-items: center; gap: 20px; }
+.header-time { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.header-badge {
+  position: relative; cursor: pointer;
+  width: 40px; height: 40px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 8px; transition: background var(--transition);
+}
+.header-badge:hover { background: var(--bg-hover); }
+.header-badge svg { width: 22px; height: 22px; color: var(--text-secondary); }
+.badge-count {
+  position: absolute; top: 4px; right: 4px;
+  background: var(--critical); color: #fff;
+  font-size: 10px; font-weight: 700;
+  min-width: 18px; height: 18px;
+  border-radius: 9px; display: flex; align-items: center; justify-content: center;
+  padding: 0 4px;
+}
+
+/* Main */
+.main { padding: 24px 32px; max-width: 1600px; margin: 0 auto; }
+
+/* Summary Cards */
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.summary-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  padding: 20px 24px;
+  cursor: pointer;
+  transition: all var(--transition);
+  position: relative;
+  overflow: hidden;
+}
+.summary-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 3px;
+}
+.summary-card.critical::before { background: var(--critical); }
+.summary-card.warning::before { background: var(--warning); }
+.summary-card.info::before { background: var(--info); }
+.summary-card.resolved::before { background: var(--success); }
+.summary-card.total::before { background: linear-gradient(90deg, var(--critical), var(--warning), var(--info), var(--success)); }
+.summary-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: var(--text-muted); }
+.summary-card.active { border-color: var(--accent-blue); box-shadow: 0 0 0 1px var(--accent-blue); }
+.card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.card-label { font-size: 13px; color: var(--text-secondary); font-weight: 500; }
+.card-icon {
+  width: 36px; height: 36px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px;
+}
+.card-icon.critical { background: var(--critical-bg); color: var(--critical); }
+.card-icon.warning { background: var(--warning-bg); color: var(--warning); }
+.card-icon.info { background: var(--info-bg); color: var(--info); }
+.card-icon.resolved { background: var(--success-bg); color: var(--success); }
+.card-icon.total { background: rgba(139, 92, 246, 0.12); color: #8b5cf6; }
+.card-value { font-size: 32px; font-weight: 800; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.card-value.critical { color: var(--critical); }
+.card-value.warning { color: var(--warning); }
+.card-value.info { color: var(--info); }
+.card-value.resolved { color: var(--success); }
+.card-value.total { color: #8b5cf6; }
+.card-trend { font-size: 12px; margin-top: 6px; display: flex; align-items: center; gap: 4px; }
+.card-trend.up { color: var(--critical); }
+.card-trend.down { color: var(--success); }
+
+/* Toolbar */
+.toolbar {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  padding: 16px 20px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.search-box {
+  flex: 1;
+  min-width: 220px;
+  position: relative;
+}
+.search-box svg {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+  width: 16px; height: 16px; color: var(--text-muted);
+}
+.search-box input {
+  width: 100%;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px 9px 36px;
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+  transition: border-color var(--transition);
+}
+.search-box input::placeholder { color: var(--text-muted); }
+.search-box input:focus { border-color: var(--accent-blue); }
+
+select, .filter-btn {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 9px 14px;
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+  outline: none;
+  transition: border-color var(--transition);
+}
+select:focus, .filter-btn:focus { border-color: var(--accent-blue); }
+select option { background: var(--bg-secondary); color: var(--text-primary); }
+
+.toolbar-divider { width: 1px; height: 32px; background: var(--border-color); }
+
+.batch-actions { display: flex; align-items: center; gap: 8px; }
+.batch-btn {
+  padding: 8px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+  display: flex; align-items: center; gap: 6px;
+  transition: all var(--transition);
+  white-space: nowrap;
+}
+.batch-btn:hover { border-color: var(--text-muted); background: var(--bg-hover); }
+.batch-btn.primary { background: var(--accent-blue); border-color: var(--accent-blue); color: #fff; }
+.batch-btn.primary:hover { background: var(--accent-blue-hover); }
+.batch-btn.danger { border-color: var(--critical-border); color: var(--critical); }
+.batch-btn.danger:hover { background: var(--critical-bg); }
+.batch-btn.success { border-color: var(--success-border); color: var(--success); }
+.batch-btn.success:hover { background: var(--success-bg); }
+.batch-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.selected-count {
+  font-size: 13px; color: var(--accent-blue); font-weight: 600;
+  padding: 4px 10px;
+  background: var(--info-bg);
+  border-radius: var(--radius-sm);
+}
+
+/* Alert Table */
+.table-container {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.alert-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.alert-table thead {
+  background: var(--bg-secondary);
+  position: sticky; top: 64px; z-index: 10;
+}
+.alert-table th {
+  padding: 14px 16px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-bottom: 1px solid var(--border-color);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: color var(--transition);
+}
+.alert-table th:hover { color: var(--text-secondary); }
+.alert-table th.sortable::after { content: ' ↕'; font-size: 10px; opacity: 0.5; }
+.alert-table th.sort-asc::after { content: ' ↑'; opacity: 1; color: var(--accent-blue); }
+.alert-table th.sort-desc::after { content: ' ↓'; opacity: 1; color: var(--accent-blue); }
+.alert-table td {
+  padding: 14px 16px;
+  font-size: 13px;
+  border-bottom: 1px solid rgba(42, 74, 107, 0.4);
+  vertical-align: middle;
+}
+.alert-table tbody tr {
+  transition: background var(--transition);
+  cursor: pointer;
+}
+.alert-table tbody tr:hover { background: var(--bg-hover); }
+.alert-table tbody tr.selected { background: rgba(59, 130, 246, 0.08); }
+.alert-table tbody tr:last-child td { border-bottom: none; }
+
+.checkbox-cell { width: 44px; text-align: center; }
+.checkbox-cell input[type="checkbox"] {
+  width: 16px; height: 16px; cursor: pointer;
+  accent-color: var(--accent-blue);
+}
+
+/* Severity Badge */
+.severity-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.severity-badge .dot {
+  width: 7px; height: 7px; border-radius: 50%;
+}
+.severity-badge.critical { background: var(--critical-bg); color: var(--critical); border: 1px solid var(--critical-border); }
+.severity-badge.critical .dot { background: var(--critical); box-shadow: 0 0 6px var(--critical); }
+.severity-badge.warning { background: var(--warning-bg); color: var(--warning); border: 1px solid var(--warning-border); }
+.severity-badge.warning .dot { background: var(--warning); }
+.severity-badge.info { background: var(--info-bg); color: var(--info); border: 1px solid var(--info-border); }
+.severity-badge.info .dot { background: var(--info); }
+.severity-badge.resolved { background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); }
+.severity-badge.resolved .dot { background: var(--success); }
+
+/* Status Badge */
+.status-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 10px; border-radius: 20px;
+  font-size: 12px; font-weight: 500;
+}
+.status-badge.firing { background: rgba(239, 68, 68, 0.1); color: #f87171; }
+.status-badge.acknowledged { background: rgba(245, 158, 11, 0.1); color: #fbbf24; }
+.status-badge.resolved { background: rgba(16, 185, 129, 0.1); color: #34d399; }
+
+.server-name { font-weight: 600; color: var(--text-primary); }
+.server-ip { font-size: 11px; color: var(--text-muted); margin-top: 2px; font-family: 'SF Mono', 'Fira Code', monospace; }
+.alert-msg { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.time-cell { color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12px; }
+.duration-cell { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+
+.action-btn {
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.action-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+/* Pagination */
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border-color);
+}
+.pagination-info { font-size: 13px; color: var(--text-muted); }
+.pagination-controls { display: flex; align-items: center; gap: 4px; }
+.page-btn {
+  width: 34px; height: 34px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.page-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.page-btn.active { background: var(--accent-blue); border-color: var(--accent-blue); color: #fff; }
+.page-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+/* Modal */
+.modal-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(4px);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  visibility: hidden;
+  transition: all 0.3s ease;
+}
+.modal-overlay.active { opacity: 1; visibility: visible; }
+.modal {
+  background: var(--bg-modal);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  width: 90%;
+  max-width: 900px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 24px 80px rgba(0,0,0,0.5);
+  transform: translateY(20px) scale(0.97);
+  transition: transform 0.3s ease;
+}
+.modal-overlay.active .modal { transform: translateY(0) scale(1); }
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24px 28px 16px;
+  border-bottom: 1px solid var(--border-color);
+}
+.modal-title { font-size: 18px; font-weight: 700; }
+.modal-close {
+  width: 36px; height: 36px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 20px;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.modal-close:hover { background: var(--bg-hover); color: var(--text-primary); }
+.modal-body { padding: 24px 28px; }
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.detail-item { display: flex; flex-direction: column; gap: 4px; }
+.detail-label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+.detail-value { font-size: 14px; color: var(--text-primary); }
+
+.chart-section { margin-bottom: 24px; }
+.chart-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 16px;
+  display: flex; align-items: center; gap: 8px;
+}
+.chart-title::before {
+  content: '';
+  width: 3px; height: 16px;
+  background: var(--accent-blue);
+  border-radius: 2px;
+}
+.chart-container {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  padding: 20px;
+  height: 240px;
+  position: relative;
+}
+.chart-tabs {
+  display: flex; gap: 6px; margin-bottom: 16px;
+}
+.chart-tab {
+  padding: 6px 14px;
+  border-radius: 20px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.chart-tab:hover { border-color: var(--text-muted); }
+.chart-tab.active { background: var(--accent-blue); border-color: var(--accent-blue); color: #fff; }
+
+.modal-actions {
+  display: flex; gap: 10px; justify-content: flex-end;
+  padding: 16px 28px 24px;
+  border-top: 1px solid var(--border-color);
+}
+.modal-btn {
+  padding: 10px 22px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.modal-btn.secondary { background: var(--bg-secondary); color: var(--text-secondary); }
+.modal-btn.secondary:hover { background: var(--bg-hover); color: var(--text-primary); }
+.modal-btn.acknowledge { background: var(--warning); border-color: var(--warning); color: #000; }
+.modal-btn.acknowledge:hover { filter: brightness(1.1); }
+.modal-btn.resolve { background: var(--success); border-color: var(--success); color: #fff; }
+.modal-btn.resolve:hover { filter: brightness(1.1); }
+
+/* Toast */
+.toast-container { position: fixed; top: 80px; right: 24px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; }
+.toast {
+  padding: 14px 20px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow);
+  display: flex; align-items: center; gap: 10px;
+  animation: slideIn 0.3s ease;
+  min-width: 280px;
+}
+.toast.success { background: #065f46; border: 1px solid var(--success); color: #a7f3d0; }
+.toast.error { background: #7f1d1d; border: 1px solid var(--critical); color: #fca5a5; }
+.toast.info { background: #1e3a5f; border: 1px solid var(--accent-blue); color: #93c5fd; }
+@keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+/* Confirm dialog */
+.confirm-overlay {
+  position: fixed; top:0;left:0;right:0;bottom:0;
+  background: rgba(0,0,0,0.6);
+  z-index: 3000;
+  display: flex; align-items: center; justify-content: center;
+  opacity:0; visibility:hidden; transition: all 0.2s ease;
+}
+.confirm-overlay.active { opacity:1; visibility:visible; }
+.confirm-box {
+  background: var(--bg-modal); border:1px solid var(--border-color);
+  border-radius: 12px; padding: 28px; max-width: 420px; width:90%;
+  box-shadow: var(--shadow);
+}
+.confirm-title { font-size:16px; font-weight:700; margin-bottom:10px; }
+.confirm-msg { font-size:14px; color:var(--text-secondary); margin-bottom:20px; }
+.confirm-actions { display:flex; gap:10px; justify-content:flex-end; }
+
+/* Empty state */
+.empty-state {
+  text-align: center; padding: 60px 20px; color: var(--text-muted);
+}
+.empty-state svg { width:48px; height:48px; margin-bottom:12px; opacity:0.5; }
+.empty-state p { font-size: 14px; }
+
+/* Responsive */
+@media (max-width: 1200px) { .summary-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 768px) {
+  .main { padding: 16px; }
+  .summary-grid { grid-template-columns: repeat(2, 1fr); }
+  .header { padding: 0 16px; }
+  .toolbar { flex-direction: column; align-items: stretch; }
+  .detail-grid { grid-template-columns: 1fr; }
+}
+
+/* Pulse animation for critical */
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+.pulse { animation: pulse 2s infinite; }
+
+/* Timeline in modal */
+.timeline { margin-top: 24px; }
+.timeline-item {
+  display: flex; gap: 16px; padding: 12px 0;
+  border-left: 2px solid var(--border-color);
+  margin-left: 8px; padding-left: 20px;
+  position: relative;
+}
+.timeline-item::before {
+  content: '';
+  position: absolute; left: -5px; top: 18px;
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent-blue);
+}
+.timeline-time { font-size: 12px; color: var(--text-muted); white-space: nowrap; min-width: 100px; font-variant-numeric: tabular-nums; }
+.timeline-content { font-size: 13px; color: var(--text-secondary); }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header class="header">
+  <div class="header-left">
+    <div class="header-logo">A</div>
+    <div>
+      <div class="header-title">告警管理中心</div>
+      <div class="header-subtitle">Alert Management System</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="header-time" id="headerTime"></div>
+    <div class="header-badge" title="告警通知">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+      <span class="badge-count" id="badgeCount">0</span>
+    </div>
+    <div class="header-badge" title="用户">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+    </div>
+  </div>
+</header>
+
+<!-- Main Content -->
+<main class="main">
+  <!-- Summary Cards -->
+  <div class="summary-grid" id="summaryGrid"></div>
+
+  <!-- Toolbar -->
+  <div class="toolbar">
+    <div class="search-box">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+      <input type="text" id="searchInput" placeholder="搜索告警 (服务器名称、IP、告警信息...)">
+    </div>
+    <select id="severityFilter">
+      <option value="">所有级别</option>
+      <option value="critical">紧急</option>
+      <option value="warning">警告</option>
+      <option value="info">通知</option>
+    </select>
+    <select id="statusFilter">
+      <option value="">所有状态</option>
+      <option value="firing">触发中</option>
+      <option value="acknowledged">已确认</option>
+      <option value="resolved">已恢复</option>
+    </select>
+    <select id="typeFilter">
+      <option value="">所有类型</option>
+      <option value="CPU">CPU</option>
+      <option value="内存">内存</option>
+      <option value="磁盘">磁盘</option>
+      <option value="网络">网络</option>
+      <option value="服务">服务</option>
+      <option value="数据库">数据库</option>
+    </select>
+    <div class="toolbar-divider"></div>
+    <div class="batch-actions">
+      <span class="selected-count" id="selectedCount" style="display:none">已选 0 项</span>
+      <button class="batch-btn success" id="batchAck" disabled title="批量确认">
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+        批量确认
+      </button>
+      <button class="batch-btn primary" id="batchResolve" disabled title="批量恢复">
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        批量恢复
+      </button>
+      <button class="batch-btn danger" id="batchDelete" disabled title="批量删除">
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+        批量删除
+      </button>
+    </div>
+  </div>
+
+  <!-- Alert Table -->
+  <div class="table-container">
+    <table class="alert-table">
+      <thead>
+        <tr>
+          <th class="checkbox-cell"><input type="checkbox" id="selectAll" title="全选"></th>
+          <th class="sortable" data-sort="severity">级别</th>
+          <th class="sortable" data-sort="server">服务器</th>
+          <th class="sortable" data-sort="type">类型</th>
+          <th>告警信息</th>
+          <th class="sortable" data-sort="status">状态</th>
+          <th class="sortable" data-sort="time">触发时间</th>
+          <th class="sortable" data-sort="duration">持续时间</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="alertTableBody"></tbody>
+    </table>
+    <div id="emptyState" class="empty-state" style="display:none">
+      <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5m6 4.125l2.25 2.25m0 0l2.25 2.25M12 13.875l2.25-2.25M12 13.875l-2.25 2.25M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z"/></svg>
+      <p>没有找到匹配的告警记录</p>
+    </div>
+    <div class="pagination" id="pagination"></div>
+  </div>
+</main>
+
+<!-- Detail Modal -->
+<div class="modal-overlay" id="detailModal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="modalTitle">告警详情</span>
+      <button class="modal-close" id="modalClose">&times;</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-actions" id="modalActions"></div>
+  </div>
+</div>
+
+<!-- Confirm Dialog -->
+<div class="confirm-overlay" id="confirmDialog">
+  <div class="confirm-box">
+    <div class="confirm-title" id="confirmTitle">确认操作</div>
+    <div class="confirm-msg" id="confirmMsg"></div>
+    <div class="confirm-actions">
+      <button class="modal-btn secondary" id="confirmCancel">取消</button>
+      <button class="modal-btn resolve" id="confirmOk">确认</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+// ── Mock Data ──
+const servers = [
+  { name: 'web-prod-01', ip: '10.0.1.11', region: '华东-上海' },
+  { name: 'web-prod-02', ip: '10.0.1.12', region: '华东-上海' },
+  { name: 'api-prod-01', ip: '10.0.2.21', region: '华北-北京' },
+  { name: 'api-prod-02', ip: '10.0.2.22', region: '华北-北京' },
+  { name: 'db-master-01', ip: '10.0.3.31', region: '华东-上海' },
+  { name: 'db-slave-01', ip: '10.0.3.32', region: '华东-上海' },
+  { name: 'cache-prod-01', ip: '10.0.4.41', region: '华南-广州' },
+  { name: 'mq-prod-01', ip: '10.0.5.51', region: '华北-北京' },
+  { name: 'monitor-01', ip: '10.0.6.61', region: '华南-广州' },
+  { name: 'gateway-01', ip: '10.0.7.71', region: '华东-上海' },
+  { name: 'storage-01', ip: '10.0.8.81', region: '华北-北京' },
+  { name: 'k8s-node-01', ip: '10.0.9.91', region: '华南-广州' },
+];
+
+const alertTypes = [
+  { type: 'CPU', messages: ['CPU使用率超过阈值 (当前: {v}%)', 'CPU负载过高, 1分钟平均: {v}', 'CPU iowait异常升高 ({v}%)'] },
+  { type: '内存', messages: ['内存使用率超过阈值 (当前: {v}%)', '可用内存不足 (剩余: {v}MB)', 'Swap使用率异常 ({v}%)'] },
+  { type: '磁盘', messages: ['磁盘使用率超过阈值 /data ({v}%)', '磁盘I/O延迟过高 ({v}ms)', '磁盘空间即将耗尽 (剩余: {v}GB)'] },
+  { type: '网络', messages: ['网络丢包率异常 ({v}%)', '网络带宽使用率过高 ({v}Mbps)', '网络连接数超过阈值 ({v})'] },
+  { type: '服务', messages: ['HTTP服务响应超时 ({v}ms)', '服务健康检查失败 (连续{v}次)', '服务进程异常退出'] },
+  { type: '数据库', messages: ['数据库连接池耗尽 (活跃: {v})', '慢查询数量异常 ({v}条/分钟)', '数据库主从延迟过高 ({v}s)'] },
+];
+
+const severities = ['critical', 'warning', 'info'];
+const statuses = ['firing', 'acknowledged', 'resolved'];
+const severityLabels = { critical: '紧急', warning: '警告', info: '通知' };
+const statusLabels = { firing: '触发中', acknowledged: '已确认', resolved: '已恢复' };
+
+function randomInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+function randomChoice(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+function generateAlerts(count) {
+  const now = Date.now();
+  const alerts = [];
+  for (let i = 0; i < count; i++) {
+    const server = randomChoice(servers);
+    const alertType = randomChoice(alertTypes);
+    const msg = randomChoice(alertType.messages);
+    const severity = randomChoice(severities);
+    const status = severity === 'info' ? randomChoice(['firing', 'resolved']) : randomChoice(statuses);
+    const triggerTime = now - randomInt(60000, 86400000 * 3);
+    const value = alertType.type === 'CPU' ? randomInt(80, 99) :
+                  alertType.type === '内存' ? randomInt(85, 98) :
+                  alertType.type === '磁盘' ? randomInt(88, 99) :
+                  alertType.type === '网络' ? randomInt(1, 30) :
+                  alertType.type === '服务' ? randomInt(3000, 15000) :
+                  randomInt(50, 200);
+    alerts.push({
+      id: `ALT-${String(10001 + i).slice(1)}`,
+      server: server.name,
+      ip: server.ip,
+      region: server.region,
+      type: alertType.type,
+      message: msg.replace('{v}', value),
+      severity,
+      status,
+      triggerTime,
+      value,
+      threshold: Math.round(value * 0.8),
+    });
+  }
+  return alerts.sort((a, b) => {
+    const sev = { critical: 0, warning: 1, info: 2 };
+    const st = { firing: 0, acknowledged: 1, resolved: 2 };
+    return sev[a.severity] - sev[b.severity] || st[a.status] - st[b.status] || b.triggerTime - a.triggerTime;
+  });
+}
+
+let allAlerts = generateAlerts(68);
+let filteredAlerts = [...allAlerts];
+let selectedIds = new Set();
+let currentPage = 1;
+const pageSize = 12;
+let sortField = null;
+let sortDir = null;
+let activeCard = null;
+
+// ── Utility ──
+function formatTime(ts) {
+  const d = new Date(ts);
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+function formatDuration(ts) {
+  const diff = Date.now() - ts;
+  const mins = Math.floor(diff / 60000);
+  if (mins < 60) return `${mins}分钟`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}小时${mins % 60}分钟`;
+  const days = Math.floor(hrs / 24);
+  return `${days}天${hrs % 24}小时`;
+}
+
+// ── Toast ──
+function showToast(msg, type = 'success') {
+  const container = document.getElementById('toastContainer');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  const icons = {
+    success: '&#10003;',
+    error: '&#10007;',
+    info: '&#9432;'
+  };
+  toast.innerHTML = `<span>${icons[type] || ''}</span><span>${msg}</span>`;
+  container.appendChild(toast);
+  setTimeout(() => { toast.style.opacity = '0'; toast.style.transform = 'translateX(100%)'; setTimeout(() => toast.remove(), 300); }, 3000);
+}
+
+// ── Confirm dialog ──
+function showConfirm(title, msg) {
+  return new Promise(resolve => {
+    document.getElementById('confirmTitle').textContent = title;
+    document.getElementById('confirmMsg').textContent = msg;
+    document.getElementById('confirmDialog').classList.add('active');
+    document.getElementById('confirmOk').onclick = () => { document.getElementById('confirmDialog').classList.remove('active'); resolve(true); };
+    document.getElementById('confirmCancel').onclick = () => { document.getElementById('confirmDialog').classList.remove('active'); resolve(false); };
+  });
+}
+
+// ── Summary Cards ──
+function renderSummary() {
+  const counts = { total: allAlerts.length, critical: 0, warning: 0, info: 0, resolved: 0 };
+  allAlerts.forEach(a => {
+    if (a.status === 'resolved') counts.resolved++;
+    else counts[a.severity]++;
+  });
+
+  const cards = [
+    { key: 'total', label: '全部告警', icon: '⚡', count: counts.total, trend: '+12%', trendDir: 'up' },
+    { key: 'critical', label: '紧急告警', icon: '🔴', count: counts.critical, trend: '+8%', trendDir: 'up' },
+    { key: 'warning', label: '警告告警', icon: '🟡', count: counts.warning, trend: '-3%', trendDir: 'down' },
+    { key: 'info', label: '通知告警', icon: '🔵', count: counts.info, trend: '+2%', trendDir: 'up' },
+    { key: 'resolved', label: '已恢复', icon: '🟢', count: counts.resolved, trend: '+15%', trendDir: 'down' },
+  ];
+
+  document.getElementById('summaryGrid').innerHTML = cards.map(c => `
+    <div class="summary-card ${c.key} ${activeCard === c.key ? 'active' : ''}" data-filter="${c.key}">
+      <div class="card-header">
+        <span class="card-label">${c.label}</span>
+        <div class="card-icon ${c.key}">${c.icon}</div>
+      </div>
+      <div class="card-value ${c.key}">${c.count}</div>
+      <div class="card-trend ${c.trendDir}">
+        ${c.trendDir === 'up' ? '↑' : '↓'} ${c.trend} 较昨日
+      </div>
+    </div>
+  `).join('');
+
+  document.querySelectorAll('.summary-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const filter = card.dataset.filter;
+      if (activeCard === filter) {
+        activeCard = null;
+      } else {
+        activeCard = filter;
+      }
+      applyFilters();
+      renderSummary();
+    });
+  });
+
+  document.getElementById('badgeCount').textContent = counts.critical + counts.warning;
+}
+
+// ── Filter & Search ──
+function applyFilters() {
+  const search = document.getElementById('searchInput').value.toLowerCase();
+  const severity = document.getElementById('severityFilter').value;
+  const status = document.getElementById('statusFilter').value;
+  const type = document.getElementById('typeFilter').value;
+
+  filteredAlerts = allAlerts.filter(a => {
+    if (search && !(a.server.toLowerCase().includes(search) || a.ip.includes(search) || a.message.toLowerCase().includes(search) || a.id.toLowerCase().includes(search))) return false;
+    if (severity && a.severity !== severity) return false;
+    if (status && a.status !== status) return false;
+    if (type && a.type !== type) return false;
+    if (activeCard) {
+      if (activeCard === 'total') return true;
+      if (activeCard === 'resolved') return a.status === 'resolved';
+      if (['critical', 'warning', 'info'].includes(activeCard)) return a.severity === activeCard && a.status !== 'resolved';
+    }
+    return true;
+  });
+
+  if (sortField) applySorting();
+  currentPage = 1;
+  selectedIds.clear();
+  renderTable();
+  renderPagination();
+  updateBatchButtons();
+}
+
+function applySorting() {
+  const sev = { critical: 0, warning: 1, info: 2 };
+  const st = { firing: 0, acknowledged: 1, resolved: 2 };
+  filteredAlerts.sort((a, b) => {
+    let cmp = 0;
+    switch (sortField) {
+      case 'severity': cmp = sev[a.severity] - sev[b.severity]; break;
+      case 'server': cmp = a.server.localeCompare(b.server); break;
+      case 'type': cmp = a.type.localeCompare(b.type); break;
+      case 'status': cmp = st[a.status] - st[b.status]; break;
+      case 'time': cmp = a.triggerTime - b.triggerTime; break;
+      case 'duration': cmp = a.triggerTime - b.triggerTime; break;
+    }
+    return sortDir === 'asc' ? cmp : -cmp;
+  });
+}
+
+// ── Table ──
+function renderTable() {
+  const start = (currentPage - 1) * pageSize;
+  const pageAlerts = filteredAlerts.slice(start, start + pageSize);
+  const tbody = document.getElementById('alertTableBody');
+  const empty = document.getElementById('emptyState');
+
+  if (pageAlerts.length === 0) {
+    tbody.innerHTML = '';
+    empty.style.display = 'block';
+    return;
+  }
+  empty.style.display = 'none';
+
+  tbody.innerHTML = pageAlerts.map(a => `
+    <tr data-id="${a.id}" class="${selectedIds.has(a.id) ? 'selected' : ''}">
+      <td class="checkbox-cell" onclick="event.stopPropagation()">
+        <input type="checkbox" ${selectedIds.has(a.id) ? 'checked' : ''} onchange="toggleSelect('${a.id}', this.checked)">
+      </td>
+      <td>
+        <span class="severity-badge ${a.severity}">
+          <span class="dot ${a.status === 'firing' && a.severity === 'critical' ? 'pulse' : ''}"></span>
+          ${severityLabels[a.severity]}
+        </span>
+      </td>
+      <td>
+        <div class="server-name">${a.server}</div>
+        <div class="server-ip">${a.ip}</div>
+      </td>
+      <td>${a.type}</td>
+      <td><span class="alert-msg" title="${a.message}">${a.message}</span></td>
+      <td><span class="status-badge ${a.status}">${statusLabels[a.status]}</span></td>
+      <td class="time-cell">${formatTime(a.triggerTime)}</td>
+      <td class="duration-cell">${formatDuration(a.triggerTime)}</td>
+      <td onclick="event.stopPropagation()">
+        <button class="action-btn" onclick="openDetail('${a.id}')">详情</button>
+      </td>
+    </tr>
+  `).join('');
+
+  tbody.querySelectorAll('tr').forEach(tr => {
+    tr.addEventListener('click', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON') return;
+      openDetail(tr.dataset.id);
+    });
+  });
+
+  document.getElementById('selectAll').checked = pageAlerts.every(a => selectedIds.has(a.id));
+}
+
+// ── Pagination ──
+function renderPagination() {
+  const total = filteredAlerts.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const start = (currentPage - 1) * pageSize + 1;
+  const end = Math.min(currentPage * pageSize, total);
+  const pag = document.getElementById('pagination');
+
+  let pages = [];
+  for (let i = 1; i <= totalPages; i++) {
+    if (i === 1 || i === totalPages || (i >= currentPage - 2 && i <= currentPage + 2)) {
+      pages.push(i);
+    } else if (pages[pages.length - 1] !== '...') {
+      pages.push('...');
+    }
+  }
+
+  pag.innerHTML = `
+    <div class="pagination-info">共 ${total} 条记录，显示 ${total > 0 ? start : 0}-${end} 条</div>
+    <div class="pagination-controls">
+      <button class="page-btn" onclick="goPage(${currentPage - 1})" ${currentPage <= 1 ? 'disabled' : ''}>&laquo;</button>
+      ${pages.map(p => p === '...' ? '<span style="color:var(--text-muted);padding:0 4px">...</span>' : `<button class="page-btn ${p === currentPage ? 'active' : ''}" onclick="goPage(${p})">${p}</button>`).join('')}
+      <button class="page-btn" onclick="goPage(${currentPage + 1})" ${currentPage >= totalPages ? 'disabled' : ''}>&raquo;</button>
+    </div>
+  `;
+}
+
+function goPage(p) {
+  const totalPages = Math.ceil(filteredAlerts.length / pageSize);
+  if (p < 1 || p > totalPages) return;
+  currentPage = p;
+  selectedIds.clear();
+  renderTable();
+  renderPagination();
+  updateBatchButtons();
+}
+
+// ── Selection ──
+function toggleSelect(id, checked) {
+  if (checked) selectedIds.add(id); else selectedIds.delete(id);
+  renderTable();
+  updateBatchButtons();
+}
+
+document.getElementById('selectAll').addEventListener('change', function() {
+  const start = (currentPage - 1) * pageSize;
+  const pageAlerts = filteredAlerts.slice(start, start + pageSize);
+  pageAlerts.forEach(a => {
+    if (this.checked) selectedIds.add(a.id); else selectedIds.delete(a.id);
+  });
+  renderTable();
+  updateBatchButtons();
+});
+
+function updateBatchButtons() {
+  const count = selectedIds.size;
+  const countEl = document.getElementById('selectedCount');
+  if (count > 0) {
+    countEl.style.display = 'inline';
+    countEl.textContent = `已选 ${count} 项`;
+  } else {
+    countEl.style.display = 'none';
+  }
+  document.getElementById('batchAck').disabled = count === 0;
+  document.getElementById('batchResolve').disabled = count === 0;
+  document.getElementById('batchDelete').disabled = count === 0;
+}
+
+// ── Batch Operations ──
+document.getElementById('batchAck').addEventListener('click', async () => {
+  const count = selectedIds.size;
+  const ok = await showConfirm('批量确认', `确定要将 ${count} 条告警标记为"已确认"吗？`);
+  if (!ok) return;
+  allAlerts.forEach(a => { if (selectedIds.has(a.id) && a.status === 'firing') a.status = 'acknowledged'; });
+  selectedIds.clear();
+  applyFilters();
+  renderSummary();
+  showToast(`已成功确认 ${count} 条告警`);
+});
+
+document.getElementById('batchResolve').addEventListener('click', async () => {
+  const count = selectedIds.size;
+  const ok = await showConfirm('批量恢复', `确定要将 ${count} 条告警标记为"已恢复"吗？`);
+  if (!ok) return;
+  allAlerts.forEach(a => { if (selectedIds.has(a.id)) a.status = 'resolved'; });
+  selectedIds.clear();
+  applyFilters();
+  renderSummary();
+  showToast(`已成功恢复 ${count} 条告警`);
+});
+
+document.getElementById('batchDelete').addEventListener('click', async () => {
+  const count = selectedIds.size;
+  const ok = await showConfirm('批量删除', `确定要删除 ${count} 条告警记录吗？此操作不可撤销。`);
+  if (!ok) return;
+  allAlerts = allAlerts.filter(a => !selectedIds.has(a.id));
+  selectedIds.clear();
+  applyFilters();
+  renderSummary();
+  showToast(`已成功删除 ${count} 条告警`, 'info');
+});
+
+// ── Sorting ──
+document.querySelectorAll('.alert-table th.sortable').forEach(th => {
+  th.addEventListener('click', () => {
+    const field = th.dataset.sort;
+    if (sortField === field) {
+      sortDir = sortDir === 'asc' ? 'desc' : sortDir === 'desc' ? null : 'asc';
+      if (!sortDir) sortField = null;
+    } else {
+      sortField = field;
+      sortDir = 'asc';
+    }
+    document.querySelectorAll('.alert-table th').forEach(h => h.classList.remove('sort-asc', 'sort-desc'));
+    if (sortDir) th.classList.add(sortDir === 'asc' ? 'sort-asc' : 'sort-desc');
+    applyFilters();
+  });
+});
+
+// ── Detail Modal ──
+let detailChart = null;
+let currentChartType = 'cpu';
+
+function openDetail(id) {
+  const alert = allAlerts.find(a => a.id === id);
+  if (!alert) return;
+
+  document.getElementById('modalTitle').innerHTML = `
+    <span class="severity-badge ${alert.severity}" style="margin-right:10px">
+      <span class="dot"></span>${severityLabels[alert.severity]}
+    </span>
+    告警详情 - ${alert.id}
+  `;
+
+  const timelineEvents = [
+    { time: formatTime(alert.triggerTime), content: '告警触发，检测到异常指标' },
+  ];
+  if (alert.status === 'acknowledged' || alert.status === 'resolved') {
+    timelineEvents.push({ time: formatTime(alert.triggerTime + randomInt(60000, 600000)), content: '运维人员确认告警，开始排查' });
+  }
+  if (alert.status === 'resolved') {
+    timelineEvents.push({ time: formatTime(alert.triggerTime + randomInt(600000, 3600000)), content: '问题已修复，告警自动恢复' });
+  }
+
+  document.getElementById('modalBody').innerHTML = `
+    <div class="detail-grid">
+      <div class="detail-item">
+        <span class="detail-label">告警ID</span>
+        <span class="detail-value" style="font-family:monospace">${alert.id}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">告警状态</span>
+        <span class="detail-value"><span class="status-badge ${alert.status}">${statusLabels[alert.status]}</span></span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">服务器</span>
+        <span class="detail-value">${alert.server} (${alert.ip})</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">所属区域</span>
+        <span class="detail-value">${alert.region}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">告警类型</span>
+        <span class="detail-value">${alert.type}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">持续时间</span>
+        <span class="detail-value">${formatDuration(alert.triggerTime)}</span>
+      </div>
+      <div class="detail-item" style="grid-column:1/-1">
+        <span class="detail-label">告警信息</span>
+        <span class="detail-value">${alert.message}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">当前值</span>
+        <span class="detail-value" style="color:var(--critical);font-weight:700">${alert.value}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">告警阈值</span>
+        <span class="detail-value">${alert.threshold}</span>
+      </div>
+    </div>
+
+    <div class="chart-section">
+      <div class="chart-title">性能监控趋势</div>
+      <div class="chart-tabs">
+        <button class="chart-tab active" data-chart="cpu">CPU</button>
+        <button class="chart-tab" data-chart="memory">内存</button>
+        <button class="chart-tab" data-chart="disk">磁盘I/O</button>
+        <button class="chart-tab" data-chart="network">网络</button>
+      </div>
+      <div class="chart-container">
+        <canvas id="perfChart"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-section">
+      <div class="chart-title">告警时间线</div>
+      <div class="timeline">
+        ${timelineEvents.map(e => `
+          <div class="timeline-item">
+            <div class="timeline-time">${e.time}</div>
+            <div class="timeline-content">${e.content}</div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+
+  // Actions
+  let actions = '<button class="modal-btn secondary" onclick="closeDetail()">关闭</button>';
+  if (alert.status === 'firing') {
+    actions += `<button class="modal-btn acknowledge" onclick="ackAlert('${alert.id}')">确认告警</button>`;
+    actions += `<button class="modal-btn resolve" onclick="resolveAlert('${alert.id}')">标记恢复</button>`;
+  } else if (alert.status === 'acknowledged') {
+    actions += `<button class="modal-btn resolve" onclick="resolveAlert('${alert.id}')">标记恢复</button>`;
+  }
+  document.getElementById('modalActions').innerHTML = actions;
+
+  document.getElementById('detailModal').classList.add('active');
+
+  // Chart tabs
+  document.querySelectorAll('.chart-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.chart-tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      currentChartType = tab.dataset.chart;
+      renderChart(alert);
+    });
+  });
+
+  setTimeout(() => renderChart(alert), 100);
+}
+
+function renderChart(alert) {
+  if (detailChart) detailChart.destroy();
+
+  const labels = [];
+  const now = new Date();
+  for (let i = 23; i >= 0; i--) {
+    const t = new Date(now - i * 3600000);
+    labels.push(`${String(t.getHours()).padStart(2, '0')}:00`);
+  }
+
+  const configs = {
+    cpu: {
+      label: 'CPU使用率 (%)',
+      color: 'rgba(239, 68, 68, 1)',
+      bg: 'rgba(239, 68, 68, 0.15)',
+      base: 55, range: 40, threshold: 80,
+    },
+    memory: {
+      label: '内存使用率 (%)',
+      color: 'rgba(245, 158, 11, 1)',
+      bg: 'rgba(245, 158, 11, 0.15)',
+      base: 60, range: 35, threshold: 85,
+    },
+    disk: {
+      label: '磁盘I/O (MB/s)',
+      color: 'rgba(59, 130, 246, 1)',
+      bg: 'rgba(59, 130, 246, 0.15)',
+      base: 30, range: 70, threshold: 80,
+    },
+    network: {
+      label: '网络流量 (Mbps)',
+      color: 'rgba(16, 185, 129, 1)',
+      bg: 'rgba(16, 185, 129, 0.15)',
+      base: 100, range: 400, threshold: 400,
+    },
+  };
+
+  const cfg = configs[currentChartType];
+  const data = labels.map((_, i) => {
+    const spike = i > 16 ? Math.min(cfg.base + cfg.range, cfg.base + (i - 16) * (cfg.range / 8) + Math.random() * 10) : cfg.base + Math.random() * (cfg.range * 0.4);
+    return Math.round(spike * 10) / 10;
+  });
+
+  const thresholdData = labels.map(() => cfg.threshold);
+
+  const ctx = document.getElementById('perfChart').getContext('2d');
+  detailChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: cfg.label,
+          data,
+          borderColor: cfg.color,
+          backgroundColor: cfg.bg,
+          fill: true,
+          tension: 0.4,
+          pointRadius: 0,
+          pointHoverRadius: 5,
+          borderWidth: 2,
+        },
+        {
+          label: '告警阈值',
+          data: thresholdData,
+          borderColor: 'rgba(239, 68, 68, 0.5)',
+          borderDash: [6, 4],
+          borderWidth: 1.5,
+          pointRadius: 0,
+          fill: false,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { intersect: false, mode: 'index' },
+      plugins: {
+        legend: {
+          position: 'top',
+          labels: { color: '#8fa3b8', font: { size: 11 }, boxWidth: 20, padding: 16 }
+        },
+        tooltip: {
+          backgroundColor: 'rgba(15, 25, 35, 0.95)',
+          titleColor: '#e8edf3',
+          bodyColor: '#8fa3b8',
+          borderColor: 'rgba(42, 74, 107, 0.5)',
+          borderWidth: 1,
+          padding: 10,
+          cornerRadius: 6,
+        }
+      },
+      scales: {
+        x: {
+          grid: { color: 'rgba(42, 74, 107, 0.3)' },
+          ticks: { color: '#5d7a94', font: { size: 10 }, maxTicksLimit: 12 }
+        },
+        y: {
+          grid: { color: 'rgba(42, 74, 107, 0.3)' },
+          ticks: { color: '#5d7a94', font: { size: 10 } },
+          beginAtZero: true,
+        }
+      }
+    }
+  });
+}
+
+function closeDetail() {
+  document.getElementById('detailModal').classList.remove('active');
+  if (detailChart) { detailChart.destroy(); detailChart = null; }
+}
+
+function ackAlert(id) {
+  const alert = allAlerts.find(a => a.id === id);
+  if (alert) { alert.status = 'acknowledged'; }
+  closeDetail();
+  applyFilters();
+  renderSummary();
+  showToast(`告警 ${id} 已确认`);
+}
+
+function resolveAlert(id) {
+  const alert = allAlerts.find(a => a.id === id);
+  if (alert) { alert.status = 'resolved'; }
+  closeDetail();
+  applyFilters();
+  renderSummary();
+  showToast(`告警 ${id} 已标记为恢复`);
+}
+
+document.getElementById('modalClose').addEventListener('click', closeDetail);
+document.getElementById('detailModal').addEventListener('click', e => {
+  if (e.target === document.getElementById('detailModal')) closeDetail();
+});
+
+// ── Filters ──
+document.getElementById('searchInput').addEventListener('input', debounce(applyFilters, 300));
+document.getElementById('severityFilter').addEventListener('change', applyFilters);
+document.getElementById('statusFilter').addEventListener('change', applyFilters);
+document.getElementById('typeFilter').addEventListener('change', applyFilters);
+
+function debounce(fn, ms) {
+  let timer;
+  return function(...args) { clearTimeout(timer); timer = setTimeout(() => fn.apply(this, args), ms); };
+}
+
+// ── Clock ──
+function updateClock() {
+  document.getElementById('headerTime').textContent = formatTime(Date.now());
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ── Keyboard ──
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    closeDetail();
+    document.getElementById('confirmDialog').classList.remove('active');
+  }
+});
+
+// ── Init ──
+renderSummary();
+applyFilters();
+</script>
+</body>
+</html>

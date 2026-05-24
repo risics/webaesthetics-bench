@@ -1,0 +1,1130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管道拼图 - Pipe Puzzle</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&display=swap');
+
+        * {
+            font-family: 'Noto Sans SC', sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 50%, #1e1b4b 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+
+        .pipe-cell {
+            position: relative;
+            cursor: pointer;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .pipe-cell:hover {
+            transform: scale(1.05);
+        }
+
+        .pipe-cell:active {
+            transform: scale(0.95);
+        }
+
+        .pipe-svg {
+            width: 100%;
+            height: 100%;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .pipe-svg.locked {
+            opacity: 0.8;
+        }
+
+        .pipe-svg.source {
+            filter: drop-shadow(0 0 10px #3b82f6);
+        }
+
+        .pipe-svg.target {
+            filter: drop-shadow(0 0 10px #22c55e);
+        }
+
+        .pipe-path {
+            fill: none;
+            stroke: #64748b;
+            stroke-width: 8;
+            stroke-linecap: round;
+            transition: stroke 0.3s ease;
+        }
+
+        .pipe-path.active {
+            stroke: #3b82f6;
+            filter: drop-shadow(0 0 8px #3b82f6);
+        }
+
+        .pipe-path.water-flow {
+            stroke: url(#waterGradient);
+            stroke-dasharray: 20;
+            animation: flow 1s linear infinite;
+        }
+
+        @keyframes flow {
+            to {
+                stroke-dashoffset: -40;
+            }
+        }
+
+        .liquid-fill {
+            fill: none;
+            stroke: #3b82f6;
+            stroke-width: 8;
+            stroke-linecap: round;
+            stroke-dasharray: 100;
+            stroke-dashoffset: 100;
+            transition: stroke-dashoffset 0.5s ease;
+        }
+
+        .liquid-fill.filled {
+            stroke-dashoffset: 0;
+        }
+
+        .particle {
+            position: absolute;
+            width: 6px;
+            height: 6px;
+            background: #3b82f6;
+            border-radius: 50%;
+            pointer-events: none;
+            animation: particleFloat 1s ease-out forwards;
+        }
+
+        @keyframes particleFloat {
+            0% {
+                transform: translate(0, 0) scale(1);
+                opacity: 1;
+            }
+            100% {
+                transform: translate(var(--tx), var(--ty)) scale(0);
+                opacity: 0;
+            }
+        }
+
+        .ripple {
+            position: absolute;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(59, 130, 246, 0.4) 0%, transparent 70%);
+            pointer-events: none;
+            animation: rippleEffect 0.6s ease-out forwards;
+        }
+
+        @keyframes rippleEffect {
+            0% {
+                width: 0;
+                height: 0;
+                opacity: 1;
+            }
+            100% {
+                width: 100px;
+                height: 100px;
+                opacity: 0;
+            }
+        }
+
+        .stat-card {
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(139, 92, 246, 0.2));
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+            transition: all 0.3s ease;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(59, 130, 246, 0.4);
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            transition: all 0.3s ease;
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .difficulty-btn {
+            transition: all 0.3s ease;
+        }
+
+        .difficulty-btn.active {
+            background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+            border-color: transparent;
+        }
+
+        .speed-btn {
+            transition: all 0.2s ease;
+        }
+
+        .speed-btn.active {
+            background: #3b82f6;
+            color: white;
+        }
+
+        .confetti {
+            position: fixed;
+            width: 10px;
+            height: 10px;
+            pointer-events: none;
+            z-index: 1000;
+        }
+
+        @keyframes confettiFall {
+            0% {
+                transform: translateY(-100vh) rotate(0deg);
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(100vh) rotate(720deg);
+                opacity: 0;
+            }
+        }
+
+        .modal-overlay {
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(8px);
+        }
+
+        .glow-text {
+            text-shadow: 0 0 20px rgba(59, 130, 246, 0.5);
+        }
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+
+        .rotate-hint {
+            animation: rotateHint 2s ease-in-out infinite;
+        }
+
+        @keyframes rotateHint {
+            0%, 100% { transform: rotate(0deg); }
+            50% { transform: rotate(180deg); }
+        }
+
+        .chain-indicator {
+            position: absolute;
+            top: -20px;
+            right: -20px;
+            background: linear-gradient(135deg, #f59e0b, #ef4444);
+            color: white;
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+            opacity: 0;
+            transform: scale(0);
+            transition: all 0.3s ease;
+        }
+
+        .chain-indicator.show {
+            opacity: 1;
+            transform: scale(1);
+        }
+    </style>
+</head>
+<body class="text-white">
+    <!-- Start Screen -->
+    <div id="startScreen" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900"></div>
+        <div class="relative glass-panel rounded-3xl p-8 max-w-md w-full text-center">
+            <div class="mb-6">
+                <svg class="w-24 h-24 mx-auto mb-4" viewBox="0 0 100 100">
+                    <defs>
+                        <linearGradient id="pipeGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#3b82f6"/>
+                            <stop offset="100%" style="stop-color:#8b5cf6"/>
+                        </linearGradient>
+                    </defs>
+                    <path d="M 30 50 L 30 30 L 50 30" stroke="url(#pipeGradient)" stroke-width="12" fill="none" stroke-linecap="round"/>
+                    <path d="M 50 30 L 70 30 L 70 50" stroke="url(#pipeGradient)" stroke-width="12" fill="none" stroke-linecap="round"/>
+                    <path d="M 70 50 L 70 70 L 50 70" stroke="url(#pipeGradient)" stroke-width="12" fill="none" stroke-linecap="round"/>
+                    <circle cx="30" cy="50" r="8" fill="#3b82f6"/>
+                    <circle cx="50" cy="70" r="6" fill="#22c55e"/>
+                </svg>
+            </div>
+            <h1 class="text-4xl font-bold mb-2 glow-text">管道拼图</h1>
+            <p class="text-slate-400 mb-8">连接管道，让水流到达终点</p>
+
+            <div class="mb-6">
+                <p class="text-sm text-slate-400 mb-3">选择难度</p>
+                <div class="flex gap-2 justify-center">
+                    <button onclick="selectDifficulty('easy')" class="difficulty-btn active px-4 py-2 rounded-xl border border-slate-600 hover:border-blue-500" data-diff="easy">
+                        简单
+                    </button>
+                    <button onclick="selectDifficulty('medium')" class="difficulty-btn px-4 py-2 rounded-xl border border-slate-600 hover:border-blue-500" data-diff="medium">
+                        中等
+                    </button>
+                    <button onclick="selectDifficulty('hard')" class="difficulty-btn px-4 py-2 rounded-xl border border-slate-600 hover:border-blue-500" data-diff="hard">
+                        困难
+                    </button>
+                </div>
+            </div>
+
+            <div class="mb-8">
+                <p class="text-sm text-slate-400 mb-3">动画速度</p>
+                <div class="flex gap-2 justify-center">
+                    <button onclick="selectSpeed('slow')" class="speed-btn px-3 py-1 rounded-lg text-sm border border-slate-600" data-speed="slow">慢速</button>
+                    <button onclick="selectSpeed('normal')" class="speed-btn active px-3 py-1 rounded-lg text-sm border border-slate-600" data-speed="normal">正常</button>
+                    <button onclick="selectSpeed('fast')" class="speed-btn px-3 py-1 rounded-lg text-sm border border-slate-600" data-speed="fast">快速</button>
+                </div>
+            </div>
+
+            <button onclick="startGame()" class="btn-primary w-full py-4 rounded-2xl font-bold text-lg">
+                开始游戏
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Screen -->
+    <div id="gameScreen" class="min-h-screen p-4 hidden">
+        <div class="max-w-4xl mx-auto">
+            <!-- Header -->
+            <header class="flex justify-between items-center mb-6">
+                <div class="flex items-center gap-3">
+                    <button onclick="showStartScreen()" class="btn-secondary px-4 py-2 rounded-xl">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
+                        </svg>
+                    </button>
+                    <h1 class="text-2xl font-bold glow-text">管道拼图</h1>
+                </div>
+                <button onclick="shareResult()" class="btn-secondary px-4 py-2 rounded-xl flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/>
+                    </svg>
+                    分享
+                </button>
+            </header>
+
+            <!-- Stats -->
+            <div class="grid grid-cols-3 gap-4 mb-6">
+                <div class="stat-card rounded-2xl p-4 text-center">
+                    <p class="text-slate-400 text-sm mb-1">得分</p>
+                    <p id="score" class="text-3xl font-bold text-blue-400">0</p>
+                </div>
+                <div class="stat-card rounded-2xl p-4 text-center">
+                    <p class="text-slate-400 text-sm mb-1">步数</p>
+                    <p id="moves" class="text-3xl font-bold text-purple-400">0</p>
+                </div>
+                <div class="stat-card rounded-2xl p-4 text-center">
+                    <p class="text-slate-400 text-sm mb-1">时间</p>
+                    <p id="time" class="text-3xl font-bold text-green-400">00:00</p>
+                </div>
+            </div>
+
+            <!-- Game Board -->
+            <div class="glass-panel rounded-3xl p-6 mb-6">
+                <div id="gameBoard" class="grid gap-2 mx-auto" style="max-width: 500px;">
+                    <!-- Pipes will be generated here -->
+                </div>
+            </div>
+
+            <!-- Controls -->
+            <div class="flex justify-center gap-4">
+                <button onclick="resetGame()" class="btn-secondary px-6 py-3 rounded-xl flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                    </svg>
+                    重置
+                </button>
+                <button onclick="toggleHint()" class="btn-secondary px-6 py-3 rounded-xl flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/>
+                    </svg>
+                    提示
+                </button>
+            </div>
+
+            <!-- Instructions -->
+            <div class="mt-6 text-center text-slate-400 text-sm">
+                <p>点击管道旋转 · 连接起点到终点 · 形成通路获得高分</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Win Modal -->
+    <div id="winModal" class="fixed inset-0 z-50 hidden items-center justify-center">
+        <div class="modal-overlay absolute inset-0"></div>
+        <div class="relative glass-panel rounded-3xl p-8 max-w-sm w-full mx-4 text-center transform scale-95 opacity-0 transition-all duration-300" id="winModalContent">
+            <div class="mb-6">
+                <div class="w-20 h-20 mx-auto bg-gradient-to-br from-green-400 to-emerald-600 rounded-full flex items-center justify-center">
+                    <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/>
+                    </svg>
+                </div>
+            </div>
+            <h2 class="text-3xl font-bold mb-2 text-green-400">挑战成功!</h2>
+            <p class="text-slate-400 mb-6">你成功连接了所有管道</p>
+
+            <div class="space-y-3 mb-6">
+                <div class="flex justify-between items-center bg-white/5 rounded-xl p-3">
+                    <span class="text-slate-400">最终得分</span>
+                    <span id="finalScore" class="text-2xl font-bold text-blue-400">0</span>
+                </div>
+                <div class="flex justify-between items-center bg-white/5 rounded-xl p-3">
+                    <span class="text-slate-400">用时</span>
+                    <span id="finalTime" class="text-xl font-bold text-purple-400">00:00</span>
+                </div>
+                <div class="flex justify-between items-center bg-white/5 rounded-xl p-3">
+                    <span class="text-slate-400">步数</span>
+                    <span id="finalMoves" class="text-xl font-bold text-green-400">0</span>
+                </div>
+            </div>
+
+            <div class="flex gap-3">
+                <button onclick="closeWinModal()" class="btn-secondary flex-1 py-3 rounded-xl">继续</button>
+                <button onclick="nextLevel()" class="btn-primary flex-1 py-3 rounded-xl">下一关</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Share Modal -->
+    <div id="shareModal" class="fixed inset-0 z-50 hidden items-center justify-center">
+        <div class="modal-overlay absolute inset-0" onclick="closeShareModal()"></div>
+        <div class="relative glass-panel rounded-3xl p-6 max-w-sm w-full mx-4">
+            <h3 class="text-xl font-bold mb-4">分享成绩</h3>
+            <div class="bg-slate-800/50 rounded-xl p-4 mb-4">
+                <p id="shareText" class="text-sm text-slate-300 break-all"></p>
+            </div>
+            <button onclick="copyShareText()" class="btn-primary w-full py-3 rounded-xl">复制文本</button>
+        </div>
+    </div>
+
+    <script>
+        // Game Constants
+        const PIPE_TYPES = {
+            STRAIGHT: 0,    // |
+            ELBOW: 1,       // L
+            TEE: 2,         // T
+            CROSS: 3,       // +
+            SOURCE: 4,      // Source
+            TARGET: 5       // Target
+        };
+
+        const DIRECTIONS = {
+            UP: 0,
+            RIGHT: 1,
+            DOWN: 2,
+            LEFT: 3
+        };
+
+        const DIRECTION_OFFSETS = [
+            { dx: 0, dy: -1 },  // UP
+            { dx: 1, dy: 0 },   // RIGHT
+            { dx: 0, dy: 1 },   // DOWN
+            { dx: -1, dy: 0 }   // LEFT
+        ];
+
+        // Game State
+        let gameState = {
+            board: [],
+            rows: 5,
+            cols: 5,
+            difficulty: 'easy',
+            animationSpeed: 'normal',
+            score: 0,
+            moves: 0,
+            startTime: null,
+            timerInterval: null,
+            isPlaying: false,
+            sourcePos: null,
+            targetPos: null,
+            connectedPipes: new Set(),
+            showHints: false
+        };
+
+        // Speed configurations
+        const SPEED_CONFIG = {
+            slow: { rotate: 500, flow: 800, name: '慢速' },
+            normal: { rotate: 300, flow: 500, name: '正常' },
+            fast: { rotate: 150, flow: 250, name: '快速' }
+        };
+
+        // Initialize
+        function init() {
+            // Set default difficulty
+            selectDifficulty('easy');
+            selectSpeed('normal');
+        }
+
+        // UI Functions
+        function selectDifficulty(diff) {
+            gameState.difficulty = diff;
+            document.querySelectorAll('.difficulty-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.diff === diff);
+            });
+
+            switch(diff) {
+                case 'easy':
+                    gameState.rows = 5;
+                    gameState.cols = 5;
+                    break;
+                case 'medium':
+                    gameState.rows = 6;
+                    gameState.cols = 6;
+                    break;
+                case 'hard':
+                    gameState.rows = 7;
+                    gameState.cols = 7;
+                    break;
+            }
+        }
+
+        function selectSpeed(speed) {
+            gameState.animationSpeed = speed;
+            document.querySelectorAll('.speed-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.speed === speed);
+            });
+        }
+
+        function showStartScreen() {
+            stopTimer();
+            document.getElementById('startScreen').classList.remove('hidden');
+            document.getElementById('gameScreen').classList.add('hidden');
+        }
+
+        function startGame() {
+            document.getElementById('startScreen').classList.add('hidden');
+            document.getElementById('gameScreen').classList.remove('hidden');
+            resetGame();
+        }
+
+        function resetGame() {
+            gameState.score = 0;
+            gameState.moves = 0;
+            gameState.isPlaying = true;
+            gameState.connectedPipes.clear();
+            gameState.showHints = false;
+
+            updateStats();
+            generateBoard();
+            renderBoard();
+            startTimer();
+        }
+
+        function startTimer() {
+            stopTimer();
+            gameState.startTime = Date.now();
+            gameState.timerInterval = setInterval(updateTimer, 1000);
+        }
+
+        function stopTimer() {
+            if (gameState.timerInterval) {
+                clearInterval(gameState.timerInterval);
+                gameState.timerInterval = null;
+            }
+        }
+
+        function updateTimer() {
+            const elapsed = Math.floor((Date.now() - gameState.startTime) / 1000);
+            const minutes = Math.floor(elapsed / 60).toString().padStart(2, '0');
+            const seconds = (elapsed % 60).toString().padStart(2, '0');
+            document.getElementById('time').textContent = `${minutes}:${seconds}`;
+        }
+
+        function updateStats() {
+            document.getElementById('score').textContent = gameState.score;
+            document.getElementById('moves').textContent = gameState.moves;
+        }
+
+        // Board Generation
+        function generateBoard() {
+            gameState.board = [];
+            const totalCells = gameState.rows * gameState.cols;
+
+            // Initialize empty board
+            for (let i = 0; i < gameState.rows; i++) {
+                gameState.board[i] = [];
+                for (let j = 0; j < gameState.cols; j++) {
+                    gameState.board[i][j] = null;
+                }
+            }
+
+            // Set source and target positions
+            gameState.sourcePos = { x: 0, y: Math.floor(gameState.rows / 2) };
+            gameState.targetPos = { x: gameState.cols - 1, y: Math.floor(gameState.rows / 2) };
+
+            // Generate a valid path from source to target
+            generatePath();
+
+            // Fill remaining cells with random pipes
+            fillRandomPipes();
+
+            // Randomly rotate all pipes (except source and target)
+            scramblePipes();
+        }
+
+        function generatePath() {
+            const path = [gameState.sourcePos];
+            let current = { ...gameState.sourcePos };
+
+            // Simple path generation - try to reach target
+            while (current.x !== gameState.targetPos.x || current.y !== gameState.targetPos.y) {
+                const possibleMoves = [];
+
+                // Try to move towards target
+                if (current.x < gameState.targetPos.x) {
+                    possibleMoves.push({ dx: 1, dy: 0, dir: DIRECTIONS.RIGHT });
+                } else if (current.x > gameState.targetPos.x) {
+                    possibleMoves.push({ dx: -1, dy: 0, dir: DIRECTIONS.LEFT });
+                }
+
+                if (current.y < gameState.targetPos.y) {
+                    possibleMoves.push({ dx: 0, dy: 1, dir: DIRECTIONS.DOWN });
+                } else if (current.y > gameState.targetPos.y) {
+                    possibleMoves.push({ dx: 0, dy: -1, dir: DIRECTIONS.UP });
+                }
+
+                // Add some randomness
+                const randomMoves = [
+                    { dx: 0, dy: -1, dir: DIRECTIONS.UP },
+                    { dx: 1, dy: 0, dir: DIRECTIONS.RIGHT },
+                    { dx: 0, dy: 1, dir: DIRECTIONS.DOWN },
+                    { dx: -1, dy: 0, dir: DIRECTIONS.LEFT }
+                ].filter(m => !possibleMoves.includes(m));
+
+                // Shuffle and combine
+                const moves = [...possibleMoves, ...randomMoves.sort(() => Math.random() - 0.5)];
+
+                let moved = false;
+                for (const move of moves) {
+                    const nx = current.x + move.dx;
+                    const ny = current.y + move.dy;
+
+                    if (nx >= 0 && nx < gameState.cols && ny >= 0 && ny < gameState.rows &&
+                        !path.some(p => p.x === nx && p.y === ny)) {
+                        path.push({ x: nx, y: ny });
+                        current = { x: nx, y: ny };
+                        moved = true;
+                        break;
+                    }
+                }
+
+                if (!moved) break; // Stuck, but that's okay
+            }
+
+            // Place pipes along the path
+            for (let i = 0; i < path.length; i++) {
+                const pos = path[i];
+                let type, rotation = 0;
+
+                if (i === 0) {
+                    type = PIPE_TYPES.SOURCE;
+                    // Point towards next cell
+                    if (path.length > 1) {
+                        const next = path[1];
+                        if (next.x > pos.x) rotation = 1;
+                        else if (next.y > pos.y) rotation = 2;
+                        else if (next.x < pos.x) rotation = 3;
+                    }
+                } else if (i === path.length - 1) {
+                    type = PIPE_TYPES.TARGET;
+                    // Point towards previous cell
+                    const prev = path[i - 1];
+                    if (prev.x < pos.x) rotation = 1;
+                    else if (prev.y < pos.y) rotation = 2;
+                    else if (prev.x > pos.x) rotation = 3;
+                } else {
+                    const prev = path[i - 1];
+                    const next = path[i + 1];
+
+                    // Determine connections
+                    const connects = [];
+                    if (prev.y < pos.y) connects.push(DIRECTIONS.UP);
+                    else if (prev.y > pos.y) connects.push(DIRECTIONS.DOWN);
+                    else if (prev.x < pos.x) connects.push(DIRECTIONS.LEFT);
+                    else if (prev.x > pos.x) connects.push(DIRECTIONS.RIGHT);
+
+                    if (next.y < pos.y) connects.push(DIRECTIONS.UP);
+                    else if (next.y > pos.y) connects.push(DIRECTIONS.DOWN);
+                    else if (next.x < pos.x) connects.push(DIRECTIONS.LEFT);
+                    else if (next.x > pos.x) connects.push(DIRECTIONS.RIGHT);
+
+                    // Determine pipe type based on connections
+                    if (connects.length === 2) {
+                        if (Math.abs(connects[0] - connects[1]) === 2) {
+                            type = PIPE_TYPES.STRAIGHT;
+                            rotation = connects.includes(DIRECTIONS.RIGHT) ? 1 : 0;
+                        } else {
+                            type = PIPE_TYPES.ELBOW;
+                            rotation = Math.min(connects[0], connects[1]) + 1;
+                        }
+                    } else if (connects.length === 3) {
+                        type = PIPE_TYPES.TEE;
+                        const missing = [0, 1, 2, 3].find(d => !connects.includes(d));
+                        rotation = (missing + 2) % 4;
+                    } else {
+                        type = PIPE_TYPES.CROSS;
+                    }
+                }
+
+                gameState.board[pos.y][pos.x] = {
+                    type,
+                    rotation,
+                    locked: type === PIPE_TYPES.SOURCE || type === PIPE_TYPES.TARGET
+                };
+            }
+        }
+
+        function fillRandomPipes() {
+            const types = [PIPE_TYPES.STRAIGHT, PIPE_TYPES.ELBOW, PIPE_TYPES.TEE, PIPE_TYPES.CROSS];
+
+            for (let i = 0; i < gameState.rows; i++) {
+                for (let j = 0; j < gameState.cols; j++) {
+                    if (!gameState.board[i][j]) {
+                        const type = types[Math.floor(Math.random() * types.length)];
+                        gameState.board[i][j] = {
+                            type,
+                            rotation: Math.floor(Math.random() * 4),
+                            locked: false
+                        };
+                    }
+                }
+            }
+        }
+
+        function scramblePipes() {
+            for (let i = 0; i < gameState.rows; i++) {
+                for (let j = 0; j < gameState.cols; j++) {
+                    const pipe = gameState.board[i][j];
+                    if (!pipe.locked) {
+                        pipe.rotation = Math.floor(Math.random() * 4);
+                    }
+                }
+            }
+        }
+
+        // Pipe SVG Generation
+        function getPipeSVG(pipe, size = 60) {
+            const speed = SPEED_CONFIG[gameState.animationSpeed];
+            const center = size / 2;
+            const strokeWidth = size * 0.25;
+
+            let svg = `<svg class="pipe-svg ${pipe.locked ? 'locked' : ''} ${pipe.type === PIPE_TYPES.SOURCE ? 'source' : ''} ${pipe.type === PIPE_TYPES.TARGET ? 'target' : ''}"
+                       viewBox="0 0 ${size} ${size}"
+                       style="transform: rotate(${pipe.rotation * 90}deg); transition-duration: ${speed.rotate}ms;">`;
+
+            svg += `<defs>
+                <linearGradient id="waterGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" style="stop-color:#3b82f6;stop-opacity:0.3" />
+                    <stop offset="50%" style="stop-color:#60a5fa;stop-opacity:1" />
+                    <stop offset="100%" style="stop-color:#3b82f6;stop-opacity:0.3" />
+                </linearGradient>
+            </defs>`;
+
+            switch (pipe.type) {
+                case PIPE_TYPES.STRAIGHT:
+                    svg += `<line class="pipe-path" x1="${center}" y1="0" x2="${center}" y2="${size}"/>`;
+                    svg += `<line class="liquid-fill" x1="${center}" y1="0" x2="${center}" y2="${size}"/>`;
+                    break;
+
+                case PIPE_TYPES.ELBOW:
+                    svg += `<path class="pipe-path" d="M ${center} 0 L ${center} ${center} L ${size} ${center}"/>`;
+                    svg += `<path class="liquid-fill" d="M ${center} 0 L ${center} ${center} L ${size} ${center}"/>`;
+                    break;
+
+                case PIPE_TYPES.TEE:
+                    svg += `<path class="pipe-path" d="M ${center} 0 L ${center} ${size} M 0 ${center} L ${center} ${center}"/>`;
+                    svg += `<path class="liquid-fill" d="M ${center} 0 L ${center} ${size} M 0 ${center} L ${center} ${center}"/>`;
+                    break;
+
+                case PIPE_TYPES.CROSS:
+                    svg += `<line class="pipe-path" x1="${center}" y1="0" x2="${center}" y2="${size}"/>`;
+                    svg += `<line class="pipe-path" x1="0" y1="${center}" x2="${size}" y2="${center}"/>`;
+                    svg += `<line class="liquid-fill" x1="${center}" y1="0" x2="${center}" y2="${size}"/>`;
+                    svg += `<line class="liquid-fill" x1="0" y1="${center}" x2="${size}" y2="${center}"/>`;
+                    break;
+
+                case PIPE_TYPES.SOURCE:
+                    svg += `<circle cx="${center}" cy="${center}" r="${size * 0.2}" fill="#3b82f6"/>`;
+                    svg += `<line class="pipe-path active" x1="${center}" y1="${center}" x2="${center}" y2="0"/>`;
+                    svg += `<line class="liquid-fill filled" x1="${center}" y1="${center}" x2="${center}" y2="0"/>`;
+                    break;
+
+                case PIPE_TYPES.TARGET:
+                    svg += `<circle cx="${center}" cy="${center}" r="${size * 0.25}" fill="none" stroke="#22c55e" stroke-width="3"/>`;
+                    svg += `<circle cx="${center}" cy="${center}" r="${size * 0.15}" fill="#22c55e"/>`;
+                    svg += `<line class="pipe-path" x1="${center}" y1="${center}" x2="${center}" y2="${size}"/>`;
+                    svg += `<line class="liquid-fill" x1="${center}" y1="${center}" x2="${center}" y2="${size}"/>`;
+                    break;
+            }
+
+            svg += '</svg>';
+            return svg;
+        }
+
+        // Render Board
+        function renderBoard() {
+            const boardEl = document.getElementById('gameBoard');
+            boardEl.innerHTML = '';
+            boardEl.style.gridTemplateColumns = `repeat(${gameState.cols}, 1fr)`;
+
+            for (let i = 0; i < gameState.rows; i++) {
+                for (let j = 0; j < gameState.cols; j++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'pipe-cell aspect-square bg-slate-800/50 rounded-xl border border-slate-700/50 relative';
+                    cell.dataset.row = i;
+                    cell.dataset.col = j;
+
+                    const pipe = gameState.board[i][j];
+                    cell.innerHTML = getPipeSVG(pipe);
+
+                    if (gameState.showHints && pipe.locked) {
+                        const hint = document.createElement('div');
+                        hint.className = 'absolute -top-1 -right-1 w-3 h-3 bg-green-500 rounded-full';
+                        cell.appendChild(hint);
+                    }
+
+                    cell.addEventListener('click', () => onPipeClick(i, j, cell));
+                    boardEl.appendChild(cell);
+                }
+            }
+        }
+
+        // Game Logic
+        function onPipeClick(row, col, cell) {
+            if (!gameState.isPlaying) return;
+
+            const pipe = gameState.board[row][col];
+            if (pipe.locked) return;
+
+            // Rotate pipe
+            pipe.rotation = (pipe.rotation + 1) % 4;
+
+            // Update visual
+            const svg = cell.querySelector('.pipe-svg');
+            svg.style.transform = `rotate(${pipe.rotation * 90}deg)`;
+
+            // Increment moves
+            gameState.moves++;
+            updateStats();
+
+            // Create effects
+            createRipple(cell);
+            createParticles(cell);
+
+            // Check connections with animation
+            setTimeout(() => {
+                checkConnections();
+            }, SPEED_CONFIG[gameState.animationSpeed].rotate / 2);
+        }
+
+        function createRipple(cell) {
+            const ripple = document.createElement('div');
+            ripple.className = 'ripple';
+            ripple.style.left = '50%';
+            ripple.style.top = '50%';
+            ripple.style.transform = 'translate(-50%, -50%)';
+            cell.appendChild(ripple);
+            setTimeout(() => ripple.remove(), 600);
+        }
+
+        function createParticles(cell) {
+            const rect = cell.getBoundingClientRect();
+            for (let i = 0; i < 6; i++) {
+                const particle = document.createElement('div');
+                particle.className = 'particle';
+                particle.style.left = '50%';
+                particle.style.top = '50%';
+                const angle = (i / 6) * Math.PI * 2;
+                const distance = 30 + Math.random() * 20;
+                particle.style.setProperty('--tx', `${Math.cos(angle) * distance}px`);
+                particle.style.setProperty('--ty', `${Math.sin(angle) * distance}px`);
+                particle.style.background = `hsl(${200 + Math.random() * 40}, 80%, 60%)`;
+                cell.appendChild(particle);
+                setTimeout(() => particle.remove(), 1000);
+            }
+        }
+
+        function getConnections(pipe) {
+            const connections = [];
+            const r = pipe.rotation;
+
+            switch (pipe.type) {
+                case PIPE_TYPES.STRAIGHT:
+                    connections.push((0 + r) % 4, (2 + r) % 4);
+                    break;
+                case PIPE_TYPES.ELBOW:
+                    connections.push((1 + r) % 4, (2 + r) % 4);
+                    break;
+                case PIPE_TYPES.TEE:
+                    connections.push((0 + r) % 4, (1 + r) % 4, (2 + r) % 4);
+                    break;
+                case PIPE_TYPES.CROSS:
+                    connections.push(0, 1, 2, 3);
+                    break;
+                case PIPE_TYPES.SOURCE:
+                    connections.push((0 + r) % 4);
+                    break;
+                case PIPE_TYPES.TARGET:
+                    connections.push((2 + r) % 4);
+                    break;
+            }
+
+            return connections;
+        }
+
+        function checkConnections() {
+            const visited = new Set();
+            const queue = [{ pos: gameState.sourcePos, from: null }];
+            const connected = new Set();
+            connected.add(`${gameState.sourcePos.x},${gameState.sourcePos.y}`);
+
+            let targetReached = false;
+
+            while (queue.length > 0) {
+                const { pos, from } = queue.shift();
+                const pipe = gameState.board[pos.y][pos.x];
+                const connections = getConnections(pipe);
+
+                for (const dir of connections) {
+                    if (from !== null && dir === (from + 2) % 4) continue;
+
+                    const offset = DIRECTION_OFFSETS[dir];
+                    const nx = pos.x + offset.dx;
+                    const ny = pos.y + offset.dy;
+
+                    if (nx < 0 || nx >= gameState.cols || ny < 0 || ny >= gameState.rows) continue;
+
+                    const neighbor = gameState.board[ny][nx];
+                    const neighborConnections = getConnections(neighbor);
+
+                    if (neighborConnections.includes((dir + 2) % 4)) {
+                        const key = `${nx},${ny}`;
+                        if (!connected.has(key)) {
+                            connected.add(key);
+                            queue.push({ pos: { x: nx, y: ny }, from: dir });
+
+                            if (nx === gameState.targetPos.x && ny === gameState.targetPos.y) {
+                                targetReached = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Animate pipes
+            animateConnectedPipes(connected);
+
+            // Update score
+            const newConnections = connected.size - gameState.connectedPipes.size;
+            if (newConnections > 0) {
+                gameState.score += newConnections * 10;
+                updateStats();
+            }
+
+            gameState.connectedPipes = connected;
+
+            // Check win condition
+            if (targetReached && !gameState.board.flat().some(p => p.type === PIPE_TYPES.TARGET && !document.querySelector(`[data-row="${gameState.targetPos.y}"][data-col="${gameState.targetPos.x}"] .liquid-fill.filled`))) {
+                setTimeout(() => {
+                    onWin();
+                }, SPEED_CONFIG[gameState.animationSpeed].flow + 200);
+            }
+        }
+
+        function animateConnectedPipes(connected) {
+            const speed = SPEED_CONFIG[gameState.animationSpeed];
+
+            connected.forEach((key, index) => {
+                const [x, y] = key.split(',').map(Number);
+                const cell = document.querySelector(`[data-row="${y}"][data-col="${x}"]`);
+                if (!cell) return;
+
+                const liquidFills = cell.querySelectorAll('.liquid-fill');
+
+                setTimeout(() => {
+                    liquidFills.forEach(fill => {
+                        fill.style.transitionDuration = `${speed.flow}ms`;
+                        fill.classList.add('filled');
+                    });
+
+                    const pipePath = cell.querySelector('.pipe-path');
+                    if (pipePath) {
+                        pipePath.classList.add('active');
+                    }
+                }, index * (speed.flow / 4));
+            });
+
+            // Remove fill from disconnected pipes
+            for (let i = 0; i < gameState.rows; i++) {
+                for (let j = 0; j < gameState.cols; j++) {
+                    const key = `${j},${i}`;
+                    if (!connected.has(key)) {
+                        const cell = document.querySelector(`[data-row="${i}"][data-col="${j}"]`);
+                        if (cell) {
+                            const liquidFills = cell.querySelectorAll('.liquid-fill');
+                            liquidFills.forEach(fill => {
+                                fill.classList.remove('filled');
+                            });
+
+                            const pipePath = cell.querySelector('.pipe-path');
+                            if (pipePath && gameState.board[i][j].type !== PIPE_TYPES.SOURCE) {
+                                pipePath.classList.remove('active');
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        function onWin() {
+            gameState.isPlaying = false;
+            stopTimer();
+
+            // Calculate bonus
+            const timeBonus = Math.max(0, 300 - Math.floor((Date.now() - gameState.startTime) / 1000));
+            const moveBonus = Math.max(0, 100 - gameState.moves);
+            gameState.score += timeBonus + moveBonus;
+            updateStats();
+
+            // Show win modal
+            document.getElementById('finalScore').textContent = gameState.score;
+            document.getElementById('finalTime').textContent = document.getElementById('time').textContent;
+            document.getElementById('finalMoves').textContent = gameState.moves;
+
+            const modal = document.getElementById('winModal');
+            const content = document.getElementById('winModalContent');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            setTimeout(() => {
+                content.style.transform = 'scale(1)';
+                content.style.opacity = '1';
+            }, 10);
+
+            // Confetti
+            createConfetti();
+        }
+
+        function createConfetti() {
+            const colors = ['#3b82f6', '#8b5cf6', '#22c55e', '#f59e0b', '#ef4444'];
+            for (let i = 0; i < 50; i++) {
+                setTimeout(() => {
+                    const confetti = document.createElement('div');
+                    confetti.className = 'confetti';
+                    confetti.style.left = Math.random() * 100 + 'vw';
+                    confetti.style.background = colors[Math.floor(Math.random() * colors.length)];
+                    confetti.style.animation = `confettiFall ${2 + Math.random() * 2}s linear forwards`;
+                    document.body.appendChild(confetti);
+                    setTimeout(() => confetti.remove(), 4000);
+                }, i * 50);
+            }
+        }
+
+        function closeWinModal() {
+            const modal = document.getElementById('winModal');
+            const content = document.getElementById('winModalContent');
+            content.style.transform = 'scale(0.95)';
+            content.style.opacity = '0';
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }, 300);
+        }
+
+        function nextLevel() {
+            closeWinModal();
+            // Increase difficulty or regenerate
+            if (gameState.difficulty === 'easy') {
+                selectDifficulty('medium');
+            } else if (gameState.difficulty === 'medium') {
+                selectDifficulty('hard');
+            }
+            resetGame();
+        }
+
+        function toggleHint() {
+            gameState.showHints = !gameState.showHints;
+            renderBoard();
+        }
+
+        // Share Functionality
+        function shareResult() {
+            const text = `🎮 管道拼图挑战！\n` +
+                        `难度: ${gameState.difficulty === 'easy' ? '简单' : gameState.difficulty === 'medium' ? '中等' : '困难'}\n` +
+                        `得分: ${gameState.score}\n` +
+                        `步数: ${gameState.moves}\n` +
+                        `用时: ${document.getElementById('time').textContent}\n` +
+                        `快来挑战吧！`;
+
+            document.getElementById('shareText').textContent = text;
+            const modal = document.getElementById('shareModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeShareModal() {
+            document.getElementById('shareModal').classList.add('hidden');
+            document.getElementById('shareModal').classList.remove('flex');
+        }
+
+        function copyShareText() {
+            const text = document.getElementById('shareText').textContent;
+            navigator.clipboard.writeText(text).then(() => {
+                alert('已复制到剪贴板！');
+                closeShareModal();
+            }).catch(() => {
+                alert('复制失败，请手动复制');
+            });
+        }
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                if (!document.getElementById('winModal').classList.contains('hidden')) {
+                    closeWinModal();
+                } else if (!document.getElementById('shareModal').classList.contains('hidden')) {
+                    closeShareModal();
+                }
+            } else if (e.key === 'r' || e.key === 'R') {
+                if (gameState.isPlaying) {
+                    resetGame();
+                }
+            } else if (e.key === 'h' || e.key === 'H') {
+                if (gameState.isPlaying) {
+                    toggleHint();
+                }
+            }
+        });
+
+        // Initialize on load
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

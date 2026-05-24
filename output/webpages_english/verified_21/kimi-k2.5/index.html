@@ -1,0 +1,1234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WaveStream - Music Streaming Player</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+        * {
+            font-family: 'Inter', sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+            min-height: 100vh;
+            color: white;
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .waveform-container {
+            position: relative;
+            height: 150px;
+            overflow: hidden;
+        }
+
+        #waveformCanvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        .lyrics-container {
+            height: 300px;
+            overflow-y: auto;
+            scroll-behavior: smooth;
+            mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%);
+        }
+
+        .lyrics-container::-webkit-scrollbar {
+            display: none;
+        }
+
+        .lyric-line {
+            padding: 8px 16px;
+            transition: all 0.3s ease;
+            opacity: 0.5;
+            transform: scale(0.95);
+        }
+
+        .lyric-line.active {
+            opacity: 1;
+            transform: scale(1);
+            color: #a78bfa;
+            text-shadow: 0 0 20px rgba(167, 139, 250, 0.5);
+            font-weight: 600;
+        }
+
+        .search-dropdown {
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .playlist-item {
+            transition: all 0.2s ease;
+        }
+
+        .playlist-item:hover {
+            background: rgba(255, 255, 255, 0.1);
+            transform: translateX(5px);
+        }
+
+        .playlist-item.playing {
+            background: rgba(167, 139, 250, 0.2);
+            border-left: 3px solid #a78bfa;
+        }
+
+        .control-btn {
+            transition: all 0.2s ease;
+        }
+
+        .control-btn:hover {
+            transform: scale(1.1);
+            color: #a78bfa;
+        }
+
+        .control-btn:active {
+            transform: scale(0.95);
+        }
+
+        .play-btn {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #a78bfa 0%, #8b5cf6 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 20px rgba(139, 92, 246, 0.4);
+            transition: all 0.3s ease;
+        }
+
+        .play-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 30px rgba(139, 92, 246, 0.6);
+        }
+
+        .progress-container {
+            cursor: pointer;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, #a78bfa 0%, #8b5cf6 100%);
+            border-radius: 3px;
+            transition: width 0.1s linear;
+            position: relative;
+        }
+
+        .progress-bar::after {
+            content: '';
+            position: absolute;
+            right: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 12px;
+            height: 12px;
+            background: white;
+            border-radius: 50%;
+            box-shadow: 0 0 10px rgba(139, 92, 246, 0.8);
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        .progress-container:hover .progress-bar::after {
+            opacity: 1;
+        }
+
+        .volume-slider {
+            -webkit-appearance: none;
+            width: 100px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            outline: none;
+        }
+
+        .volume-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            background: #a78bfa;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .search-result-item {
+            transition: all 0.2s ease;
+        }
+
+        .search-result-item:hover {
+            background: rgba(167, 139, 250, 0.1);
+        }
+
+        .album-art {
+            animation: pulse 4s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.02); }
+        }
+
+        .album-art.playing {
+            animation: rotate 20s linear infinite;
+        }
+
+        @keyframes rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .collaborator-avatar {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: 2px solid #302b63;
+            margin-left: -8px;
+            transition: transform 0.2s;
+        }
+
+        .collaborator-avatar:hover {
+            transform: translateY(-3px);
+            z-index: 10;
+        }
+
+        .collaborator-avatar:first-child {
+            margin-left: 0;
+        }
+
+        .drag-over {
+            background: rgba(167, 139, 250, 0.2) !important;
+            border: 2px dashed #a78bfa;
+        }
+
+        .track-number {
+            width: 24px;
+            text-align: center;
+        }
+
+        .track-number .play-icon {
+            display: none;
+        }
+
+        .playlist-item:hover .track-number .number {
+            display: none;
+        }
+
+        .playlist-item:hover .track-number .play-icon {
+            display: inline;
+        }
+
+        .remove-btn {
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        .playlist-item:hover .remove-btn {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div class="max-w-7xl mx-auto">
+        <!-- Header -->
+        <header class="flex items-center justify-between mb-8">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-gradient-to-br from-purple-500 to-pink-500 rounded-lg flex items-center justify-center">
+                    <i class="fas fa-wave-square text-white"></i>
+                </div>
+                <h1 class="text-2xl font-bold">WaveStream</h1>
+            </div>
+
+            <!-- Search Bar -->
+            <div class="relative flex-1 max-w-md mx-8">
+                <div class="relative">
+                    <input
+                        type="text"
+                        id="searchInput"
+                        placeholder="Search tracks, artists, albums..."
+                        class="w-full bg-white/10 border border-white/20 rounded-full px-5 py-2.5 pl-12 text-sm focus:outline-none focus:border-purple-500 transition-colors"
+                        autocomplete="off"
+                    >
+                    <i class="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                </div>
+                <div id="searchDropdown" class="absolute top-full left-0 right-0 mt-2 glass-panel rounded-xl overflow-hidden hidden search-dropdown z-50">
+                    <!-- Search results will be populated here -->
+                </div>
+            </div>
+
+            <div class="flex items-center gap-4">
+                <button class="control-btn text-xl">
+                    <i class="fas fa-bell"></i>
+                </button>
+                <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-500 rounded-full flex items-center justify-center cursor-pointer">
+                    <i class="fas fa-user text-white text-sm"></i>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Left Column: Now Playing & Waveform -->
+            <div class="lg:col-span-2 space-y-6">
+                <!-- Now Playing Card -->
+                <div class="glass-panel rounded-2xl p-6">
+                    <div class="flex items-start gap-6 mb-6">
+                        <div id="albumArt" class="album-art w-48 h-48 rounded-xl bg-gradient-to-br from-purple-600 to-pink-600 flex items-center justify-center shadow-2xl">
+                            <i class="fas fa-music text-6xl text-white/80"></i>
+                        </div>
+                        <div class="flex-1">
+                            <div class="flex items-center gap-2 mb-2">
+                                <span class="text-xs uppercase tracking-wider text-purple-400">Now Playing</span>
+                                <span class="px-2 py-0.5 bg-purple-500/20 text-purple-300 text-xs rounded-full">LIVE</span>
+                            </div>
+                            <h2 id="trackTitle" class="text-3xl font-bold mb-1">Select a Track</h2>
+                            <p id="trackArtist" class="text-gray-400 text-lg mb-4">WaveStream Radio</p>
+                            <div class="flex items-center gap-4">
+                                <button id="likeBtn" class="control-btn text-2xl text-gray-400 hover:text-pink-500 transition-colors">
+                                    <i class="far fa-heart"></i>
+                                </button>
+                                <button class="control-btn text-xl text-gray-400 hover:text-white">
+                                    <i class="fas fa-share-alt"></i>
+                                </button>
+                                <button class="control-btn text-xl text-gray-400 hover:text-white">
+                                    <i class="fas fa-ellipsis-h"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Waveform Visualization -->
+                    <div class="waveform-container rounded-xl bg-black/20 mb-4">
+                        <canvas id="waveformCanvas"></canvas>
+                    </div>
+
+                    <!-- Progress Bar -->
+                    <div class="mb-4">
+                        <div class="progress-container" id="progressContainer">
+                            <div class="progress-bar" id="progressBar" style="width: 0%"></div>
+                        </div>
+                        <div class="flex justify-between text-xs text-gray-400 mt-2">
+                            <span id="currentTime">0:00</span>
+                            <span id="totalTime">0:00</span>
+                        </div>
+                    </div>
+
+                    <!-- Playback Controls -->
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-4">
+                            <button id="shuffleBtn" class="control-btn text-gray-400" title="Shuffle">
+                                <i class="fas fa-random"></i>
+                            </button>
+                            <button id="prevBtn" class="control-btn text-2xl" title="Previous">
+                                <i class="fas fa-step-backward"></i>
+                            </button>
+                            <button id="playBtn" class="play-btn" title="Play/Pause">
+                                <i class="fas fa-play text-xl text-white ml-1"></i>
+                            </button>
+                            <button id="nextBtn" class="control-btn text-2xl" title="Next">
+                                <i class="fas fa-step-forward"></i>
+                            </button>
+                            <button id="repeatBtn" class="control-btn text-gray-400" title="Repeat">
+                                <i class="fas fa-redo"></i>
+                            </button>
+                        </div>
+
+                        <div class="flex items-center gap-3">
+                            <i class="fas fa-volume-up text-gray-400 text-sm"></i>
+                            <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="70">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Lyrics Section -->
+                <div class="glass-panel rounded-2xl p-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-lg font-semibold flex items-center gap-2">
+                            <i class="fas fa-align-center text-purple-400"></i>
+                            Time-Synchronized Lyrics
+                        </h3>
+                        <button id="toggleLyricsBtn" class="text-xs text-purple-400 hover:text-purple-300">
+                            <i class="fas fa-expand-alt mr-1"></i>Expand
+                        </button>
+                    </div>
+                    <div id="lyricsContainer" class="lyrics-container">
+                        <div class="text-center text-gray-500 py-8">
+                            <i class="fas fa-music text-4xl mb-3"></i>
+                            <p>Select a track to view lyrics</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Collaborative Playlist -->
+            <div class="space-y-6">
+                <!-- Playlist Card -->
+                <div class="glass-panel rounded-2xl p-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <div>
+                            <h3 class="text-lg font-semibold">Collaborative Playlist</h3>
+                            <p class="text-xs text-gray-400 mt-1">Created by Sarah • 3 collaborators</p>
+                        </div>
+                        <button id="addTrackBtn" class="w-8 h-8 bg-purple-500/20 text-purple-400 rounded-full flex items-center justify-center hover:bg-purple-500/30 transition-colors">
+                            <i class="fas fa-plus text-sm"></i>
+                        </button>
+                    </div>
+
+                    <!-- Collaborators -->
+                    <div class="flex items-center mb-4 pb-4 border-b border-white/10">
+                        <div class="flex -space-x-2">
+                            <div class="collaborator-avatar bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center text-xs font-bold" title="Sarah">S</div>
+                            <div class="collaborator-avatar bg-gradient-to-br from-green-500 to-emerald-500 flex items-center justify-center text-xs font-bold" title="Mike">M</div>
+                            <div class="collaborator-avatar bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center text-xs font-bold" title="Emma">E</div>
+                        </div>
+                        <span class="ml-3 text-xs text-gray-400">3 active now</span>
+                        <button class="ml-auto text-xs text-purple-400 hover:text-purple-300">
+                            <i class="fas fa-user-plus mr-1"></i>Invite
+                        </button>
+                    </div>
+
+                    <!-- Playlist Tracks -->
+                    <div id="playlistContainer" class="space-y-1 max-h-96 overflow-y-auto pr-2">
+                        <!-- Playlist items will be populated here -->
+                    </div>
+                </div>
+
+                <!-- Up Next Card -->
+                <div class="glass-panel rounded-2xl p-6">
+                    <h3 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i class="fas fa-list-ul text-purple-400"></i>
+                        Up Next
+                    </h3>
+                    <div id="upNextContainer" class="space-y-3">
+                        <div class="text-center text-gray-500 py-4">
+                            <p class="text-sm">No tracks in queue</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Stats -->
+                <div class="glass-panel rounded-2xl p-6">
+                    <h3 class="text-lg font-semibold mb-4">Session Stats</h3>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="bg-white/5 rounded-xl p-4">
+                            <p class="text-2xl font-bold text-purple-400">1.2k</p>
+                            <p class="text-xs text-gray-400">Tracks Played</p>
+                        </div>
+                        <div class="bg-white/5 rounded-xl p-4">
+                            <p class="text-2xl font-bold text-pink-400">48h</p>
+                            <p class="text-xs text-gray-400">Listening Time</p>
+                        </div>
+                        <div class="bg-white/5 rounded-xl p-4">
+                            <p class="text-2xl font-bold text-blue-400">156</p>
+                            <p class="text-xs text-gray-400">Songs Liked</p>
+                        </div>
+                        <div class="bg-white/5 rounded-xl p-4">
+                            <p class="text-2xl font-bold text-green-400">23</p>
+                            <p class="text-xs text-gray-400">Playlists</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Sample Track Database
+        const tracksDatabase = [
+            {
+                id: 1,
+                title: "Neon Dreams",
+                artist: "Cyberwave",
+                album: "Digital Horizons",
+                duration: 245,
+                color: "from-purple-600 to-pink-600",
+                lyrics: [
+                    { time: 0, text: "[Instrumental Intro]" },
+                    { time: 12, text: "Walking through the neon lights" },
+                    { time: 16, text: "Lost in electric paradise" },
+                    { time: 20, text: "Every pixel tells a story" },
+                    { time: 24, text: "In this digital territory" },
+                    { time: 28, text: "" },
+                    { time: 32, text: "Neon dreams, in streams of light" },
+                    { time: 36, text: "Chasing shadows through the night" },
+                    { time: 40, text: "Neon dreams, they never fade" },
+                    { time: 44, text: "In the world that we have made" },
+                    { time: 48, text: "" },
+                    { time: 52, text: "[Instrumental Break]" },
+                    { time: 76, text: "Circuits humming in the dark" },
+                    { time: 80, text: "Synthetic beats and electric hearts" },
+                    { time: 84, text: "Virtual skies are glowing bright" },
+                    { time: 88, text: "Reality fades into the night" },
+                    { time: 92, text: "" },
+                    { time: 96, text: "Neon dreams, in streams of light" },
+                    { time: 100, text: "Chasing shadows through the night" },
+                    { time: 104, text: "Neon dreams, they never fade" },
+                    { time: 108, text: "In the world that we have made" },
+                    { time: 112, text: "" },
+                    { time: 180, text: "[Final Chorus]" },
+                    { time: 184, text: "Neon dreams, in streams of light" },
+                    { time: 188, text: "Chasing shadows through the night" },
+                    { time: 192, text: "Neon dreams, they never fade" },
+                    { time: 196, text: "In the world that we have made" },
+                    { time: 200, text: "" },
+                    { time: 220, text: "[Outro]" },
+                    { time: 245, text: "" }
+                ]
+            },
+            {
+                id: 2,
+                title: "Midnight City",
+                artist: "Synthwave Collective",
+                album: "Night Drive",
+                duration: 198,
+                color: "from-blue-600 to-cyan-600",
+                lyrics: [
+                    { time: 0, text: "[Intro]" },
+                    { time: 8, text: "The city sleeps but we awake" },
+                    { time: 12, text: "In the glow of dashboard lights" },
+                    { time: 16, text: "Winding roads and endless nights" },
+                    { time: 20, text: "" },
+                    { time: 24, text: "Midnight city, calling me" },
+                    { time: 28, text: "To the place I want to be" },
+                    { time: 32, text: "Streetlights blur into a stream" },
+                    { time: 36, text: "Living in this neon dream" },
+                    { time: 40, text: "" },
+                    { time: 44, text: "Driving fast, no destination" },
+                    { time: 48, text: "Just the rhythm of the nation" },
+                    { time: 52, text: "Synthesized and automated" },
+                    { time: 56, text: "In the world we have created" },
+                    { time: 60, text: "" },
+                    { time: 64, text: "Midnight city, calling me" },
+                    { time: 68, text: "To the place I want to be" },
+                    { time: 72, text: "Streetlights blur into a stream" },
+                    { time: 76, text: "Living in this neon dream" },
+                    { time: 80, text: "" },
+                    { time: 100, text: "[Solo]" },
+                    { time: 140, text: "" },
+                    { time: 144, text: "Midnight city, calling me" },
+                    { time: 148, text: "To the place I want to be" },
+                    { time: 152, text: "Streetlights blur into a stream" },
+                    { time: 156, text: "Living in this neon dream" },
+                    { time: 198, text: "" }
+                ]
+            },
+            {
+                id: 3,
+                title: "Retrograde",
+                artist: "Starlight Echo",
+                album: "Cosmic Dust",
+                duration: 267,
+                color: "from-pink-600 to-rose-600",
+                lyrics: [
+                    { time: 0, text: "[Cosmic Intro]" },
+                    { time: 15, text: "Planets align in reverse" },
+                    { time: 20, text: "Seeking answers in the verse" },
+                    { time: 25, text: "Gravity pulls us apart" },
+                    { time: 30, text: "But you're always in my heart" },
+                    { time: 35, text: "" },
+                    { time: 40, text: "Retrograde, moving back" },
+                    { time: 45, text: "On a cosmic railroad track" },
+                    { time: 50, text: "Stars above guide our way" },
+                    { time: 55, text: "Through the night into the day" },
+                    { time: 60, text: "" },
+                    { time: 70, text: "Mercury in retrograde" },
+                    { time: 75, text: "Memories begin to fade" },
+                    { time: 80, text: "But our love remains the same" },
+                    { time: 85, text: "Burning like a cosmic flame" },
+                    { time: 90, text: "" },
+                    { time: 120, text: "[Instrumental]" },
+                    { time: 180, text: "" },
+                    { time: 185, text: "Retrograde, moving back" },
+                    { time: 190, text: "On a cosmic railroad track" },
+                    { time: 195, text: "Stars above guide our way" },
+                    { time: 200, text: "Through the night into the day" },
+                    { time: 267, text: "" }
+                ]
+            },
+            {
+                id: 4,
+                title: "Digital Love",
+                artist: "Pixel Hearts",
+                album: "8-Bit Romance",
+                duration: 184,
+                color: "from-green-600 to-emerald-600",
+                lyrics: [
+                    { time: 0, text: "[8-Bit Intro]" },
+                    { time: 10, text: "Binary beats and pixel art" },
+                    { time: 14, text: "You've captured my digital heart" },
+                    { time: 18, text: "In a world of ones and zeros" },
+                    { time: 22, text: "You're my ultimate hero" },
+                    { time: 26, text: "" },
+                    { time: 30, text: "Digital love, 8-bit dream" },
+                    { time: 34, text: "Together we're the perfect team" },
+                    { time: 38, text: "Side by side in every quest" },
+                    { time: 42, text: "You are simply the best" },
+                    { time: 46, text: "" },
+                    { time: 50, text: "Press start to begin our game" },
+                    { time: 54, text: "Life with you is never lame" },
+                    { time: 58, text: "Level up with every day" },
+                    { time: 62, text: "In our own special way" },
+                    { time: 184, text: "" }
+                ]
+            },
+            {
+                id: 5,
+                title: "Solar Flare",
+                artist: "Helios Rising",
+                album: "Stellar",
+                duration: 223,
+                color: "from-orange-600 to-red-600",
+                lyrics: [
+                    { time: 0, text: "[Explosive Intro]" },
+                    { time: 12, text: "Heat rises from the core" },
+                    { time: 16, text: "Can't take this anymore" },
+                    { time: 20, text: "Energy builds up inside" },
+                    { time: 24, text: "No place left to hide" },
+                    { time: 28, text: "" },
+                    { time: 32, text: "Solar flare, burning bright" },
+                    { time: 36, text: "Lighting up the darkest night" },
+                    { time: 40, text: "Radiant and full of power" },
+                    { time: 44, text: "This is our finest hour" },
+                    { time: 48, text: "" },
+                    { time: 60, text: "Plasma flows like liquid fire" },
+                    { time: 64, text: "Reaching higher, climbing higher" },
+                    { time: 68, text: "Coronal mass ejection" },
+                    { time: 72, text: "Pure cosmic perfection" },
+                    { time: 223, text: "" }
+                ]
+            },
+            {
+                id: 6,
+                title: "Ocean Drive",
+                artist: "Coastal Frequencies",
+                album: "Waves",
+                duration: 201,
+                color: "from-cyan-600 to-blue-600",
+                lyrics: [
+                    { time: 0, text: "[Waves Crashing]" },
+                    { time: 8, text: "Salt air in the breeze" },
+                    { time: 12, text: "Palm trees sway with ease" },
+                    { time: 16, text: "Top down, hair in the wind" },
+                    { time: 20, text: "Summer that will never end" },
+                    { time: 24, text: "" },
+                    { time: 28, text: "Ocean drive, by the sea" },
+                    { time: 32, text: "Just you and me, wild and free" },
+                    { time: 36, text: "Sunset paints the sky" },
+                    { time: 40, text: "As the day waves goodbye" },
+                    { time: 201, text: "" }
+                ]
+            }
+        ];
+
+        // Sample Collaborative Playlist
+        let playlist = [
+            { ...tracksDatabase[0], addedBy: "Sarah", addedAt: "2 min ago" },
+            { ...tracksDatabase[1], addedBy: "Mike", addedAt: "5 min ago" },
+            { ...tracksDatabase[2], addedBy: "Emma", addedAt: "12 min ago" },
+            { ...tracksDatabase[3], addedBy: "Sarah", addedAt: "20 min ago" }
+        ];
+
+        let currentTrackIndex = 0;
+        let isPlaying = false;
+        let isShuffled = false;
+        let repeatMode = 0; // 0: off, 1: all, 2: one
+        let currentTime = 0;
+        let playbackInterval;
+        let waveformAnimation;
+
+        // Audio Context for Waveform
+        let audioContext;
+        let analyser;
+        let dataArray;
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            initializeWaveform();
+            renderPlaylist();
+            loadTrack(currentTrackIndex);
+            setupEventListeners();
+        });
+
+        function initializeWaveform() {
+            const canvas = document.getElementById('waveformCanvas');
+            const ctx = canvas.getContext('2d');
+
+            // Set canvas size
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+
+            // Generate random waveform data
+            const bars = 100;
+            const barWidth = canvas.width / bars;
+
+            function drawWaveform() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                for (let i = 0; i < bars; i++) {
+                    const x = i * barWidth;
+                    const centerY = canvas.height / 2;
+
+                    let barHeight;
+                    if (isPlaying) {
+                        // Animate bars when playing
+                        barHeight = Math.random() * canvas.height * 0.8;
+                    } else {
+                        // Static pattern when paused
+                        barHeight = (Math.sin(i * 0.2) + 1) * canvas.height * 0.3;
+                    }
+
+                    // Create gradient
+                    const gradient = ctx.createLinearGradient(0, centerY - barHeight / 2, 0, centerY + barHeight / 2);
+                    gradient.addColorStop(0, '#a78bfa');
+                    gradient.addColorStop(0.5, '#8b5cf6');
+                    gradient.addColorStop(1, '#a78bfa');
+
+                    ctx.fillStyle = gradient;
+                    ctx.fillRect(x + 1, centerY - barHeight / 2, barWidth - 2, barHeight);
+                }
+
+                if (isPlaying) {
+                    waveformAnimation = requestAnimationFrame(drawWaveform);
+                }
+            }
+
+            drawWaveform();
+
+            // Handle resize
+            window.addEventListener('resize', () => {
+                canvas.width = canvas.offsetWidth;
+                canvas.height = canvas.offsetHeight;
+                if (!isPlaying) drawWaveform();
+            });
+        }
+
+        function loadTrack(index) {
+            const track = playlist[index];
+            currentTrackIndex = index;
+            currentTime = 0;
+
+            document.getElementById('trackTitle').textContent = track.title;
+            document.getElementById('trackArtist').textContent = track.artist;
+            document.getElementById('totalTime').textContent = formatTime(track.duration);
+            document.getElementById('currentTime').textContent = '0:00';
+            document.getElementById('progressBar').style.width = '0%';
+
+            // Update album art
+            const albumArt = document.getElementById('albumArt');
+            albumArt.className = `album-art w-48 h-48 rounded-xl bg-gradient-to-br ${track.color} flex items-center justify-center shadow-2xl ${isPlaying ? 'playing' : ''}`;
+
+            // Update lyrics
+            renderLyrics(track.lyrics);
+
+            // Update playlist UI
+            renderPlaylist();
+
+            // Reset like button
+            document.getElementById('likeBtn').innerHTML = '<i class="far fa-heart"></i>';
+            document.getElementById('likeBtn').classList.remove('text-pink-500');
+            document.getElementById('likeBtn').classList.add('text-gray-400');
+        }
+
+        function renderLyrics(lyrics) {
+            const container = document.getElementById('lyricsContainer');
+            container.innerHTML = '';
+
+            lyrics.forEach((line, index) => {
+                const div = document.createElement('div');
+                div.className = 'lyric-line text-center text-lg';
+                div.dataset.time = line.time;
+                div.dataset.index = index;
+                div.textContent = line.text || '•';
+                container.appendChild(div);
+            });
+        }
+
+        function updateLyrics(currentTime) {
+            const track = playlist[currentTrackIndex];
+            if (!track.lyrics) return;
+
+            const lines = document.querySelectorAll('.lyric-line');
+            let activeIndex = -1;
+
+            track.lyrics.forEach((line, index) => {
+                if (currentTime >= line.time) {
+                    activeIndex = index;
+                }
+            });
+
+            lines.forEach((line, index) => {
+                if (index === activeIndex) {
+                    line.classList.add('active');
+                    // Scroll to active lyric
+                    line.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                } else {
+                    line.classList.remove('active');
+                }
+            });
+        }
+
+        function renderPlaylist() {
+            const container = document.getElementById('playlistContainer');
+            container.innerHTML = '';
+
+            playlist.forEach((track, index) => {
+                const item = document.createElement('div');
+                item.className = `playlist-item flex items-center gap-3 p-3 rounded-lg cursor-pointer ${index === currentTrackIndex ? 'playing' : ''}`;
+                item.draggable = true;
+                item.dataset.index = index;
+
+                item.innerHTML = `
+                    <div class="track-number text-gray-400 text-sm">
+                        <span class="number">${index + 1}</span>
+                        <i class="fas fa-play play-icon text-xs"></i>
+                    </div>
+                    <div class="w-10 h-10 rounded bg-gradient-to-br ${track.color} flex items-center justify-center flex-shrink-0">
+                        <i class="fas fa-music text-xs text-white/70"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-sm font-medium truncate ${index === currentTrackIndex ? 'text-purple-400' : ''}">${track.title}</p>
+                        <p class="text-xs text-gray-400 truncate">${track.artist} • ${track.addedBy}</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs text-gray-500">${formatTime(track.duration)}</span>
+                        <button class="remove-btn text-gray-400 hover:text-red-400 p-1" onclick="removeFromPlaylist(${index}, event)">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                `;
+
+                item.addEventListener('click', () => {
+                    currentTrackIndex = index;
+                    loadTrack(index);
+                    play();
+                });
+
+                // Drag and drop
+                item.addEventListener('dragstart', (e) => {
+                    e.dataTransfer.setData('text/plain', index);
+                    item.style.opacity = '0.5';
+                });
+
+                item.addEventListener('dragend', () => {
+                    item.style.opacity = '1';
+                });
+
+                item.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    item.classList.add('drag-over');
+                });
+
+                item.addEventListener('dragleave', () => {
+                    item.classList.remove('drag-over');
+                });
+
+                item.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    item.classList.remove('drag-over');
+                    const fromIndex = parseInt(e.dataTransfer.getData('text/plain'));
+                    const toIndex = index;
+
+                    if (fromIndex !== toIndex) {
+                        const [moved] = playlist.splice(fromIndex, 1);
+                        playlist.splice(toIndex, 0, moved);
+
+                        // Update current track index
+                        if (currentTrackIndex === fromIndex) {
+                            currentTrackIndex = toIndex;
+                        } else if (fromIndex < currentTrackIndex && toIndex >= currentTrackIndex) {
+                            currentTrackIndex--;
+                        } else if (fromIndex > currentTrackIndex && toIndex <= currentTrackIndex) {
+                            currentTrackIndex++;
+                        }
+
+                        renderPlaylist();
+                    }
+                });
+
+                container.appendChild(item);
+            });
+
+            // Update Up Next
+            updateUpNext();
+        }
+
+        function updateUpNext() {
+            const container = document.getElementById('upNextContainer');
+
+            if (playlist.length <= 1) {
+                container.innerHTML = `
+                    <div class="text-center text-gray-500 py-4">
+                        <p class="text-sm">No tracks in queue</p>
+                    </div>
+                `;
+                return;
+            }
+
+            let nextIndices = [];
+            if (isShuffled) {
+                // Random order
+                const available = playlist.map((_, i) => i).filter(i => i !== currentTrackIndex);
+                nextIndices = available.sort(() => Math.random() - 0.5).slice(0, 3);
+            } else {
+                // Sequential order
+                for (let i = 1; i <= 3; i++) {
+                    const nextIndex = (currentTrackIndex + i) % playlist.length;
+                    if (nextIndex !== currentTrackIndex) {
+                        nextIndices.push(nextIndex);
+                    }
+                }
+            }
+
+            container.innerHTML = '';
+            nextIndices.forEach((index, i) => {
+                const track = playlist[index];
+                const item = document.createElement('div');
+                item.className = 'flex items-center gap-3 p-2 rounded-lg bg-white/5';
+                item.innerHTML = `
+                    <div class="w-8 h-8 rounded bg-gradient-to-br ${track.color} flex items-center justify-center flex-shrink-0">
+                        <span class="text-xs font-bold">${i + 1}</span>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-sm font-medium truncate">${track.title}</p>
+                        <p class="text-xs text-gray-400 truncate">${track.artist}</p>
+                    </div>
+                `;
+                container.appendChild(item);
+            });
+        }
+
+        function setupEventListeners() {
+            // Play/Pause
+            document.getElementById('playBtn').addEventListener('click', togglePlay);
+
+            // Previous/Next
+            document.getElementById('prevBtn').addEventListener('click', playPrevious);
+            document.getElementById('nextBtn').addEventListener('click', playNext);
+
+            // Shuffle
+            document.getElementById('shuffleBtn').addEventListener('click', () => {
+                isShuffled = !isShuffled;
+                const btn = document.getElementById('shuffleBtn');
+                if (isShuffled) {
+                    btn.classList.add('text-purple-400');
+                    btn.classList.remove('text-gray-400');
+                } else {
+                    btn.classList.remove('text-purple-400');
+                    btn.classList.add('text-gray-400');
+                }
+                updateUpNext();
+            });
+
+            // Repeat
+            document.getElementById('repeatBtn').addEventListener('click', () => {
+                repeatMode = (repeatMode + 1) % 3;
+                const btn = document.getElementById('repeatBtn');
+                const icon = btn.querySelector('i');
+
+                if (repeatMode === 0) {
+                    btn.classList.remove('text-purple-400');
+                    btn.classList.add('text-gray-400');
+                    icon.className = 'fas fa-redo';
+                } else if (repeatMode === 1) {
+                    btn.classList.add('text-purple-400');
+                    btn.classList.remove('text-gray-400');
+                    icon.className = 'fas fa-redo';
+                } else {
+                    btn.classList.add('text-purple-400');
+                    icon.className = 'fas fa-redo-alt';
+                }
+            });
+
+            // Progress bar
+            document.getElementById('progressContainer').addEventListener('click', (e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const percent = (e.clientX - rect.left) / rect.width;
+                const track = playlist[currentTrackIndex];
+                currentTime = Math.floor(percent * track.duration);
+                updateProgress();
+            });
+
+            // Volume
+            document.getElementById('volumeSlider').addEventListener('input', (e) => {
+                // Volume control logic would go here
+                console.log('Volume:', e.target.value);
+            });
+
+            // Like button
+            document.getElementById('likeBtn').addEventListener('click', function() {
+                const icon = this.querySelector('i');
+                if (icon.classList.contains('far')) {
+                    icon.className = 'fas fa-heart';
+                    this.classList.add('text-pink-500');
+                    this.classList.remove('text-gray-400');
+                } else {
+                    icon.className = 'far fa-heart';
+                    this.classList.remove('text-pink-500');
+                    this.classList.add('text-gray-400');
+                }
+            });
+
+            // Search
+            const searchInput = document.getElementById('searchInput');
+            const searchDropdown = document.getElementById('searchDropdown');
+
+            searchInput.addEventListener('input', (e) => {
+                const query = e.target.value.toLowerCase().trim();
+
+                if (query.length === 0) {
+                    searchDropdown.classList.add('hidden');
+                    return;
+                }
+
+                const results = tracksDatabase.filter(track =>
+                    track.title.toLowerCase().includes(query) ||
+                    track.artist.toLowerCase().includes(query) ||
+                    track.album.toLowerCase().includes(query)
+                );
+
+                renderSearchResults(results);
+            });
+
+            searchInput.addEventListener('focus', () => {
+                if (searchInput.value.trim().length > 0) {
+                    searchDropdown.classList.remove('hidden');
+                }
+            });
+
+            document.addEventListener('click', (e) => {
+                if (!searchInput.contains(e.target) && !searchDropdown.contains(e.target)) {
+                    searchDropdown.classList.add('hidden');
+                }
+            });
+
+            // Add Track button
+            document.getElementById('addTrackBtn').addEventListener('click', () => {
+                searchInput.focus();
+            });
+
+            // Toggle Lyrics
+            document.getElementById('toggleLyricsBtn').addEventListener('click', () => {
+                const container = document.getElementById('lyricsContainer');
+                const icon = document.querySelector('#toggleLyricsBtn i');
+
+                if (container.style.maxHeight === '500px') {
+                    container.style.maxHeight = '';
+                    icon.className = 'fas fa-expand-alt mr-1';
+                    document.getElementById('toggleLyricsBtn').innerHTML = '<i class="fas fa-expand-alt mr-1"></i>Expand';
+                } else {
+                    container.style.maxHeight = '500px';
+                    icon.className = 'fas fa-compress-alt mr-1';
+                    document.getElementById('toggleLyricsBtn').innerHTML = '<i class="fas fa-compress-alt mr-1"></i>Collapse';
+                }
+            });
+        }
+
+        function renderSearchResults(results) {
+            const dropdown = document.getElementById('searchDropdown');
+            dropdown.innerHTML = '';
+
+            if (results.length === 0) {
+                dropdown.innerHTML = `
+                    <div class="p-4 text-center text-gray-400">
+                        <i class="fas fa-search mb-2"></i>
+                        <p class="text-sm">No results found</p>
+                    </div>
+                `;
+            } else {
+                results.forEach(track => {
+                    const item = document.createElement('div');
+                    item.className = 'search-result-item flex items-center gap-3 p-3 cursor-pointer border-b border-white/5 last:border-0';
+                    item.innerHTML = `
+                        <div class="w-10 h-10 rounded bg-gradient-to-br ${track.color} flex items-center justify-center flex-shrink-0">
+                            <i class="fas fa-music text-xs text-white/70"></i>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-medium truncate">${track.title}</p>
+                            <p class="text-xs text-gray-400 truncate">${track.artist} • ${track.album}</p>
+                        </div>
+                        <button class="text-purple-400 hover:text-purple-300 p-2" title="Add to playlist">
+                            <i class="fas fa-plus"></i>
+                        </button>
+                    `;
+
+                    item.addEventListener('click', () => {
+                        addToPlaylist(track);
+                        document.getElementById('searchInput').value = '';
+                        dropdown.classList.add('hidden');
+                    });
+
+                    dropdown.appendChild(item);
+                });
+            }
+
+            dropdown.classList.remove('hidden');
+        }
+
+        function addToPlaylist(track) {
+            const newTrack = {
+                ...track,
+                addedBy: "You",
+                addedAt: "Just now"
+            };
+            playlist.push(newTrack);
+            renderPlaylist();
+
+            // If this is the first track, load it
+            if (playlist.length === 1) {
+                loadTrack(0);
+            }
+        }
+
+        function removeFromPlaylist(index, event) {
+            event.stopPropagation();
+            playlist.splice(index, 1);
+
+            if (playlist.length === 0) {
+                // Reset to default state
+                document.getElementById('trackTitle').textContent = 'Select a Track';
+                document.getElementById('trackArtist').textContent = 'WaveStream Radio';
+                document.getElementById('totalTime').textContent = '0:00';
+                document.getElementById('lyricsContainer').innerHTML = `
+                    <div class="text-center text-gray-500 py-8">
+                        <i class="fas fa-music text-4xl mb-3"></i>
+                        <p>Select a track to view lyrics</p>
+                    </div>
+                `;
+                pause();
+                currentTrackIndex = 0;
+            } else if (index === currentTrackIndex) {
+                // Removed currently playing track
+                if (currentTrackIndex >= playlist.length) {
+                    currentTrackIndex = 0;
+                }
+                loadTrack(currentTrackIndex);
+            } else if (index < currentTrackIndex) {
+                currentTrackIndex--;
+            }
+
+            renderPlaylist();
+        }
+
+        function togglePlay() {
+            if (isPlaying) {
+                pause();
+            } else {
+                play();
+            }
+        }
+
+        function play() {
+            if (playlist.length === 0) return;
+
+            isPlaying = true;
+            document.getElementById('playBtn').innerHTML = '<i class="fas fa-pause text-xl text-white"></i>';
+            document.getElementById('albumArt').classList.add('playing');
+
+            // Start progress timer
+            playbackInterval = setInterval(() => {
+                currentTime++;
+                const track = playlist[currentTrackIndex];
+
+                if (currentTime >= track.duration) {
+                    // Track finished
+                    if (repeatMode === 2) {
+                        // Repeat one
+                        currentTime = 0;
+                    } else {
+                        // Play next
+                        playNext();
+                    }
+                } else {
+                    updateProgress();
+                }
+            }, 1000);
+
+            // Start waveform animation
+            initializeWaveform();
+        }
+
+        function pause() {
+            isPlaying = false;
+            document.getElementById('playBtn').innerHTML = '<i class="fas fa-play text-xl text-white ml-1"></i>';
+            document.getElementById('albumArt').classList.remove('playing');
+
+            clearInterval(playbackInterval);
+            cancelAnimationFrame(waveformAnimation);
+
+            // Redraw static waveform
+            initializeWaveform();
+        }
+
+        function playPrevious() {
+            if (playlist.length === 0) return;
+
+            if (currentTime > 3) {
+                // Restart current track if more than 3 seconds in
+                currentTime = 0;
+                updateProgress();
+            } else {
+                // Go to previous track
+                if (isShuffled) {
+                    currentTrackIndex = Math.floor(Math.random() * playlist.length);
+                } else {
+                    currentTrackIndex = (currentTrackIndex - 1 + playlist.length) % playlist.length;
+                }
+                loadTrack(currentTrackIndex);
+                if (isPlaying) {
+                    clearInterval(playbackInterval);
+                    play();
+                }
+            }
+        }
+
+        function playNext() {
+            if (playlist.length === 0) return;
+
+            if (isShuffled) {
+                currentTrackIndex = Math.floor(Math.random() * playlist.length);
+            } else {
+                currentTrackIndex = (currentTrackIndex + 1) % playlist.length;
+            }
+
+            loadTrack(currentTrackIndex);
+
+            if (isPlaying) {
+                clearInterval(playbackInterval);
+                play();
+            }
+        }
+
+        function updateProgress() {
+            const track = playlist[currentTrackIndex];
+            const percent = (currentTime / track.duration) * 100;
+
+            document.getElementById('progressBar').style.width = `${percent}%`;
+            document.getElementById('currentTime').textContent = formatTime(currentTime);
+
+            // Update lyrics
+            updateLyrics(currentTime);
+        }
+
+        function formatTime(seconds) {
+            if (!seconds || seconds < 0) return '0:00';
+            const mins = Math.floor(seconds / 60);
+            const secs = Math.floor(seconds % 60);
+            return `${mins}:${secs.toString().padStart(2, '0')}`;
+        }
+    </script>
+</body>
+</html>

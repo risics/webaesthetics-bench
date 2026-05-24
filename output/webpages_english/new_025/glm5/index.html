@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Server Monitoring Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-primary: #0f172a;
+            --bg-secondary: #1e293b;
+            --bg-card: #334155;
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --accent-green: #22c55e;
+            --accent-red: #ef4444;
+            --accent-yellow: #eab308;
+            --accent-blue: #3b82f6;
+            --accent-purple: #a855f7;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+        }
+
+        .dashboard {
+            padding: 24px;
+            max-width: 1920px;
+            margin: 0 auto;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--bg-card);
+        }
+
+        .header h1 {
+            font-size: 28px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .header h1::before {
+            content: '';
+            width: 12px;
+            height: 12px;
+            background: var(--accent-green);
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .header-stats {
+            display: flex;
+            gap: 32px;
+        }
+
+        .header-stat {
+            text-align: center;
+        }
+
+        .header-stat-value {
+            font-size: 24px;
+            font-weight: 600;
+        }
+
+        .header-stat-label {
+            font-size: 12px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(12, 1fr);
+            gap: 24px;
+        }
+
+        .card {
+            background: var(--bg-secondary);
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid var(--bg-card);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+
+        .card-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .card-badge {
+            font-size: 12px;
+            padding: 4px 12px;
+            border-radius: 20px;
+            background: var(--bg-card);
+            color: var(--text-secondary);
+        }
+
+        /* Server Status Section */
+        .server-status {
+            grid-column: span 12;
+        }
+
+        .servers-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 16px;
+        }
+
+        .server-card {
+            background: var(--bg-card);
+            border-radius: 10px;
+            padding: 16px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .server-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+        }
+
+        .server-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .server-name {
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .server-status-indicator {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+
+        .status-online {
+            background: var(--accent-green);
+            box-shadow: 0 0 8px var(--accent-green);
+        }
+
+        .status-offline {
+            background: var(--accent-red);
+            box-shadow: 0 0 8px var(--accent-red);
+        }
+
+        .status-warning {
+            background: var(--accent-yellow);
+            box-shadow: 0 0 8px var(--accent-yellow);
+        }
+
+        .server-ip {
+            font-size: 12px;
+            color: var(--text-secondary);
+            font-family: monospace;
+        }
+
+        .server-metrics {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+        }
+
+        .metric {
+            text-align: center;
+        }
+
+        .metric-value {
+            font-size: 20px;
+            font-weight: 600;
+        }
+
+        .metric-label {
+            font-size: 11px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+        }
+
+        .metric-high {
+            color: var(--accent-red);
+        }
+
+        .metric-medium {
+            color: var(--accent-yellow);
+        }
+
+        .metric-normal {
+            color: var(--accent-green);
+        }
+
+        /* Charts Section */
+        .chart-container {
+            grid-column: span 6;
+        }
+
+        .chart-wrapper {
+            height: 280px;
+            position: relative;
+        }
+
+        /* Alerts Section */
+        .alerts-container {
+            grid-column: span 4;
+        }
+
+        .alerts-list {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .alerts-list::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .alerts-list::-webkit-scrollbar-track {
+            background: var(--bg-card);
+            border-radius: 3px;
+        }
+
+        .alerts-list::-webkit-scrollbar-thumb {
+            background: var(--text-secondary);
+            border-radius: 3px;
+        }
+
+        .alert-item {
+            display: flex;
+            gap: 12px;
+            padding: 12px;
+            background: var(--bg-card);
+            border-radius: 8px;
+            margin-bottom: 8px;
+            border-left: 3px solid;
+            transition: background 0.2s;
+        }
+
+        .alert-item:hover {
+            background: #3d4f65;
+        }
+
+        .alert-critical {
+            border-color: var(--accent-red);
+        }
+
+        .alert-warning {
+            border-color: var(--accent-yellow);
+        }
+
+        .alert-info {
+            border-color: var(--accent-blue);
+        }
+
+        .alert-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            flex-shrink: 0;
+        }
+
+        .alert-critical .alert-icon {
+            background: rgba(239, 68, 68, 0.2);
+            color: var(--accent-red);
+        }
+
+        .alert-warning .alert-icon {
+            background: rgba(234, 179, 8, 0.2);
+            color: var(--accent-yellow);
+        }
+
+        .alert-info .alert-icon {
+            background: rgba(59, 130, 246, 0.2);
+            color: var(--accent-blue);
+        }
+
+        .alert-content {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .alert-title {
+            font-weight: 600;
+            font-size: 14px;
+            margin-bottom: 4px;
+        }
+
+        .alert-message {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-bottom: 4px;
+        }
+
+        .alert-time {
+            font-size: 11px;
+            color: var(--text-secondary);
+        }
+
+        /* Heatmap Section */
+        .heatmap-container {
+            grid-column: span 8;
+        }
+
+        .heatmap-wrapper {
+            overflow-x: auto;
+        }
+
+        .heatmap {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .heatmap-row {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .heatmap-label {
+            width: 100px;
+            font-size: 12px;
+            color: var(--text-secondary);
+            text-align: right;
+            flex-shrink: 0;
+        }
+
+        .heatmap-cells {
+            display: flex;
+            gap: 3px;
+        }
+
+        .heatmap-cell {
+            width: 28px;
+            height: 28px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+
+        .heatmap-cell:hover {
+            transform: scale(1.2);
+        }
+
+        .heatmap-time-labels {
+            display: flex;
+            margin-left: 108px;
+            gap: 3px;
+            margin-top: 8px;
+        }
+
+        .heatmap-time-label {
+            width: 28px;
+            font-size: 10px;
+            color: var(--text-secondary);
+            text-align: center;
+        }
+
+        .heatmap-legend {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 8px;
+            margin-top: 16px;
+        }
+
+        .heatmap-legend-item {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .heatmap-legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 3px;
+        }
+
+        /* Tooltip */
+        .tooltip {
+            position: fixed;
+            background: var(--bg-primary);
+            border: 1px solid var(--bg-card);
+            border-radius: 8px;
+            padding: 10px 14px;
+            font-size: 12px;
+            pointer-events: none;
+            z-index: 1000;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+            display: none;
+        }
+
+        .tooltip-title {
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .tooltip-value {
+            color: var(--text-secondary);
+        }
+
+        /* Responsive */
+        @media (max-width: 1400px) {
+            .chart-container {
+                grid-column: span 12;
+            }
+            .heatmap-container {
+                grid-column: span 12;
+            }
+            .alerts-container {
+                grid-column: span 12;
+            }
+        }
+
+        /* Loading animation */
+        .loading {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+        }
+
+        .loading-spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid var(--bg-card);
+            border-top-color: var(--accent-blue);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard">
+        <div class="header">
+            <h1>Server Monitoring Dashboard</h1>
+            <div class="header-stats">
+                <div class="header-stat">
+                    <div class="header-stat-value" id="total-servers">8</div>
+                    <div class="header-stat-label">Total Servers</div>
+                </div>
+                <div class="header-stat">
+                    <div class="header-stat-value" style="color: var(--accent-green)" id="online-servers">6</div>
+                    <div class="header-stat-label">Online</div>
+                </div>
+                <div class="header-stat">
+                    <div class="header-stat-value" style="color: var(--accent-red)" id="offline-servers">1</div>
+                    <div class="header-stat-label">Offline</div>
+                </div>
+                <div class="header-stat">
+                    <div class="header-stat-value" style="color: var(--accent-yellow)" id="warning-servers">1</div>
+                    <div class="header-stat-label">Warning</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid">
+            <!-- Server Status Cards -->
+            <div class="card server-status">
+                <div class="card-header">
+                    <span class="card-title">Server Status</span>
+                    <span class="card-badge">Real-time</span>
+                </div>
+                <div class="servers-grid" id="servers-container">
+                    <!-- Server cards will be dynamically generated -->
+                </div>
+            </div>
+
+            <!-- CPU Usage Chart -->
+            <div class="card chart-container">
+                <div class="card-header">
+                    <span class="card-title">CPU Usage Over Time</span>
+                    <span class="card-badge" id="cpu-avg">Avg: 45%</span>
+                </div>
+                <div class="chart-wrapper">
+                    <canvas id="cpuChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Memory Usage Chart -->
+            <div class="card chart-container">
+                <div class="card-header">
+                    <span class="card-title">Memory Usage Over Time</span>
+                    <span class="card-badge" id="memory-avg">Avg: 62%</span>
+                </div>
+                <div class="chart-wrapper">
+                    <canvas id="memoryChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Response Time Heatmap -->
+            <div class="card heatmap-container">
+                <div class="card-header">
+                    <span class="card-title">Response Time Heatmap (Last 24 Hours)</span>
+                    <span class="card-badge">ms</span>
+                </div>
+                <div class="heatmap-wrapper">
+                    <div class="heatmap" id="heatmap-container">
+                        <!-- Heatmap will be dynamically generated -->
+                    </div>
+                </div>
+                <div class="heatmap-legend">
+                    <div class="heatmap-legend-item">
+                        <div class="heatmap-legend-color" style="background: #22c55e"></div>
+                        <span>0-50ms</span>
+                    </div>
+                    <div class="heatmap-legend-item">
+                        <div class="heatmap-legend-color" style="background: #84cc16"></div>
+                        <span>50-100ms</span>
+                    </div>
+                    <div class="heatmap-legend-item">
+                        <div class="heatmap-legend-color" style="background: #eab308"></div>
+                        <span>100-200ms</span>
+                    </div>
+                    <div class="heatmap-legend-item">
+                        <div class="heatmap-legend-color" style="background: #f97316"></div>
+                        <span>200-500ms</span>
+                    </div>
+                    <div class="heatmap-legend-item">
+                        <div class="heatmap-legend-color" style="background: #ef4444"></div>
+                        <span>500ms+</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Alerts List -->
+            <div class="card alerts-container">
+                <div class="card-header">
+                    <span class="card-title">Recent Alerts</span>
+                    <span class="card-badge" id="alert-count">12 alerts</span>
+                </div>
+                <div class="alerts-list" id="alerts-container">
+                    <!-- Alerts will be dynamically generated -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="tooltip" id="tooltip">
+        <div class="tooltip-title"></div>
+        <div class="tooltip-value"></div>
+    </div>
+
+    <script>
+        // ==================== DATA & STATE ====================
+        const servers = [
+            { id: 1, name: 'Web Server 01', ip: '192.168.1.10', status: 'online', cpu: 45, memory: 62, disk: 58 },
+            { id: 2, name: 'Web Server 02', ip: '192.168.1.11', status: 'online', cpu: 32, memory: 48, disk: 45 },
+            { id: 3, name: 'Database Primary', ip: '192.168.1.20', status: 'online', cpu: 78, memory: 85, disk: 72 },
+            { id: 4, name: 'Database Replica', ip: '192.168.1.21', status: 'warning', cpu: 92, memory: 88, disk: 91 },
+            { id: 5, name: 'Cache Server', ip: '192.168.1.30', status: 'online', cpu: 25, memory: 45, disk: 30 },
+            { id: 6, name: 'API Gateway', ip: '192.168.1.40', status: 'online', cpu: 55, memory: 52, disk: 40 },
+            { id: 7, name: 'Mail Server', ip: '192.168.1.50', status: 'offline', cpu: 0, memory: 0, disk: 65 },
+            { id: 8, name: 'File Server', ip: '192.168.1.60', status: 'online', cpu: 38, memory: 71, disk: 82 }
+        ];
+
+        const alerts = [
+            { id: 1, type: 'critical', title: 'High CPU Usage', message: 'Database Replica CPU at 92%', time: '2 min ago', server: 'Database Replica' },
+            { id: 2, type: 'critical', title: 'Server Offline', message: 'Mail Server is not responding', time: '5 min ago', server: 'Mail Server' },
+            { id: 3, type: 'warning', title: 'High Memory Usage', message: 'Database Replica memory at 88%', time: '8 min ago', server: 'Database Replica' },
+            { id: 4, type: 'warning', title: 'Disk Space Warning', message: 'File Server disk usage at 82%', time: '12 min ago', server: 'File Server' },
+            { id: 5, type: 'warning', title: 'High Memory Usage', message: 'Database Primary memory at 85%', time: '15 min ago', server: 'Database Primary' },
+            { id: 6, type: 'info', title: 'Service Restarted', message: 'Cache Server Redis service restarted', time: '20 min ago', server: 'Cache Server' },
+            { id: 7, type: 'info', title: 'Backup Completed', message: 'Daily backup completed successfully', time: '1 hour ago', server: 'File Server' },
+            { id: 8, type: 'warning', title: 'Response Time Alert', message: 'API Gateway avg response time > 200ms', time: '1 hour ago', server: 'API Gateway' },
+            { id: 9, type: 'info', title: 'SSL Certificate', message: 'SSL cert renewed for Web Server 01', time: '2 hours ago', server: 'Web Server 01' },
+            { id: 10, type: 'info', title: 'Deployment Complete', message: 'New version deployed to Web Server 02', time: '3 hours ago', server: 'Web Server 02' },
+            { id: 11, type: 'warning', title: 'High Load Average', message: 'Database Primary load average: 4.5', time: '4 hours ago', server: 'Database Primary' },
+            { id: 12, type: 'info', title: 'Scheduled Maintenance', message: 'Cache Server maintenance window started', time: '5 hours ago', server: 'Cache Server' }
+        ];
+
+        // Time series data for charts
+        const timeLabels = [];
+        const cpuData = [];
+        const memoryData = [];
+        const now = new Date();
+
+        for (let i = 29; i >= 0; i--) {
+            const time = new Date(now - i * 60000);
+            timeLabels.push(time.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }));
+            cpuData.push(Math.floor(Math.random() * 40) + 30);
+            memoryData.push(Math.floor(Math.random() * 30) + 50);
+        }
+
+        // Heatmap data
+        const heatmapServers = ['Web 01', 'Web 02', 'DB Primary', 'DB Replica', 'Cache', 'API GW', 'Mail', 'File'];
+        const heatmapData = {};
+
+        heatmapServers.forEach(server => {
+            heatmapData[server] = [];
+            for (let i = 0; i < 24; i++) {
+                heatmapData[server].push(Math.floor(Math.random() * 500) + 10);
+            }
+        });
+
+        // ==================== SERVER CARDS ====================
+        function renderServerCards() {
+            const container = document.getElementById('servers-container');
+            container.innerHTML = servers.map(server => `
+                <div class="server-card" data-server-id="${server.id}">
+                    <div class="server-header">
+                        <div class="server-name">
+                            <span class="server-status-indicator status-${server.status}"></span>
+                            ${server.name}
+                        </div>
+                        <span class="server-ip">${server.ip}</span>
+                    </div>
+                    <div class="server-metrics">
+                        <div class="metric">
+                            <div class="metric-value ${getMetricClass(server.cpu)}">${server.cpu}%</div>
+                            <div class="metric-label">CPU</div>
+                        </div>
+                        <div class="metric">
+                            <div class="metric-value ${getMetricClass(server.memory)}">${server.memory}%</div>
+                            <div class="metric-label">Memory</div>
+                        </div>
+                        <div class="metric">
+                            <div class="metric-value ${getMetricClass(server.disk)}">${server.disk}%</div>
+                            <div class="metric-label">Disk</div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function getMetricClass(value) {
+            if (value >= 80) return 'metric-high';
+            if (value >= 60) return 'metric-medium';
+            return 'metric-normal';
+        }
+
+        // ==================== CHARTS ====================
+        let cpuChart, memoryChart;
+
+        function initCharts() {
+            const chartOptions = {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false,
+                },
+                plugins: {
+                    legend: {
+                        display: false
+                    },
+                    tooltip: {
+                        backgroundColor: '#1e293b',
+                        titleColor: '#f1f5f9',
+                        bodyColor: '#94a3b8',
+                        borderColor: '#334155',
+                        borderWidth: 1,
+                        padding: 12,
+                        displayColors: false
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: {
+                            color: 'rgba(51, 65, 85, 0.5)',
+                            drawBorder: false
+                        },
+                        ticks: {
+                            color: '#94a3b8',
+                            maxTicksLimit: 10
+                        }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        max: 100,
+                        grid: {
+                            color: 'rgba(51, 65, 85, 0.5)',
+                            drawBorder: false
+                        },
+                        ticks: {
+                            color: '#94a3b8',
+                            callback: value => value + '%'
+                        }
+                    }
+                },
+                elements: {
+                    point: {
+                        radius: 0,
+                        hoverRadius: 6
+                    },
+                    line: {
+                        tension: 0.4
+                    }
+                }
+            };
+
+            // CPU Chart
+            const cpuCtx = document.getElementById('cpuChart').getContext('2d');
+            cpuChart = new Chart(cpuCtx, {
+                type: 'line',
+                data: {
+                    labels: timeLabels,
+                    datasets: [{
+                        label: 'CPU Usage',
+                        data: cpuData,
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        fill: true,
+                        borderWidth: 2
+                    }]
+                },
+                options: chartOptions
+            });
+
+            // Memory Chart
+            const memoryCtx = document.getElementById('memoryChart').getContext('2d');
+            memoryChart = new Chart(memoryCtx, {
+                type: 'line',
+                data: {
+                    labels: timeLabels,
+                    datasets: [{
+                        label: 'Memory Usage',
+                        data: memoryData,
+                        borderColor: '#a855f7',
+                        backgroundColor: 'rgba(168, 85, 247, 0.1)',
+                        fill: true,
+                        borderWidth: 2
+                    }]
+                },
+                options: chartOptions
+            });
+        }
+
+        // ==================== ALERTS ====================
+        function renderAlerts() {
+            const container = document.getElementById('alerts-container');
+            const alertIcons = {
+                critical: '!',
+                warning: '!',
+                info: 'i'
+            };
+
+            container.innerHTML = alerts.map(alert => `
+                <div class="alert-item alert-${alert.type}">
+                    <div class="alert-icon">${alertIcons[alert.type]}</div>
+                    <div class="alert-content">
+                        <div class="alert-title">${alert.title}</div>
+                        <div class="alert-message">${alert.message}</div>
+                        <div class="alert-time">${alert.time} - ${alert.server}</div>
+                    </div>
+                </div>
+            `).join('');
+
+            document.getElementById('alert-count').textContent = `${alerts.length} alerts`;
+        }
+
+        // ==================== HEATMAP ====================
+        function getHeatmapColor(value) {
+            if (value <= 50) return '#22c55e';
+            if (value <= 100) return '#84cc16';
+            if (value <= 200) return '#eab308';
+            if (value <= 500) return '#f97316';
+            return '#ef4444';
+        }
+
+        function renderHeatmap() {
+            const container = document.getElementById('heatmap-container');
+            let html = '';
+
+            heatmapServers.forEach(server => {
+                html += `<div class="heatmap-row">
+                    <span class="heatmap-label">${server}</span>
+                    <div class="heatmap-cells">`;
+
+                heatmapData[server].forEach((value, hour) => {
+                    const color = getHeatmapColor(value);
+                    html += `<div class="heatmap-cell"
+                        style="background: ${color}"
+                        data-server="${server}"
+                        data-hour="${hour}"
+                        data-value="${value}">
+                    </div>`;
+                });
+
+                html += `</div></div>`;
+            });
+
+            // Time labels
+            html += '<div class="heatmap-time-labels">';
+            for (let i = 0; i < 24; i += 2) {
+                html += `<div class="heatmap-time-label">${String(i).padStart(2, '0')}:00</div>`;
+            }
+            html += '</div>';
+
+            container.innerHTML = html;
+
+            // Add tooltip functionality
+            const cells = container.querySelectorAll('.heatmap-cell');
+            const tooltip = document.getElementById('tooltip');
+
+            cells.forEach(cell => {
+                cell.addEventListener('mouseenter', (e) => {
+                    const server = cell.dataset.server;
+                    const hour = cell.dataset.hour;
+                    const value = cell.dataset.value;
+
+                    tooltip.querySelector('.tooltip-title').textContent = `${server} - ${hour}:00`;
+                    tooltip.querySelector('.tooltip-value').textContent = `Response time: ${value}ms`;
+                    tooltip.style.display = 'block';
+                });
+
+                cell.addEventListener('mousemove', (e) => {
+                    tooltip.style.left = e.clientX + 15 + 'px';
+                    tooltip.style.top = e.clientY + 15 + 'px';
+                });
+
+                cell.addEventListener('mouseleave', () => {
+                    tooltip.style.display = 'none';
+                });
+            });
+        }
+
+        // ==================== REAL-TIME UPDATES ====================
+        function updateData() {
+            // Update server metrics
+            servers.forEach(server => {
+                if (server.status === 'online') {
+                    server.cpu = Math.min(100, Math.max(0, server.cpu + (Math.random() - 0.5) * 10));
+                    server.memory = Math.min(100, Math.max(0, server.memory + (Math.random() - 0.5) * 5));
+                    server.disk = Math.min(100, Math.max(0, server.disk + (Math.random() - 0.5) * 2));
+                }
+            });
+
+            // Update charts
+            const newTime = new Date();
+            timeLabels.shift();
+            timeLabels.push(newTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }));
+
+            cpuData.shift();
+            cpuData.push(Math.floor(Math.random() * 40) + 30);
+
+            memoryData.shift();
+            memoryData.push(Math.floor(Math.random() * 30) + 50);
+
+            cpuChart.data.labels = timeLabels;
+            cpuChart.data.datasets[0].data = cpuData;
+            cpuChart.update('none');
+
+            memoryChart.data.labels = timeLabels;
+            memoryChart.data.datasets[0].data = memoryData;
+            memoryChart.update('none');
+
+            // Update average badges
+            const cpuAvg = Math.round(cpuData.reduce((a, b) => a + b, 0) / cpuData.length);
+            const memAvg = Math.round(memoryData.reduce((a, b) => a + b, 0) / memoryData.length);
+            document.getElementById('cpu-avg').textContent = `Avg: ${cpuAvg}%`;
+            document.getElementById('memory-avg').textContent = `Avg: ${memAvg}%`;
+
+            // Update heatmap data randomly
+            heatmapServers.forEach(server => {
+                heatmapData[server].shift();
+                heatmapData[server].push(Math.floor(Math.random() * 500) + 10);
+            });
+
+            renderServerCards();
+            renderHeatmap();
+        }
+
+        // ==================== INITIALIZATION ====================
+        document.addEventListener('DOMContentLoaded', () => {
+            renderServerCards();
+            initCharts();
+            renderAlerts();
+            renderHeatmap();
+
+            // Update every 3 seconds
+            setInterval(updateData, 3000);
+        });
+    </script>
+</body>
+</html>

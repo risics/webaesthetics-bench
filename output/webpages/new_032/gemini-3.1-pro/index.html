@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>预算管理系统 - 执行率监控仪表盘</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- ECharts -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#1e40af',
+                        secondary: '#3b82f6',
+                        accent: '#f59e0b',
+                        danger: '#ef4444',
+                        success: '#10b981'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        [v-cloak] {
+            display: none;
+        }
+        body {
+            background-color: #f3f4f6;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .card {
+            background: white;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            padding: 1.5rem;
+        }
+        input[type="number"] {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1px solid #d1d5db;
+            border-radius: 0.375rem;
+            text-align: right;
+        }
+        input[type="number"]:focus {
+            outline: none;
+            border-color: #3b82f6;
+            ring: 2px #3b82f6;
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8;
+        }
+    </style>
+</head>
+<body class="text-gray-800 h-screen overflow-hidden">
+    <div id="app" v-cloak class="h-full flex flex-col">
+        <!-- Header -->
+        <header class="bg-primary text-white p-4 shadow-md flex justify-between items-center z-10 shrink-0">
+            <h1 class="text-2xl font-bold"><i class="fas fa-chart-pie mr-2"></i>预算管理系统 - 执行率监控仪表盘</h1>
+            <div class="text-sm">
+                <span>{{ currentDate }}</span>
+            </div>
+        </header>
+
+        <!-- Main Content (Scrollable) -->
+        <main class="flex-1 overflow-y-auto p-6">
+
+            <!-- Overview Cards -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                <div class="card border-l-4 border-secondary flex items-center">
+                    <div class="p-3 rounded-full bg-blue-100 text-secondary mr-4">
+                        <i class="fas fa-money-bill-wave text-2xl"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm text-gray-500 font-medium">全公司总预算</p>
+                        <p class="text-3xl font-bold text-gray-800">¥ {{ formatNumber(totalBudget) }}</p>
+                    </div>
+                </div>
+
+                <div class="card border-l-4 border-danger flex items-center">
+                    <div class="p-3 rounded-full bg-red-100 text-danger mr-4">
+                        <i class="fas fa-shopping-cart text-2xl"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm text-gray-500 font-medium">实际总支出</p>
+                        <p class="text-3xl font-bold text-gray-800">¥ {{ formatNumber(totalSpent) }}</p>
+                    </div>
+                </div>
+
+                <div class="card border-l-4 flex items-center" :class="executionRateClass">
+                    <div class="p-3 rounded-full mr-4" :class="executionRateIconClass">
+                        <i class="fas fa-tachometer-alt text-2xl"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm text-gray-500 font-medium">总体预算执行率</p>
+                        <p class="text-3xl font-bold text-gray-800">{{ executionRate }}%</p>
+                        <p class="text-xs mt-1" :class="executionRateTextClass">{{ executionRateMessage }}</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Charts Section -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                <div class="card">
+                    <div id="deptChart" style="height: 400px; width: 100%;"></div>
+                </div>
+                <div class="card">
+                    <div id="monthlyChart" style="height: 400px; width: 100%;"></div>
+                </div>
+            </div>
+
+            <!-- Data Editor Section -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 pb-6">
+                <!-- Department Data Editor -->
+                <div class="card flex flex-col h-[500px]">
+                    <div class="flex justify-between items-center mb-4 shrink-0">
+                        <h2 class="text-xl font-bold text-gray-800"><i class="fas fa-edit mr-2"></i>各部门预算数据录入</h2>
+                        <button @click="resetDeptData" class="px-3 py-1 bg-gray-200 hover:bg-gray-300 rounded text-sm transition">
+                            <i class="fas fa-undo mr-1"></i> 重置
+                        </button>
+                    </div>
+                    <div class="overflow-y-auto flex-1 border border-gray-200 rounded">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50 sticky top-0 z-10">
+                                <tr>
+                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">部门</th>
+                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">预算金额 (¥)</th>
+                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">实际支出 (¥)</th>
+                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">执行率</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                <tr v-for="(dept, index) in departments" :key="index" class="hover:bg-gray-50">
+                                    <td class="px-4 py-3 whitespace-nowrap text-sm font-medium text-gray-900">{{ dept.name }}</td>
+                                    <td class="px-4 py-2 whitespace-nowrap">
+                                        <input type="number" v-model.number="dept.budget" min="0" step="1000">
+                                    </td>
+                                    <td class="px-4 py-2 whitespace-nowrap">
+                                        <input type="number" v-model.number="dept.spent" min="0" step="1000">
+                                    </td>
+                                    <td class="px-4 py-3 whitespace-nowrap text-sm text-right font-bold" :class="getRateColor(dept.spent, dept.budget)">
+                                        {{ calcRate(dept.spent, dept.budget) }}%
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Monthly Data Editor -->
+                <div class="card flex flex-col h-[500px]">
+                    <div class="flex justify-between items-center mb-4 shrink-0">
+                        <h2 class="text-xl font-bold text-gray-800"><i class="fas fa-calendar-alt mr-2"></i>月度预算数据录入</h2>
+                        <button @click="resetMonthlyData" class="px-3 py-1 bg-gray-200 hover:bg-gray-300 rounded text-sm transition">
+                            <i class="fas fa-undo mr-1"></i> 重置
+                        </button>
+                    </div>
+                    <div class="overflow-y-auto flex-1 border border-gray-200 rounded">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50 sticky top-0 z-10">
+                                <tr>
+                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">月份</th>
+                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">预算金额 (¥)</th>
+                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">实际支出 (¥)</th>
+                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">执行率</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                <tr v-for="(month, index) in monthly" :key="index" class="hover:bg-gray-50">
+                                    <td class="px-4 py-3 whitespace-nowrap text-sm font-medium text-gray-900">{{ month.name }}</td>
+                                    <td class="px-4 py-2 whitespace-nowrap">
+                                        <input type="number" v-model.number="month.budget" min="0" step="1000">
+                                    </td>
+                                    <td class="px-4 py-2 whitespace-nowrap">
+                                        <input type="number" v-model.number="month.spent" min="0" step="1000">
+                                    </td>
+                                    <td class="px-4 py-3 whitespace-nowrap text-sm text-right font-bold" :class="getRateColor(month.spent, month.budget)">
+                                        {{ calcRate(month.spent, month.budget) }}%
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <footer class="text-center text-gray-500 text-sm mt-8 pb-4">
+                <p>&copy; 2024 预算管理系统. 纯前端实现演示版.</p>
+            </footer>
+        </main>
+    </div>
+
+    <script>
+        const initialDepartments = [
+            { name: '研发部', budget: 1500000, spent: 1250000 },
+            { name: '市场部', budget: 800000, spent: 780000 },
+            { name: '销售部', budget: 1200000, spent: 1350000 },
+            { name: '人事部', budget: 300000, spent: 250000 },
+            { name: '财务部', budget: 250000, spent: 210000 },
+            { name: '客服部', budget: 400000, spent: 380000 },
+            { name: '设计部', budget: 350000, spent: 360000 }
+        ];
+
+        const initialMonthly = [
+            { name: '1月', budget: 400000, spent: 380000 },
+            { name: '2月', budget: 350000, spent: 320000 },
+            { name: '3月', budget: 450000, spent: 460000 },
+            { name: '4月', budget: 400000, spent: 390000 },
+            { name: '5月', budget: 420000, spent: 430000 },
+            { name: '6月', budget: 500000, spent: 480000 },
+            { name: '7月', budget: 400000, spent: 410000 },
+            { name: '8月', budget: 380000, spent: 350000 },
+            { name: '9月', budget: 450000, spent: 470000 },
+            { name: '10月', budget: 400000, spent: 380000 },
+            { name: '11月', budget: 450000, spent: 490000 },
+            { name: '12月', budget: 200000, spent: 20000 }
+        ];
+
+        const { createApp } = Vue;
+
+        createApp({
+            data() {
+                return {
+                    currentDate: new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' }),
+                    // Deep clone to allow resetting
+                    departments: JSON.parse(JSON.stringify(initialDepartments)),
+                    monthly: JSON.parse(JSON.stringify(initialMonthly)),
+                    deptChart: null,
+                    monthlyChart: null,
+                    resizeObserver: null
+                }
+            },
+            computed: {
+                totalBudget() {
+                    return this.departments.reduce((sum, d) => sum + (Number(d.budget) || 0), 0);
+                },
+                totalSpent() {
+                    return this.departments.reduce((sum, d) => sum + (Number(d.spent) || 0), 0);
+                },
+                executionRate() {
+                    if (this.totalBudget === 0) return 0;
+                    return ((this.totalSpent / this.totalBudget) * 100).toFixed(1);
+                },
+                executionRateNum() {
+                    return parseFloat(this.executionRate);
+                },
+                executionRateClass() {
+                    if (this.executionRateNum > 100) return 'border-red-500';
+                    if (this.executionRateNum > 90) return 'border-yellow-500';
+                    return 'border-green-500';
+                },
+                executionRateIconClass() {
+                    if (this.executionRateNum > 100) return 'bg-red-100 text-red-500';
+                    if (this.executionRateNum > 90) return 'bg-yellow-100 text-yellow-500';
+                    return 'bg-green-100 text-green-500';
+                },
+                executionRateTextClass() {
+                    if (this.executionRateNum > 100) return 'text-red-500';
+                    if (this.executionRateNum > 90) return 'text-yellow-600';
+                    return 'text-green-600';
+                },
+                executionRateMessage() {
+                    if (this.executionRateNum > 100) return '警告：预算已超支！';
+                    if (this.executionRateNum > 90) return '注意：预算接近上限。';
+                    return '良好：预算执行在合理范围内。';
+                }
+            },
+            mounted() {
+                this.initCharts();
+
+                // Use ResizeObserver for more robust chart resizing
+                this.resizeObserver = new ResizeObserver(() => {
+                    if (this.deptChart) this.deptChart.resize();
+                    if (this.monthlyChart) this.monthlyChart.resize();
+                });
+
+                this.resizeObserver.observe(document.querySelector('main'));
+                window.addEventListener('resize', this.handleResize);
+            },
+            beforeUnmount() {
+                if (this.resizeObserver) {
+                    this.resizeObserver.disconnect();
+                }
+                window.removeEventListener('resize', this.handleResize);
+                if (this.deptChart) this.deptChart.dispose();
+                if (this.monthlyChart) this.monthlyChart.dispose();
+            },
+            methods: {
+                formatNumber(num) {
+                    return new Intl.NumberFormat('zh-CN').format(num);
+                },
+                calcRate(spent, budget) {
+                    const b = Number(budget) || 0;
+                    const s = Number(spent) || 0;
+                    if (b === 0) return s > 0 ? '∞' : '0.0';
+                    return ((s / b) * 100).toFixed(1);
+                },
+                getRateColor(spent, budget) {
+                    const rate = parseFloat(this.calcRate(spent, budget));
+                    if (isNaN(rate)) return 'text-gray-500';
+                    if (rate > 100) return 'text-red-600';
+                    if (rate > 90) return 'text-yellow-600';
+                    return 'text-green-600';
+                },
+                initCharts() {
+                    this.deptChart = echarts.init(document.getElementById('deptChart'));
+                    this.monthlyChart = echarts.init(document.getElementById('monthlyChart'));
+                    this.updateDeptChart();
+                    this.updateMonthlyChart();
+                },
+                handleResize() {
+                    if (this.deptChart) this.deptChart.resize();
+                    if (this.monthlyChart) this.monthlyChart.resize();
+                },
+                updateDeptChart() {
+                    if (!this.deptChart) return;
+
+                    const names = this.departments.map(d => d.name);
+                    const budgets = this.departments.map(d => Number(d.budget) || 0);
+                    const spents = this.departments.map(d => Number(d.spent) || 0);
+                    const rates = this.departments.map(d => {
+                        const b = Number(d.budget) || 0;
+                        const s = Number(d.spent) || 0;
+                        return b === 0 ? 0 : ((s / b) * 100).toFixed(1);
+                    });
+
+                    const option = {
+                        title: {
+                            text: '各部门预算与实际支出对比',
+                            left: 'center',
+                            textStyle: { fontSize: 16, fontWeight: 'bold', color: '#374151' },
+                            top: 10
+                        },
+                        tooltip: {
+                            trigger: 'axis',
+                            axisPointer: { type: 'shadow' },
+                            formatter: function (params) {
+                                let res = params[0].name + '<br/>';
+                                res += params[0].marker + params[0].seriesName + ': ¥' + new Intl.NumberFormat('zh-CN').format(params[0].value) + '<br/>';
+                                res += params[1].marker + params[1].seriesName + ': ¥' + new Intl.NumberFormat('zh-CN').format(params[1].value) + '<br/>';
+                                res += '执行率: ' + rates[params[0].dataIndex] + '%';
+                                return res;
+                            }
+                        },
+                        legend: {
+                            data: ['预算金额', '实际支出'],
+                            bottom: 10
+                        },
+                        grid: {
+                            left: '3%',
+                            right: '4%',
+                            bottom: '15%',
+                            containLabel: true
+                        },
+                        xAxis: {
+                            type: 'category',
+                            data: names,
+                            axisLabel: { interval: 0, rotate: 30 }
+                        },
+                        yAxis: {
+                            type: 'value',
+                            name: '金额 (¥)',
+                            axisLabel: {
+                                formatter: (value) => {
+                                    if(value >= 10000) return (value / 10000) + '万';
+                                    return value;
+                                }
+                            }
+                        },
+                        series: [
+                            {
+                                name: '预算金额',
+                                type: 'bar',
+                                barGap: '10%',
+                                data: budgets,
+                                itemStyle: {
+                                    color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                        { offset: 0, color: '#60a5fa' },
+                                        { offset: 1, color: '#3b82f6' }
+                                    ]),
+                                    borderRadius: [4, 4, 0, 0]
+                                }
+                            },
+                            {
+                                name: '实际支出',
+                                type: 'bar',
+                                data: spents,
+                                itemStyle: {
+                                    color: function(params) {
+                                        // Color turns red if spent > budget
+                                        const budget = budgets[params.dataIndex];
+                                        if (params.value > budget) {
+                                            return new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                                { offset: 0, color: '#f87171' },
+                                                { offset: 1, color: '#ef4444' }
+                                            ]);
+                                        }
+                                        return new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                            { offset: 0, color: '#fbbf24' },
+                                            { offset: 1, color: '#f59e0b' }
+                                        ]);
+                                    },
+                                    borderRadius: [4, 4, 0, 0]
+                                }
+                            }
+                        ]
+                    };
+                    this.deptChart.setOption(option);
+                },
+                updateMonthlyChart() {
+                    if (!this.monthlyChart) return;
+
+                    const names = this.monthly.map(m => m.name);
+                    const budgets = this.monthly.map(m => Number(m.budget) || 0);
+                    const spents = this.monthly.map(m => Number(m.spent) || 0);
+
+                    const option = {
+                        title: {
+                            text: '月度预算与实际支出趋势',
+                            left: 'center',
+                            textStyle: { fontSize: 16, fontWeight: 'bold', color: '#374151' },
+                            top: 10
+                        },
+                        tooltip: {
+                            trigger: 'axis',
+                            axisPointer: { type: 'cross', crossStyle: { color: '#999' } }
+                        },
+                        legend: {
+                            data: ['预算金额', '实际支出'],
+                            bottom: 10
+                        },
+                        grid: {
+                            left: '3%',
+                            right: '4%',
+                            bottom: '15%',
+                            containLabel: true
+                        },
+                        xAxis: [
+                            {
+                                type: 'category',
+                                data: names,
+                                axisPointer: { type: 'shadow' }
+                            }
+                        ],
+                        yAxis: [
+                            {
+                                type: 'value',
+                                name: '金额 (¥)',
+                                axisLabel: {
+                                    formatter: (value) => {
+                                        if(value >= 10000) return (value / 10000) + '万';
+                                        return value;
+                                    }
+                                }
+                            }
+                        ],
+                        series: [
+                            {
+                                name: '预算金额',
+                                type: 'bar',
+                                data: budgets,
+                                itemStyle: {
+                                    color: '#93c5fd',
+                                    borderRadius: [4, 4, 0, 0]
+                                }
+                            },
+                            {
+                                name: '实际支出',
+                                type: 'line',
+                                data: spents,
+                                smooth: true,
+                                symbol: 'circle',
+                                symbolSize: 8,
+                                itemStyle: { color: '#ef4444' },
+                                lineStyle: { width: 3, shadowColor: 'rgba(239, 68, 68, 0.3)', shadowBlur: 10, shadowOffsetY: 5 }
+                            }
+                        ]
+                    };
+                    this.monthlyChart.setOption(option);
+                },
+                resetDeptData() {
+                    this.departments = JSON.parse(JSON.stringify(initialDepartments));
+                },
+                resetMonthlyData() {
+                    this.monthly = JSON.parse(JSON.stringify(initialMonthly));
+                }
+            },
+            watch: {
+                departments: {
+                    handler() {
+                        this.updateDeptChart();
+                    },
+                    deep: true
+                },
+                monthly: {
+                    handler() {
+                        this.updateMonthlyChart();
+                    },
+                    deep: true
+                }
+            }
+        }).mount('#app')
+    </script>
+</body>
+</html>

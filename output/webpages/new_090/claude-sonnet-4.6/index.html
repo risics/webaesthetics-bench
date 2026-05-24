@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>扫雷</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #1a1a2e;
+      --panel: #16213e;
+      --panel2: #0f3460;
+      --accent: #e94560;
+      --accent2: #533483;
+      --text: #eaeaea;
+      --text-dim: #8899aa;
+      --cell-hidden: #2a4080;
+      --cell-hover: #3a5090;
+      --cell-revealed: #111827;
+      --cell-border-light: #4a70c0;
+      --cell-border-dark: #162850;
+      --flag-color: #e94560;
+      --question-color: #f5a623;
+      --mine-color: #ff4444;
+      --safe-glow: #00e5ff;
+      --number-colors: #64b5f6, #81c784, #e57373, #7986cb, #ff8a65, #4dd0e1, #f06292, #90a4ae;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 20px 10px 40px;
+      overflow-x: hidden;
+    }
+
+    /* Animated background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background:
+        radial-gradient(ellipse at 20% 20%, rgba(83,52,131,0.3) 0%, transparent 50%),
+        radial-gradient(ellipse at 80% 80%, rgba(233,69,96,0.2) 0%, transparent 50%),
+        radial-gradient(ellipse at 50% 50%, rgba(15,52,96,0.4) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+
+    /* Header */
+    .header {
+      text-align: center;
+    }
+
+    .header h1 {
+      font-size: clamp(2rem, 5vw, 3.5rem);
+      font-weight: 900;
+      letter-spacing: 0.1em;
+      background: linear-gradient(135deg, #e94560, #533483, #64b5f6);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      text-shadow: none;
+      filter: drop-shadow(0 0 20px rgba(233,69,96,0.4));
+    }
+
+    .header p {
+      color: var(--text-dim);
+      font-size: 0.85rem;
+      margin-top: 4px;
+      letter-spacing: 0.05em;
+    }
+
+    /* Difficulty selector */
+    .difficulty-bar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .diff-btn {
+      padding: 8px 22px;
+      border: 2px solid transparent;
+      border-radius: 30px;
+      background: var(--panel);
+      color: var(--text-dim);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.25s;
+      letter-spacing: 0.04em;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .diff-btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      opacity: 0;
+      transition: opacity 0.25s;
+    }
+
+    .diff-btn span { position: relative; z-index: 1; }
+
+    .diff-btn:hover { border-color: var(--accent); color: var(--text); }
+    .diff-btn:hover::before { opacity: 0.15; }
+
+    .diff-btn.active {
+      border-color: var(--accent);
+      color: var(--text);
+      box-shadow: 0 0 15px rgba(233,69,96,0.4);
+    }
+    .diff-btn.active::before { opacity: 0.25; }
+
+    /* Info panel */
+    .info-panel {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 16px;
+      padding: 14px 28px;
+      width: 100%;
+      max-width: 600px;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.4);
+      gap: 10px;
+    }
+
+    .stat-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      min-width: 70px;
+    }
+
+    .stat-label {
+      font-size: 0.7rem;
+      color: var(--text-dim);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .stat-value {
+      font-size: 1.6rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      letter-spacing: 0.05em;
+    }
+
+    .stat-value.mines { color: var(--accent); }
+    .stat-value.time { color: var(--safe-glow); }
+
+    .reset-btn {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.12);
+      background: var(--panel2);
+      font-size: 1.5rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s;
+      color: var(--text);
+      flex-shrink: 0;
+    }
+
+    .reset-btn:hover {
+      border-color: var(--accent);
+      background: rgba(233,69,96,0.15);
+      transform: scale(1.1) rotate(20deg);
+      box-shadow: 0 0 18px rgba(233,69,96,0.4);
+    }
+
+    .reset-btn:active { transform: scale(0.95); }
+
+    /* Board wrapper */
+    .board-wrapper {
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: 0 8px 40px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.06);
+      overflow: auto;
+      max-width: 100%;
+    }
+
+    /* Grid */
+    #board {
+      display: grid;
+      gap: 3px;
+      user-select: none;
+    }
+
+    /* Cell */
+    .cell {
+      width: 36px;
+      height: 36px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.85rem;
+      font-weight: 800;
+      cursor: pointer;
+      transition: background 0.12s, transform 0.1s, box-shadow 0.12s;
+      border: none;
+      outline: none;
+      position: relative;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Hidden cell – raised look */
+    .cell.hidden {
+      background: var(--cell-hidden);
+      box-shadow:
+        inset 2px 2px 3px rgba(255,255,255,0.12),
+        inset -2px -2px 3px rgba(0,0,0,0.4),
+        0 2px 4px rgba(0,0,0,0.3);
+    }
+
+    .cell.hidden:hover {
+      background: var(--cell-hover);
+      transform: translateY(-1px);
+      box-shadow:
+        inset 2px 2px 3px rgba(255,255,255,0.15),
+        inset -2px -2px 3px rgba(0,0,0,0.4),
+        0 4px 8px rgba(0,0,0,0.4);
+    }
+
+    .cell.hidden:active { transform: translateY(0); }
+
+    /* Revealed cell */
+    .cell.revealed {
+      background: var(--cell-revealed);
+      box-shadow: inset 0 1px 3px rgba(0,0,0,0.5);
+      cursor: default;
+    }
+
+    /* Flagged */
+    .cell.flagged {
+      background: rgba(233,69,96,0.2);
+      box-shadow:
+        inset 2px 2px 3px rgba(255,255,255,0.1),
+        inset -2px -2px 3px rgba(0,0,0,0.4),
+        0 0 10px rgba(233,69,96,0.3);
+    }
+
+    /* Questioned */
+    .cell.questioned {
+      background: rgba(245,166,35,0.2);
+      box-shadow:
+        inset 2px 2px 3px rgba(255,255,255,0.1),
+        inset -2px -2px 3px rgba(0,0,0,0.4),
+        0 0 10px rgba(245,166,35,0.3);
+    }
+
+    /* Mine revealed */
+    .cell.mine {
+      background: rgba(255,68,68,0.25);
+      animation: mineFlash 0.4s ease;
+    }
+
+    .cell.mine-hit {
+      background: rgba(255,68,68,0.6) !important;
+      box-shadow: 0 0 20px rgba(255,68,68,0.8), inset 0 0 10px rgba(255,0,0,0.5);
+    }
+
+    .cell.safe-flash {
+      animation: safeFlash 0.5s ease forwards;
+    }
+
+    @keyframes mineFlash {
+      0% { transform: scale(1.3); }
+      100% { transform: scale(1); }
+    }
+
+    @keyframes safeFlash {
+      0% { box-shadow: 0 0 0 rgba(0,229,255,0); }
+      50% { box-shadow: 0 0 18px rgba(0,229,255,0.7); }
+      100% { box-shadow: 0 0 0 rgba(0,229,255,0); }
+    }
+
+    /* Number colors */
+    .cell[data-n="1"] { color: #64b5f6; }
+    .cell[data-n="2"] { color: #81c784; }
+    .cell[data-n="3"] { color: #e57373; }
+    .cell[data-n="4"] { color: #7986cb; }
+    .cell[data-n="5"] { color: #ff8a65; }
+    .cell[data-n="6"] { color: #4dd0e1; }
+    .cell[data-n="7"] { color: #f06292; }
+    .cell[data-n="8"] { color: #90a4ae; }
+
+    /* Overlay */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(10,10,26,0.85);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      animation: fadeIn 0.3s ease;
+    }
+
+    .overlay.hidden { display: none; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    .result-card {
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 24px;
+      padding: 40px 50px;
+      text-align: center;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+      animation: slideUp 0.4s cubic-bezier(0.34,1.56,0.64,1);
+      max-width: 360px;
+      width: 90%;
+    }
+
+    @keyframes slideUp {
+      from { transform: translateY(40px) scale(0.9); opacity: 0; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+
+    .result-emoji {
+      font-size: 4rem;
+      margin-bottom: 12px;
+      display: block;
+      animation: bounce 0.6s ease 0.3s both;
+    }
+
+    @keyframes bounce {
+      0% { transform: scale(0); }
+      60% { transform: scale(1.2); }
+      100% { transform: scale(1); }
+    }
+
+    .result-title {
+      font-size: 2rem;
+      font-weight: 900;
+      margin-bottom: 8px;
+    }
+
+    .result-title.win {
+      background: linear-gradient(135deg, #00e5ff, #81c784);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .result-title.lose {
+      background: linear-gradient(135deg, #e94560, #ff8a65);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .result-stats {
+      color: var(--text-dim);
+      font-size: 0.9rem;
+      margin-bottom: 28px;
+      line-height: 1.7;
+    }
+
+    .result-stats span { color: var(--text); font-weight: 700; }
+
+    .result-btn {
+      padding: 12px 36px;
+      border: none;
+      border-radius: 30px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: white;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      letter-spacing: 0.05em;
+      box-shadow: 0 4px 20px rgba(233,69,96,0.4);
+    }
+
+    .result-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 28px rgba(233,69,96,0.5);
+    }
+    .result-btn:active { transform: translateY(0); }
+
+    /* Legend */
+    .legend {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      justify-content: center;
+      font-size: 0.78rem;
+      color: var(--text-dim);
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.75rem;
+    }
+
+    /* Confetti particles */
+    .confetti {
+      position: fixed;
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      pointer-events: none;
+      z-index: 200;
+      animation: confettiFall linear forwards;
+    }
+
+    @keyframes confettiFall {
+      0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
+    }
+
+    /* Responsive adjustments */
+    @media (max-width: 480px) {
+      .cell { width: 30px; height: 30px; font-size: 0.75rem; }
+      .info-panel { padding: 12px 16px; }
+      .stat-value { font-size: 1.3rem; }
+      .board-wrapper { padding: 12px; }
+    }
+
+    @media (max-width: 360px) {
+      .cell { width: 26px; height: 26px; font-size: 0.68rem; }
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>&#x1F4A3; 扫雷</h1>
+    <p>左键揭开 · 右键插旗 · 双击质疑</p>
+  </div>
+
+  <div class="difficulty-bar">
+    <button class="diff-btn active" data-diff="easy" onclick="selectDiff(this)"><span>初级 9×9</span></button>
+    <button class="diff-btn" data-diff="medium" onclick="selectDiff(this)"><span>中级 16×16</span></button>
+    <button class="diff-btn" data-diff="hard" onclick="selectDiff(this)"><span>高级 30×16</span></button>
+    <button class="diff-btn" data-diff="custom" onclick="selectDiff(this)"><span>自定义</span></button>
+  </div>
+
+  <!-- Custom settings (hidden by default) -->
+  <div id="customSettings" style="display:none; gap:10px; flex-wrap:wrap; justify-content:center; align-items:center;">
+    <label style="color:var(--text-dim);font-size:.85rem;">
+      列 <input id="cCols" type="number" min="5" max="50" value="20"
+        style="width:56px;background:var(--panel2);border:1px solid rgba(255,255,255,.12);border-radius:6px;color:var(--text);padding:4px 8px;font-size:.85rem;outline:none;">
+    </label>
+    <label style="color:var(--text-dim);font-size:.85rem;">
+      行 <input id="cRows" type="number" min="5" max="30" value="12"
+        style="width:56px;background:var(--panel2);border:1px solid rgba(255,255,255,.12);border-radius:6px;color:var(--text);padding:4px 8px;font-size:.85rem;outline:none;">
+    </label>
+    <label style="color:var(--text-dim);font-size:.85rem;">
+      雷数 <input id="cMines" type="number" min="1" max="800" value="40"
+        style="width:60px;background:var(--panel2);border:1px solid rgba(255,255,255,.12);border-radius:6px;color:var(--text);padding:4px 8px;font-size:.85rem;outline:none;">
+    </label>
+    <button onclick="applyCustom()"
+      style="padding:6px 18px;border:none;border-radius:20px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:.85rem;font-weight:700;cursor:pointer;">
+      开始
+    </button>
+  </div>
+
+  <div class="info-panel">
+    <div class="stat-box">
+      <span class="stat-label">&#x1F6A9; 剩余雷</span>
+      <span class="stat-value mines" id="mineCount">10</span>
+    </div>
+    <button class="reset-btn" id="resetBtn" onclick="resetGame()" title="重新开始">&#x1F600;</button>
+    <div class="stat-box">
+      <span class="stat-label">&#x23F1; 时间</span>
+      <span class="stat-value time" id="timer">000</span>
+    </div>
+  </div>
+
+  <div class="board-wrapper">
+    <div id="board"></div>
+  </div>
+
+  <div class="legend">
+    <div class="legend-item">
+      <div class="legend-icon" style="background:var(--cell-hidden);">&#x2588;</div>未揭开
+    </div>
+    <div class="legend-item">
+      <div class="legend-icon" style="background:rgba(233,69,96,.2);">&#x1F6A9;</div>旗子 (右键)
+    </div>
+    <div class="legend-item">
+      <div class="legend-icon" style="background:rgba(245,166,35,.2);">?</div>质疑 (右键×2)
+    </div>
+    <div class="legend-item">
+      <div class="legend-icon" style="background:var(--cell-revealed);">&#x2022;</div>已揭开
+    </div>
+  </div>
+</div>
+
+<!-- Result overlay -->
+<div class="overlay hidden" id="overlay">
+  <div class="result-card">
+    <span class="result-emoji" id="resultEmoji"></span>
+    <div class="result-title" id="resultTitle"></div>
+    <div class="result-stats" id="resultStats"></div>
+    <button class="result-btn" onclick="resetGame()">再来一局</button>
+  </div>
+</div>
+
+<script>
+// ─── Configuration ────────────────────────────────────────────────────────────
+const DIFFICULTIES = {
+  easy:   { cols: 9,  rows: 9,  mines: 10 },
+  medium: { cols: 16, rows: 16, mines: 40 },
+  hard:   { cols: 30, rows: 16, mines: 99 },
+};
+
+// ─── State ────────────────────────────────────────────────────────────────────
+let cfg        = { ...DIFFICULTIES.easy };
+let board      = [];          // 2D array of cell objects
+let mineSet    = new Set();   // indices of mines
+let revealed   = 0;
+let flagCount  = 0;
+let gameOver   = false;
+let firstClick = true;
+let timerVal   = 0;
+let timerID    = null;
+let currentDiff = 'easy';
+
+// ─── Cell model ───────────────────────────────────────────────────────────────
+// state: 'hidden' | 'revealed' | 'flagged' | 'questioned'
+
+function idx(r, c) { return r * cfg.cols + c; }
+
+function initBoard() {
+  board = Array.from({ length: cfg.rows * cfg.cols }, (_, i) => ({
+    mine: false,
+    state: 'hidden',
+    adj: 0,
+  }));
+  mineSet.clear();
+  revealed   = 0;
+  flagCount  = 0;
+  gameOver   = false;
+  firstClick = true;
+  stopTimer();
+  timerVal = 0;
+  updateTimer();
+  updateMineDisplay();
+  setResetFace('&#x1F600;');
+}
+
+// Place mines after first click (avoid first-click death)
+function placeMines(safeIdx) {
+  const total = cfg.rows * cfg.cols;
+  const safe = new Set([safeIdx]);
+  // also protect neighbors of first click
+  const sr = Math.floor(safeIdx / cfg.cols);
+  const sc = safeIdx % cfg.cols;
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      const nr = sr+dr, nc = sc+dc;
+      if (nr >= 0 && nr < cfg.rows && nc >= 0 && nc < cfg.cols)
+        safe.add(idx(nr, nc));
+    }
+  }
+  let placed = 0;
+  const mineCount = Math.min(cfg.mines, total - safe.size);
+  while (placed < mineCount) {
+    const r = Math.floor(Math.random() * total);
+    if (!safe.has(r) && !mineSet.has(r)) {
+      mineSet.add(r);
+      board[r].mine = true;
+      placed++;
+    }
+  }
+  // Compute adjacency
+  for (let r = 0; r < cfg.rows; r++) {
+    for (let c = 0; c < cfg.cols; c++) {
+      if (board[idx(r,c)].mine) continue;
+      let count = 0;
+      neighbors(r, c).forEach(([nr,nc]) => { if (board[idx(nr,nc)].mine) count++; });
+      board[idx(r,c)].adj = count;
+    }
+  }
+}
+
+function neighbors(r, c) {
+  const res = [];
+  for (let dr = -1; dr <= 1; dr++)
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      const nr = r+dr, nc = c+dc;
+      if (nr >= 0 && nr < cfg.rows && nc >= 0 && nc < cfg.cols)
+        res.push([nr, nc]);
+    }
+  return res;
+}
+
+// ─── Render ───────────────────────────────────────────────────────────────────
+function renderBoard() {
+  const el = document.getElementById('board');
+  el.style.gridTemplateColumns = `repeat(${cfg.cols}, 1fr)`;
+  el.innerHTML = '';
+  for (let r = 0; r < cfg.rows; r++) {
+    for (let c = 0; c < cfg.cols; c++) {
+      const div = document.createElement('div');
+      div.className = 'cell hidden';
+      div.dataset.r = r;
+      div.dataset.c = c;
+      div.addEventListener('click', onLeftClick);
+      div.addEventListener('contextmenu', onRightClick);
+      // Double-click = chord (reveal neighbors if flags match) on revealed cells
+      div.addEventListener('dblclick', onDoubleClick);
+      el.appendChild(div);
+    }
+  }
+}
+
+function cellEl(r, c) {
+  return document.querySelector(`#board .cell[data-r="${r}"][data-c="${c}"]`);
+}
+
+function renderCell(r, c) {
+  const el = cellEl(r, c);
+  if (!el) return;
+  const cell = board[idx(r, c)];
+  el.className = 'cell';
+  el.textContent = '';
+  el.removeAttribute('data-n');
+
+  if (cell.state === 'hidden') {
+    el.classList.add('hidden');
+  } else if (cell.state === 'flagged') {
+    el.classList.add('hidden', 'flagged');
+    el.textContent = '🚩';
+  } else if (cell.state === 'questioned') {
+    el.classList.add('hidden', 'questioned');
+    el.textContent = '?';
+  } else if (cell.state === 'revealed') {
+    el.classList.add('revealed');
+    if (cell.mine) {
+      el.classList.add('mine');
+      el.textContent = '💣';
+    } else if (cell.adj > 0) {
+      el.textContent = cell.adj;
+      el.dataset.n = cell.adj;
+    }
+  }
+}
+
+// ─── Interaction ──────────────────────────────────────────────────────────────
+function onLeftClick(e) {
+  if (gameOver) return;
+  const r = +e.currentTarget.dataset.r;
+  const c = +e.currentTarget.dataset.c;
+  const cell = board[idx(r, c)];
+  if (cell.state === 'flagged' || cell.state === 'questioned' || cell.state === 'revealed') return;
+
+  if (firstClick) {
+    firstClick = false;
+    placeMines(idx(r, c));
+    startTimer();
+  }
+
+  revealCell(r, c);
+  checkWin();
+}
+
+function onRightClick(e) {
+  e.preventDefault();
+  if (gameOver) return;
+  const r = +e.currentTarget.dataset.r;
+  const c = +e.currentTarget.dataset.c;
+  const cell = board[idx(r, c)];
+  if (cell.state === 'revealed') return;
+
+  if (cell.state === 'hidden') {
+    cell.state = 'flagged';
+    flagCount++;
+  } else if (cell.state === 'flagged') {
+    cell.state = 'questioned';
+    flagCount--;
+  } else if (cell.state === 'questioned') {
+    cell.state = 'hidden';
+  }
+  renderCell(r, c);
+  updateMineDisplay();
+}
+
+function onDoubleClick(e) {
+  if (gameOver) return;
+  const r = +e.currentTarget.dataset.r;
+  const c = +e.currentTarget.dataset.c;
+  const cell = board[idx(r, c)];
+  if (cell.state !== 'revealed' || cell.adj === 0) return;
+  // Chord: count adjacent flags
+  const nbrs = neighbors(r, c);
+  let flags = nbrs.filter(([nr,nc]) => board[idx(nr,nc)].state === 'flagged').length;
+  if (flags === cell.adj) {
+    nbrs.forEach(([nr,nc]) => {
+      const nc2 = board[idx(nr,nc)];
+      if (nc2.state === 'hidden') revealCell(nr, nc);
+    });
+    checkWin();
+  }
+}
+
+// ─── Game Logic ───────────────────────────────────────────────────────────────
+function revealCell(r, c) {
+  const cell = board[idx(r, c)];
+  if (cell.state !== 'hidden') return;
+
+  cell.state = 'revealed';
+  revealed++;
+  renderCell(r, c);
+
+  if (cell.mine) {
+    triggerLoss(r, c);
+    return;
+  }
+
+  // Flash safe cell
+  const el = cellEl(r, c);
+  if (el) {
+    el.classList.add('safe-flash');
+    setTimeout(() => el && el.classList.remove('safe-flash'), 600);
+  }
+
+  // Flood fill if no adjacent mines
+  if (cell.adj === 0) {
+    neighbors(r, c).forEach(([nr, nc]) => revealCell(nr, nc));
+  }
+}
+
+function triggerLoss(hitR, hitC) {
+  gameOver = true;
+  stopTimer();
+  setResetFace('&#x1F62D;');
+
+  // Mark hit mine
+  const hitEl = cellEl(hitR, hitC);
+  if (hitEl) hitEl.classList.add('mine-hit');
+
+  // Reveal all mines with staggered animation
+  let delay = 0;
+  mineSet.forEach(i => {
+    const mr = Math.floor(i / cfg.cols);
+    const mc = i % cfg.cols;
+    if (mr === hitR && mc === hitC) return;
+    const cell = board[i];
+    if (cell.state === 'flagged') return; // correct flag — keep
+    setTimeout(() => {
+      cell.state = 'revealed';
+      renderCell(mr, mc);
+    }, delay);
+    delay += 30;
+  });
+
+  // Show wrong flags
+  board.forEach((cell, i) => {
+    if (cell.state === 'flagged' && !cell.mine) {
+      const mr = Math.floor(i / cfg.cols);
+      const mc = i % cfg.cols;
+      const el = cellEl(mr, mc);
+      if (el) {
+        el.textContent = '❌';
+        el.style.background = 'rgba(255,68,68,0.3)';
+      }
+    }
+  });
+
+  setTimeout(() => showResult(false), delay + 400);
+}
+
+function checkWin() {
+  const totalSafe = cfg.rows * cfg.cols - mineSet.size;
+  if (revealed >= totalSafe) {
+    gameOver = true;
+    stopTimer();
+    setResetFace('&#x1F60E;');
+    // Auto-flag remaining mines
+    mineSet.forEach(i => {
+      if (board[i].state !== 'revealed') {
+        board[i].state = 'flagged';
+        flagCount++;
+        const mr = Math.floor(i / cfg.cols);
+        const mc = i % cfg.cols;
+        renderCell(mr, mc);
+      }
+    });
+    updateMineDisplay();
+    spawnConfetti();
+    setTimeout(() => showResult(true), 500);
+  }
+}
+
+// ─── Timer ────────────────────────────────────────────────────────────────────
+function startTimer() {
+  timerID = setInterval(() => {
+    timerVal = Math.min(timerVal + 1, 999);
+    updateTimer();
+  }, 1000);
+}
+
+function stopTimer() {
+  clearInterval(timerID);
+  timerID = null;
+}
+
+function updateTimer() {
+  document.getElementById('timer').textContent = String(timerVal).padStart(3, '0');
+}
+
+function updateMineDisplay() {
+  const rem = cfg.mines - flagCount;
+  document.getElementById('mineCount').textContent = String(Math.max(-99, rem)).padStart(3, ' ');
+}
+
+function setResetFace(html) {
+  document.getElementById('resetBtn').innerHTML = html;
+}
+
+// ─── Result overlay ───────────────────────────────────────────────────────────
+const DIFF_NAMES = { easy: '初级', medium: '中级', hard: '高级', custom: '自定义' };
+
+function showResult(won) {
+  const ov = document.getElementById('overlay');
+  document.getElementById('resultEmoji').textContent = won ? '🎉' : '💥';
+  const titleEl = document.getElementById('resultTitle');
+  titleEl.textContent = won ? '胜利！' : '踩雷了！';
+  titleEl.className = 'result-title ' + (won ? 'win' : 'lose');
+  const level = DIFF_NAMES[currentDiff] || '自定义';
+  document.getElementById('resultStats').innerHTML =
+    `难度：<span>${level} ${cfg.cols}×${cfg.rows}</span><br>
+     雷数：<span>${cfg.mines}</span><br>
+     用时：<span>${timerVal} 秒</span>`;
+  ov.classList.remove('hidden');
+}
+
+// ─── Confetti ─────────────────────────────────────────────────────────────────
+function spawnConfetti() {
+  const colors = ['#e94560','#64b5f6','#81c784','#f5a623','#4dd0e1','#f06292','#a5d6a7'];
+  for (let i = 0; i < 80; i++) {
+    setTimeout(() => {
+      const el = document.createElement('div');
+      el.className = 'confetti';
+      el.style.cssText = `
+        left: ${Math.random()*100}vw;
+        top: -10px;
+        background: ${colors[Math.floor(Math.random()*colors.length)]};
+        width: ${4 + Math.random()*8}px;
+        height: ${4 + Math.random()*8}px;
+        border-radius: ${Math.random() > 0.5 ? '50%' : '2px'};
+        animation-duration: ${1.5 + Math.random()*2}s;
+        animation-delay: 0s;
+      `;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 4000);
+    }, i * 25);
+  }
+}
+
+// ─── Difficulty selection ─────────────────────────────────────────────────────
+function selectDiff(btn) {
+  document.querySelectorAll('.diff-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  currentDiff = btn.dataset.diff;
+  const cs = document.getElementById('customSettings');
+  if (currentDiff === 'custom') {
+    cs.style.display = 'flex';
+  } else {
+    cs.style.display = 'none';
+    cfg = { ...DIFFICULTIES[currentDiff] };
+    resetGame();
+  }
+}
+
+function applyCustom() {
+  const cols  = Math.min(50, Math.max(5,  +document.getElementById('cCols').value  || 10));
+  const rows  = Math.min(30, Math.max(5,  +document.getElementById('cRows').value  || 10));
+  const mines = Math.min(rows*cols - 9, Math.max(1, +document.getElementById('cMines').value || 10));
+  cfg = { cols, rows, mines };
+  resetGame();
+}
+
+// ─── Reset ────────────────────────────────────────────────────────────────────
+function resetGame() {
+  document.getElementById('overlay').classList.add('hidden');
+  initBoard();
+  renderBoard();
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+resetGame();
+</script>
+</body>
+</html>

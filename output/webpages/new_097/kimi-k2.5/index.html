@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>番茄钟 - 专注计时器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+        * {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        .glass-effect {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+        }
+
+        .timer-ring {
+            transition: stroke-dashoffset 0.3s ease-in-out;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+
+        .mode-btn {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .mode-btn.active {
+            background: rgba(255, 255, 255, 0.2);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+        }
+
+        .task-item {
+            animation: slideIn 0.3s ease-out;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+
+        .pulse-animation {
+            animation: pulse 2s infinite;
+        }
+
+        .progress-ring-circle {
+            transition: stroke-dashoffset 0.35s;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.05);
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(0, 0, 0, 0.3);
+        }
+
+        .notification {
+            animation: slideDown 0.5s ease-out;
+        }
+
+        @keyframes slideDown {
+            from {
+                opacity: 0;
+                transform: translateY(-100%);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .modal-overlay {
+            animation: fadeIn 0.3s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .modal-content {
+            animation: scaleIn 0.3s ease-out;
+        }
+
+        @keyframes scaleIn {
+            from {
+                opacity: 0;
+                transform: scale(0.9);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-rose-500 via-pink-500 to-purple-600 text-white overflow-x-hidden">
+    <!-- Notification Container -->
+    <div id="notificationContainer" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-50"></div>
+
+    <!-- Main Container -->
+    <div class="container mx-auto px-4 py-8 min-h-screen flex flex-col">
+        <!-- Header -->
+        <header class="flex justify-between items-center mb-8">
+            <div class="flex items-center gap-3">
+                <i data-lucide="timer" class="w-8 h-8"></i>
+                <h1 class="text-2xl font-bold tracking-tight">番茄钟</h1>
+            </div>
+            <div class="flex items-center gap-4">
+                <button onclick="toggleSound()" id="soundBtn" class="p-2 rounded-full glass-effect hover:bg-white/20 transition-all">
+                    <i data-lucide="volume-2" class="w-5 h-5" id="soundIcon"></i>
+                </button>
+                <button onclick="openSettings()" class="p-2 rounded-full glass-effect hover:bg-white/20 transition-all">
+                    <i data-lucide="settings" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Mode Selector -->
+        <div class="flex justify-center gap-2 mb-8">
+            <button onclick="switchMode('pomodoro')" id="btn-pomodoro" class="mode-btn active px-6 py-2 rounded-full glass-effect text-sm font-medium">
+                专注
+            </button>
+            <button onclick="switchMode('shortBreak')" id="btn-shortBreak" class="mode-btn px-6 py-2 rounded-full glass-effect text-sm font-medium">
+                短休息
+            </button>
+            <button onclick="switchMode('longBreak')" id="btn-longBreak" class="mode-btn px-6 py-2 rounded-full glass-effect text-sm font-medium">
+                长休息
+            </button>
+        </div>
+
+        <!-- Timer Section -->
+        <div class="flex-1 flex flex-col items-center justify-center mb-8">
+            <div class="relative mb-8">
+                <!-- Progress Ring -->
+                <svg class="w-72 h-72 md:w-96 md:h-96" viewBox="0 0 120 120">
+                    <!-- Background circle -->
+                    <circle cx="60" cy="60" r="54" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="4"/>
+                    <!-- Progress circle -->
+                    <circle id="progressRing" cx="60" cy="60" r="54" fill="none" stroke="white" stroke-width="4"
+                            stroke-linecap="round" class="progress-ring-circle"
+                            stroke-dasharray="339.292" stroke-dashoffset="0"/>
+                </svg>
+
+                <!-- Timer Display -->
+                <div class="absolute inset-0 flex flex-col items-center justify-center">
+                    <div id="timerDisplay" class="text-6xl md:text-8xl font-bold tracking-tighter tabular-nums">
+                        25:00
+                    </div>
+                    <div id="timerLabel" class="text-lg md:text-xl text-white/80 mt-2 font-medium">
+                        准备专注
+                    </div>
+                </div>
+            </div>
+
+            <!-- Timer Controls -->
+            <div class="flex items-center gap-4">
+                <button onclick="resetTimer()" class="p-4 rounded-full glass-effect hover:bg-white/20 transition-all">
+                    <i data-lucide="rotate-ccw" class="w-6 h-6"></i>
+                </button>
+                <button onclick="toggleTimer()" id="mainBtn" class="px-12 py-4 rounded-full bg-white text-rose-500 font-bold text-lg hover:bg-white/90 transition-all shadow-lg hover:shadow-xl transform hover:-translate-y-0.5">
+                    开始
+                </button>
+                <button onclick="skipTimer()" class="p-4 rounded-full glass-effect hover:bg-white/20 transition-all">
+                    <i data-lucide="skip-forward" class="w-6 h-6"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Stats & Tasks Section -->
+        <div class="grid md:grid-cols-2 gap-6 max-w-4xl mx-auto w-full">
+            <!-- Today's Stats -->
+            <div class="glass-effect rounded-2xl p-6">
+                <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                    <i data-lucide="bar-chart-2" class="w-5 h-5"></i>
+                    今日统计
+                </h2>
+                <div class="grid grid-cols-3 gap-4">
+                    <div class="text-center">
+                        <div id="totalPomodoros" class="text-3xl font-bold">0</div>
+                        <div class="text-sm text-white/70">完成番茄</div>
+                    </div>
+                    <div class="text-center">
+                        <div id="totalFocusTime" class="text-3xl font-bold">0</div>
+                        <div class="text-sm text-white/70">专注分钟</div>
+                    </div>
+                    <div class="text-center">
+                        <div id="totalTasks" class="text-3xl font-bold">0</div>
+                        <div class="text-sm text-white/70">完成任务</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Task List -->
+            <div class="glass-effect rounded-2xl p-6">
+                <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                    <i data-lucide="check-square" class="w-5 h-5"></i>
+                    当前任务
+                </h2>
+
+                <!-- Add Task Input -->
+                <div class="flex gap-2 mb-4">
+                    <input type="text" id="taskInput" placeholder="添加新任务..."
+                           class="flex-1 px-4 py-2 rounded-xl bg-white/10 border border-white/20 placeholder-white/50 text-white focus:outline-none focus:border-white/50 transition-all">
+                    <button onclick="addTask()" class="px-4 py-2 rounded-xl bg-white/20 hover:bg-white/30 transition-all">
+                        <i data-lucide="plus" class="w-5 h-5"></i>
+                    </button>
+                </div>
+
+                <!-- Task List Container -->
+                <div id="taskList" class="space-y-2 max-h-48 overflow-y-auto">
+                    <!-- Tasks will be inserted here -->
+                </div>
+
+                <!-- Empty State -->
+                <div id="emptyState" class="text-center py-8 text-white/50">
+                    <i data-lucide="coffee" class="w-12 h-12 mx-auto mb-2 opacity-50"></i>
+                    <p class="text-sm">还没有任务，添加一个开始专注吧！</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm hidden items-center justify-center z-50 modal-overlay">
+        <div class="bg-white text-gray-800 rounded-2xl p-6 w-full max-w-md mx-4 modal-content">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xl font-bold flex items-center gap-2">
+                    <i data-lucide="settings" class="w-5 h-5"></i>
+                    设置
+                </h2>
+                <button onclick="closeSettings()" class="p-2 hover:bg-gray-100 rounded-full transition-all">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-6">
+                <!-- Timer Settings -->
+                <div>
+                    <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">计时器时长 (分钟)</h3>
+                    <div class="space-y-4">
+                        <div>
+                            <label class="flex justify-between text-sm mb-1">
+                                <span>专注时长</span>
+                                <span id="pomodoroValue" class="font-semibold">25</span>
+                            </label>
+                            <input type="range" id="pomodoroTime" min="1" max="60" value="25"
+                                   class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-rose-500"
+                                   oninput="updateSetting('pomodoro', this.value)">
+                        </div>
+                        <div>
+                            <label class="flex justify-between text-sm mb-1">
+                                <span>短休息</span>
+                                <span id="shortBreakValue" class="font-semibold">5</span>
+                            </label>
+                            <input type="range" id="shortBreakTime" min="1" max="30" value="5"
+                                   class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-teal-500"
+                                   oninput="updateSetting('shortBreak', this.value)">
+                        </div>
+                        <div>
+                            <label class="flex justify-between text-sm mb-1">
+                                <span>长休息</span>
+                                <span id="longBreakValue" class="font-semibold">15</span>
+                            </label>
+                            <input type="range" id="longBreakTime" min="1" max="60" value="15"
+                                   class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-500"
+                                   oninput="updateSetting('longBreak', this.value)">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Auto-start Settings -->
+                <div>
+                    <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">自动开始</h3>
+                    <div class="space-y-3">
+                        <label class="flex items-center justify-between cursor-pointer">
+                            <span class="text-sm">休息结束后自动开始专注</span>
+                            <input type="checkbox" id="autoStartPomodoro" class="w-5 h-5 rounded border-gray-300 text-rose-500 focus:ring-rose-500">
+                        </label>
+                        <label class="flex items-center justify-between cursor-pointer">
+                            <span class="text-sm">专注结束后自动开始休息</span>
+                            <input type="checkbox" id="autoStartBreak" class="w-5 h-5 rounded border-gray-300 text-rose-500 focus:ring-rose-500">
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Long Break Interval -->
+                <div>
+                    <label class="flex justify-between text-sm mb-1">
+                        <span>长休息间隔 (番茄数)</span>
+                        <span id="longBreakIntervalValue" class="font-semibold">4</span>
+                    </label>
+                    <input type="range" id="longBreakInterval" min="2" max="10" value="4"
+                           class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-purple-500"
+                           oninput="updateInterval(this.value)">
+                </div>
+            </div>
+
+            <button onclick="saveSettings()" class="w-full mt-6 py-3 rounded-xl bg-rose-500 text-white font-semibold hover:bg-rose-600 transition-all">
+                保存设置
+            </button>
+        </div>
+    </div>
+
+    <!-- Audio for notifications -->
+    <audio id="notificationSound" preload="auto">
+        <source src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZiTYIG2m98OScTgwOUarm7blmFgU7k9n1unEiBC13yO/eizEIHWq+8+OWT" type="audio/wav">
+    </audio>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // App State
+        const state = {
+            currentMode: 'pomodoro',
+            timeLeft: 25 * 60,
+            totalTime: 25 * 60,
+            isRunning: false,
+            timerId: null,
+            soundEnabled: true,
+            pomodoroCount: 0,
+            tasks: [],
+            settings: {
+                pomodoro: 25,
+                shortBreak: 5,
+                longBreak: 15,
+                autoStartPomodoro: false,
+                autoStartBreak: false,
+                longBreakInterval: 4
+            }
+        };
+
+        // Mode configurations
+        const modes = {
+            pomodoro: { time: 25, label: '专注', color: 'from-rose-500 via-pink-500 to-purple-600' },
+            shortBreak: { time: 5, label: '短休息', color: 'from-teal-500 via-emerald-500 to-green-600' },
+            longBreak: { time: 15, label: '长休息', color: 'from-blue-500 via-indigo-500 to-purple-600' }
+        };
+
+        // Load settings from localStorage
+        function loadSettings() {
+            const saved = localStorage.getItem('pomodoroSettings');
+            if (saved) {
+                state.settings = { ...state.settings, ...JSON.parse(saved) };
+
+                // Apply saved settings
+                document.getElementById('pomodoroTime').value = state.settings.pomodoro;
+                document.getElementById('shortBreakTime').value = state.settings.shortBreak;
+                document.getElementById('longBreakTime').value = state.settings.longBreak;
+                document.getElementById('autoStartPomodoro').checked = state.settings.autoStartPomodoro;
+                document.getElementById('autoStartBreak').checked = state.settings.autoStartBreak;
+                document.getElementById('longBreakInterval').value = state.settings.longBreakInterval;
+
+                updateSetting('pomodoro', state.settings.pomodoro);
+                updateSetting('shortBreak', state.settings.shortBreak);
+                updateSetting('longBreak', state.settings.longBreak);
+                updateInterval(state.settings.longBreakInterval);
+
+                modes.pomodoro.time = state.settings.pomodoro;
+                modes.shortBreak.time = state.settings.shortBreak;
+                modes.longBreak.time = state.settings.longBreak;
+            }
+
+            // Load stats
+            const today = new Date().toDateString();
+            const savedStats = localStorage.getItem('pomodoroStats');
+            if (savedStats) {
+                const stats = JSON.parse(savedStats);
+                if (stats.date === today) {
+                    state.pomodoroCount = stats.count || 0;
+                    state.tasks = stats.tasks || [];
+                    updateStats();
+                    renderTasks();
+                }
+            }
+
+            // Initialize timer
+            state.timeLeft = modes.pomodoro.time * 60;
+            state.totalTime = state.timeLeft;
+            updateTimerDisplay();
+        }
+
+        // Save stats to localStorage
+        function saveStats() {
+            const stats = {
+                date: new Date().toDateString(),
+                count: state.pomodoroCount,
+                tasks: state.tasks
+            };
+            localStorage.setItem('pomodoroStats', JSON.stringify(stats));
+        }
+
+        // Timer Functions
+        function toggleTimer() {
+            if (state.isRunning) {
+                pauseTimer();
+            } else {
+                startTimer();
+            }
+        }
+
+        function startTimer() {
+            state.isRunning = true;
+            document.getElementById('mainBtn').textContent = '暂停';
+            document.getElementById('timerLabel').textContent = state.currentMode === 'pomodoro' ? '专注中...' : '休息中...';
+
+            state.timerId = setInterval(() => {
+                state.timeLeft--;
+                updateTimerDisplay();
+                updateProgressRing();
+
+                if (state.timeLeft <= 0) {
+                    completeTimer();
+                }
+            }, 1000);
+        }
+
+        function pauseTimer() {
+            state.isRunning = false;
+            clearInterval(state.timerId);
+            document.getElementById('mainBtn').textContent = '继续';
+            document.getElementById('timerLabel').textContent = '已暂停';
+        }
+
+        function resetTimer() {
+            pauseTimer();
+            state.timeLeft = modes[state.currentMode].time * 60;
+            state.totalTime = state.timeLeft;
+            updateTimerDisplay();
+            updateProgressRing();
+            document.getElementById('mainBtn').textContent = '开始';
+            document.getElementById('timerLabel').textContent = modes[state.currentMode].label;
+        }
+
+        function skipTimer() {
+            pauseTimer();
+            completeTimer();
+        }
+
+        function completeTimer() {
+            pauseTimer();
+            playNotificationSound();
+
+            if (state.currentMode === 'pomodoro') {
+                state.pomodoroCount++;
+                updateStats();
+                saveStats();
+                showNotification('专注完成！', '休息一下吧', 'success');
+
+                // Auto-start break
+                if (state.settings.autoStartBreak) {
+                    const nextMode = state.pomodoroCount % state.settings.longBreakInterval === 0 ? 'longBreak' : 'shortBreak';
+                    switchMode(nextMode);
+                    setTimeout(() => startTimer(), 1000);
+                }
+            } else {
+                showNotification('休息结束！', '准备开始新的专注', 'info');
+
+                // Auto-start pomodoro
+                if (state.settings.autoStartPomodoro) {
+                    switchMode('pomodoro');
+                    setTimeout(() => startTimer(), 1000);
+                }
+            }
+        }
+
+        function switchMode(mode) {
+            state.currentMode = mode;
+
+            // Update active button
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.getElementById(`btn-${mode}`).classList.add('active');
+
+            // Update timer
+            state.timeLeft = modes[mode].time * 60;
+            state.totalTime = state.timeLeft;
+            updateTimerDisplay();
+            updateProgressRing();
+
+            // Update UI
+            document.getElementById('timerLabel').textContent = modes[mode].label;
+            document.getElementById('mainBtn').textContent = '开始';
+
+            // Update background gradient
+            const body = document.body;
+            body.className = `min-h-screen bg-gradient-to-br ${modes[mode].color} text-white overflow-x-hidden transition-all duration-500`;
+        }
+
+        // Display Functions
+        function updateTimerDisplay() {
+            const minutes = Math.floor(state.timeLeft / 60);
+            const seconds = state.timeLeft % 60;
+            document.getElementById('timerDisplay').textContent =
+                `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+
+            // Update tab title
+            document.title = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')} - 番茄钟`;
+        }
+
+        function updateProgressRing() {
+            const circle = document.getElementById('progressRing');
+            const circumference = 339.292;
+            const progress = (state.totalTime - state.timeLeft) / state.totalTime;
+            const offset = circumference * progress;
+            circle.style.strokeDashoffset = offset;
+        }
+
+        function updateStats() {
+            document.getElementById('totalPomodoros').textContent = state.pomodoroCount;
+            document.getElementById('totalFocusTime').textContent = state.pomodoroCount * state.settings.pomodoro;
+            document.getElementById('totalTasks').textContent = state.tasks.filter(t => t.completed).length;
+        }
+
+        // Task Functions
+        function addTask() {
+            const input = document.getElementById('taskInput');
+            const text = input.value.trim();
+
+            if (text) {
+                const task = {
+                    id: Date.now(),
+                    text: text,
+                    completed: false,
+                    pomodoros: 0
+                };
+
+                state.tasks.unshift(task);
+                input.value = '';
+                renderTasks();
+                saveStats();
+            }
+        }
+
+        function toggleTask(id) {
+            const task = state.tasks.find(t => t.id === id);
+            if (task) {
+                task.completed = !task.completed;
+                renderTasks();
+                updateStats();
+                saveStats();
+            }
+        }
+
+        function deleteTask(id) {
+            state.tasks = state.tasks.filter(t => t.id !== id);
+            renderTasks();
+            updateStats();
+            saveStats();
+        }
+
+        function renderTasks() {
+            const container = document.getElementById('taskList');
+            const emptyState = document.getElementById('emptyState');
+
+            if (state.tasks.length === 0) {
+                container.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+
+            container.innerHTML = state.tasks.map(task => `
+                <div class="task-item flex items-center gap-3 p-3 rounded-xl bg-white/10 hover:bg-white/20 transition-all">
+                    <button onclick="toggleTask(${task.id})" class="flex-shrink-0 w-5 h-5 rounded border-2 border-white/50 flex items-center justify-center transition-all ${task.completed ? 'bg-white/30' : ''}">
+                        ${task.completed ? '<i data-lucide="check" class="w-3 h-3"></i>' : ''}
+                    </button>
+                    <span class="flex-1 ${task.completed ? 'line-through text-white/50' : ''}">${task.text}</span>
+                    <span class="text-sm text-white/60">${task.pomodoros} 番茄</span>
+                    <button onclick="deleteTask(${task.id})" class="flex-shrink-0 p-1 hover:bg-white/20 rounded transition-all">
+                        <i data-lucide="trash-2" class="w-4 h-4 text-white/60 hover:text-white"></i>
+                    </button>
+                </div>
+            `).join('');
+
+            lucide.createIcons();
+        }
+
+        // Settings Functions
+        function openSettings() {
+            document.getElementById('settingsModal').classList.remove('hidden');
+            document.getElementById('settingsModal').classList.add('flex');
+        }
+
+        function closeSettings() {
+            document.getElementById('settingsModal').classList.add('hidden');
+            document.getElementById('settingsModal').classList.remove('flex');
+        }
+
+        function updateSetting(type, value) {
+            document.getElementById(`${type}Value`).textContent = value;
+            modes[type].time = parseInt(value);
+
+            if (state.currentMode === type && !state.isRunning) {
+                state.timeLeft = modes[type].time * 60;
+                state.totalTime = state.timeLeft;
+                updateTimerDisplay();
+            }
+        }
+
+        function updateInterval(value) {
+            document.getElementById('longBreakIntervalValue').textContent = value;
+        }
+
+        function saveSettings() {
+            state.settings.pomodoro = parseInt(document.getElementById('pomodoroTime').value);
+            state.settings.shortBreak = parseInt(document.getElementById('shortBreakTime').value);
+            state.settings.longBreak = parseInt(document.getElementById('longBreakTime').value);
+            state.settings.autoStartPomodoro = document.getElementById('autoStartPomodoro').checked;
+            state.settings.autoStartBreak = document.getElementById('autoStartBreak').checked;
+            state.settings.longBreakInterval = parseInt(document.getElementById('longBreakInterval').value);
+
+            localStorage.setItem('pomodoroSettings', JSON.stringify(state.settings));
+            closeSettings();
+            showNotification('设置已保存', '', 'success');
+        }
+
+        // Sound Functions
+        function toggleSound() {
+            state.soundEnabled = !state.soundEnabled;
+            const icon = document.getElementById('soundIcon');
+            if (state.soundEnabled) {
+                icon.setAttribute('data-lucide', 'volume-2');
+            } else {
+                icon.setAttribute('data-lucide', 'volume-x');
+            }
+            lucide.createIcons();
+        }
+
+        function playNotificationSound() {
+            if (state.soundEnabled) {
+                const audio = document.getElementById('notificationSound');
+                audio.currentTime = 0;
+                audio.play().catch(e => console.log('Audio play failed:', e));
+            }
+        }
+
+        // Notification Functions
+        function showNotification(title, message, type = 'info') {
+            const container = document.getElementById('notificationContainer');
+            const notification = document.createElement('div');
+
+            const bgColor = type === 'success' ? 'bg-emerald-500' : 'bg-blue-500';
+            const icon = type === 'success' ? 'check-circle' : 'info';
+
+            notification.className = `notification ${bgColor} text-white px-6 py-4 rounded-xl shadow-lg flex items-center gap-3 mb-2`;
+            notification.innerHTML = `
+                <i data-lucide="${icon}" class="w-5 h-5"></i>
+                <div>
+                    <div class="font-semibold">${title}</div>
+                    ${message ? `<div class="text-sm opacity-90">${message}</div>` : ''}
+                </div>
+            `;
+
+            container.appendChild(notification);
+            lucide.createIcons();
+
+            setTimeout(() => {
+                notification.style.opacity = '0';
+                notification.style.transform = 'translateY(-100%)';
+                setTimeout(() => notification.remove(), 300);
+            }, 3000);
+        }
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && e.target.tagName !== 'INPUT') {
+                e.preventDefault();
+                toggleTimer();
+            } else if (e.code === 'Escape') {
+                closeSettings();
+            }
+        });
+
+        // Task input enter key
+        document.getElementById('taskInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                addTask();
+            }
+        });
+
+        // Close modal on overlay click
+        document.getElementById('settingsModal').addEventListener('click', (e) => {
+            if (e.target === e.currentTarget) {
+                closeSettings();
+            }
+        });
+
+        // Initialize
+        loadSettings();
+    </script>
+</body>
+</html>

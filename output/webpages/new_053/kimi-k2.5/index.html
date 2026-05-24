@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>问卷编辑器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.bootcdn.net/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .question-card { transition: all 0.3s ease; }
+        .question-card:hover { transform: translateY(-2px); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1); }
+        .drag-handle { cursor: grab; }
+        .drag-handle:active { cursor: grabbing; }
+        .sortable-ghost { opacity: 0.4; background: #f3f4f6; }
+        .sortable-drag { opacity: 0.8; transform: rotate(2deg); }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #a8a8a8; }
+
+        /* Animations */
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-slide-in { animation: slideIn 0.3s ease-out forwards; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        .animate-fade-in { animation: fadeIn 0.2s ease-out forwards; }
+
+        /* Star Rating */
+        .star-rating input { display: none; }
+        .star-rating label {
+            color: #ddd;
+            font-size: 24px;
+            padding: 0 2px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .star-rating input:checked ~ label,
+        .star-rating label:hover,
+        .star-rating label:hover ~ label {
+            color: #ffc107;
+            transform: scale(1.1);
+        }
+
+        /* Preview Mode */
+        .preview-container {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+
+        /* Switch Toggle */
+        .toggle-checkbox:checked {
+            right: 0;
+            border-color: #68D391;
+        }
+        .toggle-checkbox:checked + .toggle-label {
+            background-color: #68D391;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 h-screen overflow-hidden">
+
+    <!-- Main Container -->
+    <div class="flex h-full">
+
+        <!-- Left Sidebar - Editor -->
+        <div class="w-1/2 flex flex-col bg-white border-r border-gray-200 shadow-lg z-10">
+
+            <!-- Header -->
+            <div class="bg-gradient-to-r from-indigo-600 to-purple-600 text-white p-6 shadow-md">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <h1 class="text-2xl font-bold"><i class="fas fa-poll mr-2"></i>问卷编辑器</h1>
+                        <p class="text-indigo-100 text-sm mt-1">创建专业的在线问卷</p>
+                    </div>
+                    <div class="flex space-x-3">
+                        <button onclick="addQuestion('text')" class="bg-white/20 hover:bg-white/30 text-white px-4 py-2 rounded-lg transition text-sm">
+                            <i class="fas fa-plus mr-1"></i> 添加题目
+                        </button>
+                        <button onclick="publishSurvey()" class="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg font-semibold shadow-lg transition transform hover:scale-105">
+                            <i class="fas fa-paper-plane mr-2"></i>发布问卷
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Survey Meta -->
+            <div class="p-6 border-b border-gray-100 bg-gray-50">
+                <input type="text" id="surveyTitle" placeholder="请输入问卷标题"
+                    class="w-full text-2xl font-bold border-b-2 border-transparent hover:border-indigo-300 focus:border-indigo-600 bg-transparent outline-none transition pb-2 mb-3 placeholder-gray-400"
+                    oninput="updatePreview()">
+                <textarea id="surveyDescription" placeholder="请输入问卷描述（选填）"
+                    class="w-full text-gray-600 border-b border-transparent hover:border-gray-300 focus:border-indigo-500 bg-transparent outline-none transition resize-none placeholder-gray-400"
+                    rows="2" oninput="updatePreview()"></textarea>
+            </div>
+
+            <!-- Questions List -->
+            <div class="flex-1 overflow-y-auto p-6" id="questionsContainer">
+                <!-- Questions will be added here -->
+            </div>
+
+            <!-- Empty State -->
+            <div id="emptyState" class="flex-1 flex flex-col items-center justify-center text-gray-400">
+                <i class="fas fa-clipboard-list text-6xl mb-4 text-gray-300"></i>
+                <p class="text-lg">还没有题目</p>
+                <p class="text-sm">点击右上角"添加题目"开始创建</p>
+            </div>
+
+            <!-- Bottom Toolbar -->
+            <div class="bg-white border-t border-gray-200 p-4 shadow-lg">
+                <div class="flex justify-between items-center">
+                    <span class="text-sm text-gray-500" id="questionCount">0 道题目</span>
+                    <div class="flex space-x-2">
+                        <button onclick="clearAll()" class="text-red-500 hover:text-red-700 px-4 py-2 text-sm transition">
+                            <i class="fas fa-trash-alt mr-1"></i>清空
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Side - Live Preview -->
+        <div class="w-1/2 preview-container overflow-y-auto">
+            <div class="p-8 min-h-full">
+                <div class="bg-white rounded-2xl shadow-2xl max-w-2xl mx-auto overflow-hidden animate-fade-in">
+
+                    <!-- Preview Header -->
+                    <div class="bg-gradient-to-r from-indigo-600 to-purple-600 p-8 text-white">
+                        <h2 id="previewTitle" class="text-3xl font-bold mb-3">问卷标题</h2>
+                        <p id="previewDescription" class="text-indigo-100">问卷描述将显示在这里</p>
+                    </div>
+
+                    <!-- Preview Questions -->
+                    <div id="previewContainer" class="p-8 space-y-6">
+                        <!-- Preview items will be rendered here -->
+                    </div>
+
+                    <!-- Preview Footer -->
+                    <div class="bg-gray-50 p-6 border-t border-gray-100">
+                        <button class="w-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white py-3 rounded-lg font-semibold shadow-lg opacity-50 cursor-not-allowed">
+                            提交问卷
+                        </button>
+                        <p class="text-center text-gray-400 text-xs mt-4">
+                            <i class="fas fa-shield-alt mr-1"></i>您的回答将被保密
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Question Modal -->
+    <div id="addModal" class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-2xl p-6 w-96 animate-slide-in">
+            <h3 class="text-xl font-bold mb-4 text-gray-800">选择题型</h3>
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="createQuestion('radio')" class="p-4 border-2 border-gray-200 rounded-xl hover:border-indigo-500 hover:bg-indigo-50 transition group">
+                    <i class="fas fa-dot-circle text-2xl text-indigo-500 mb-2 group-hover:scale-110 transition"></i>
+                    <p class="font-medium text-gray-700">单选题</p>
+                </button>
+                <button onclick="createQuestion('checkbox')" class="p-4 border-2 border-gray-200 rounded-xl hover:border-indigo-500 hover:bg-indigo-500/10 transition group">
+                    <i class="fas fa-check-square text-2xl text-purple-500 mb-2 group-hover:scale-110 transition"></i>
+                    <p class="font-medium text-gray-700">多选题</p>
+                </button>
+                <button onclick="createQuestion('text')" class="p-4 border-2 border-gray-200 rounded-xl hover:border-indigo-500 hover:bg-green-50 transition group">
+                    <i class="fas fa-font text-2xl text-green-500 mb-2 group-hover:scale-110 transition"></i>
+                    <p class="font-medium text-gray-700">填空题</p>
+                </button>
+                <button onclick="createQuestion('rating')" class="p-4 border-2 border-gray-200 rounded-xl hover:border-indigo-500 hover:bg-yellow-50 transition group">
+                    <i class="fas fa-star text-2xl text-yellow-500 mb-2 group-hover:scale-110 transition"></i>
+                    <p class="font-medium text-gray-700">评分题</p>
+                </button>
+            </div>
+            <button onclick="closeAddModal()" class="w-full mt-4 py-2 text-gray-500 hover:text-gray-700 transition">取消</button>
+        </div>
+    </div>
+
+    <!-- Publish Modal -->
+    <div id="publishModal" class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-2xl p-8 w-[500px] animate-slide-in">
+            <div class="text-center">
+                <div class="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <i class="fas fa-check text-3xl text-green-500"></i>
+                </div>
+                <h3 class="text-2xl font-bold mb-2 text-gray-800">问卷发布成功！</h3>
+                <p class="text-gray-500 mb-6">您的问卷已准备就绪，可以通过以下链接分享</p>
+            </div>
+
+            <div class="bg-gray-50 rounded-xl p-4 mb-6">
+                <label class="text-sm font-medium text-gray-700 mb-2 block">问卷链接</label>
+                <div class="flex">
+                    <input type="text" id="shareLink" readonly
+                        class="flex-1 bg-white border border-gray-300 rounded-l-lg px-4 py-2 text-sm text-gray-600 outline-none">
+                    <button onclick="copyLink()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-r-lg transition">
+                        <i class="fas fa-copy mr-1"></i>复制
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex justify-center space-x-3">
+                <button onclick="closePublishModal()" class="px-6 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition">
+                    继续编辑
+                </button>
+                <button onclick="previewSurvey()" class="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition">
+                    <i class="fas fa-eye mr-1"></i>预览问卷
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-8 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white px-6 py-3 rounded-lg shadow-lg hidden z-50 transition-all duration-300">
+        <i class="fas fa-check-circle text-green-400 mr-2"></i>
+        <span id="toastMessage">操作成功</span>
+    </div>
+
+    <script>
+        // State Management
+        let questions = [];
+        let questionIdCounter = 0;
+
+        // Initialize Sortable
+        let sortable;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const container = document.getElementById('questionsContainer');
+            sortable = new Sortable(container, {
+                handle: '.drag-handle',
+                ghostClass: 'sortable-ghost',
+                dragClass: 'sortable-drag',
+                animation: 150,
+                onEnd: function(evt) {
+                    // Update questions array order
+                    const itemEl = evt.item;
+                    const newIndex = evt.newIndex;
+                    const oldIndex = evt.oldIndex;
+
+                    // Reorder array
+                    const [movedItem] = questions.splice(oldIndex, 1);
+                    questions.splice(newIndex, 0, movedItem);
+
+                    updatePreview();
+                }
+            });
+
+            // Load sample data
+            loadSampleData();
+        });
+
+        function loadSampleData() {
+            document.getElementById('surveyTitle').value = '客户满意度调查';
+            document.getElementById('surveyDescription').value = '感谢您参与本次调查，您的反馈对我们非常重要。';
+
+            createQuestion('radio', false);
+            createQuestion('checkbox', false);
+            createQuestion('text', false);
+            createQuestion('rating', false);
+
+            // Set sample data for first question
+            questions[0].title = '您对我们服务的整体满意度如何？';
+            questions[0].options = ['非常满意', '满意', '一般', '不满意', '非常不满意'];
+            questions[0].required = true;
+
+            // Set sample data for second question
+            questions[1].title = '您经常使用我们的哪些服务？（可多选）';
+            questions[1].options = ['在线客服', '电话咨询', '邮件支持', '上门服务', '自助服务'];
+
+            // Set sample data for third question
+            questions[2].title = '请留下您的宝贵建议';
+            questions[2].placeholder = '请输入您的建议...';
+
+            // Set sample data for fourth question
+            questions[3].title = '您向朋友推荐我们的可能性有多大？';
+            questions[3].maxRating = 10;
+
+            renderQuestions();
+            updatePreview();
+        }
+
+        // Modal Functions
+        function addQuestion() {
+            document.getElementById('addModal').classList.remove('hidden');
+        }
+
+        function closeAddModal() {
+            document.getElementById('addModal').classList.add('hidden');
+        }
+
+        function createQuestion(type, autoRender = true) {
+            const question = {
+                id: ++questionIdCounter,
+                type: type,
+                title: getDefaultTitle(type),
+                required: false,
+                options: type === 'radio' || type === 'checkbox' ? ['选项 1', '选项 2'] : [],
+                placeholder: type === 'text' ? '请输入...' : '',
+                maxRating: type === 'rating' ? 5 : 0
+            };
+
+            questions.push(question);
+
+            if (autoRender) {
+                renderQuestions();
+                updatePreview();
+                closeAddModal();
+                showToast('题目添加成功');
+            }
+
+            return question;
+        }
+
+        function getDefaultTitle(type) {
+            switch(type) {
+                case 'radio': return '单选题目标题';
+                case 'checkbox': return '多选题目标题';
+                case 'text': return '填空题目标题';
+                case 'rating': return '评分题目标题';
+                default: return '新题目';
+            }
+        }
+
+        // Render Functions
+        function renderQuestions() {
+            const container = document.getElementById('questionsContainer');
+            const emptyState = document.getElementById('emptyState');
+
+            if (questions.length === 0) {
+                emptyState.classList.remove('hidden');
+                container.innerHTML = '';
+                container.appendChild(emptyState);
+            } else {
+                emptyState.classList.add('hidden');
+                container.innerHTML = '';
+
+                questions.forEach((q, index) => {
+                    const card = createQuestionCard(q, index);
+                    container.appendChild(card);
+                });
+            }
+
+            updateQuestionCount();
+        }
+
+        function createQuestionCard(question, index) {
+            const div = document.createElement('div');
+            div.className = 'question-card bg-white rounded-xl border border-gray-200 p-5 mb-4 relative group animate-slide-in';
+            div.setAttribute('data-id', question.id);
+
+            let optionsHtml = '';
+
+            if (question.type === 'radio' || question.type === 'checkbox') {
+                optionsHtml = `
+                    <div class="mt-4 space-y-2">
+                        ${question.options.map((opt, optIndex) => `
+                            <div class="flex items-center space-x-2 group/opt">
+                                <i class="fas fa-${question.type === 'radio' ? 'circle text-gray-300 text-xs' : 'square text-gray-300 text-xs'}"></i>
+                                <input type="text" value="${opt}"
+                                    class="flex-1 bg-gray-50 border border-gray-200 rounded px-3 py-1.5 text-sm focus:border-indigo-500 outline-none transition"
+                                    oninput="updateOption(${index}, ${optIndex}, this.value)">
+                                <button onclick="removeOption(${index}, ${optIndex})"
+                                    class="text-gray-400 hover:text-red-500 opacity-0 group-hover/opt:opacity-100 transition px-2">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+                        `).join('')}
+                        <button onclick="addOption(${index})"
+                            class="text-indigo-600 hover:text-indigo-700 text-sm font-medium mt-2 flex items-center">
+                            <i class="fas fa-plus-circle mr-1"></i> 添加选项
+                        </button>
+                    </div>
+                `;
+            } else if (question.type === 'text') {
+                optionsHtml = `
+                    <div class="mt-4">
+                        <input type="text" placeholder="${question.placeholder}" disabled
+                            class="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-2 text-gray-500 cursor-not-allowed">
+                        <div class="mt-2 flex items-center space-x-2">
+                            <label class="text-xs text-gray-500">提示文字：</label>
+                            <input type="text" value="${question.placeholder}"
+                                class="flex-1 text-sm border-b border-gray-200 focus:border-indigo-500 outline-none bg-transparent"
+                                oninput="updatePlaceholder(${index}, this.value)">
+                        </div>
+                    </div>
+                `;
+            } else if (question.type === 'rating') {
+                optionsHtml = `
+                    <div class="mt-4">
+                        <div class="flex items-center space-x-1 mb-3">
+                            ${Array.from({length: question.maxRating}, (_, i) => `
+                                <i class="fas fa-star text-gray-300 text-xl"></i>
+                            `).join('')}
+                        </div>
+                        <div class="flex items-center space-x-3">
+                            <label class="text-sm text-gray-600">星级数量：</label>
+                            <input type="range" min="3" max="10" value="${question.maxRating}"
+                                class="w-32 accent-indigo-600"
+                                oninput="updateMaxRating(${index}, this.value)">
+                            <span class="text-sm font-medium text-indigo-600 w-6">${question.maxRating}</span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            div.innerHTML = `
+                <div class="flex items-start space-x-3">
+                    <div class="drag-handle text-gray-400 hover:text-gray-600 p-1 mt-1">
+                        <i class="fas fa-grip-vertical"></i>
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center space-x-3 mb-3">
+                            <span class="bg-indigo-100 text-indigo-700 text-xs font-bold px-2 py-1 rounded">
+                                ${index + 1}
+                            </span>
+                            <select onchange="changeType(${index}, this.value)"
+                                class="text-sm border border-gray-200 rounded px-2 py-1 outline-none focus:border-indigo-500 bg-white">
+                                <option value="radio" ${question.type === 'radio' ? 'selected' : ''}>单选</option>
+                                <option value="checkbox" ${question.type === 'checkbox' ? 'selected' : ''}>多选</option>
+                                <option value="text" ${question.type === 'text' ? 'selected' : ''}>填空</option>
+                                <option value="rating" ${question.type === 'rating' ? 'selected' : ''}>评分</option>
+                            </select>
+                            <label class="flex items-center space-x-2 cursor-pointer ml-auto">
+                                <input type="checkbox" ${question.required ? 'checked' : ''}
+                                    onchange="toggleRequired(${index}, this.checked)"
+                                    class="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500">
+                                <span class="text-sm text-gray-600">必填</span>
+                            </label>
+                        </div>
+
+                        <input type="text" value="${question.title}"
+                            class="w-full text-lg font-medium border-b-2 border-transparent hover:border-gray-300 focus:border-indigo-600 bg-transparent outline-none transition pb-1"
+                            oninput="updateTitle(${index}, this.value)"
+                            placeholder="请输入题目标题">
+
+                        ${optionsHtml}
+                    </div>
+                    <button onclick="deleteQuestion(${index})"
+                        class="text-gray-400 hover:text-red-500 p-2 opacity-0 group-hover:opacity-100 transition">
+                        <i class="fas fa-trash-alt"></i>
+                    </button>
+                </div>
+            `;
+
+            return div;
+        }
+
+        // Update Functions
+        function updateTitle(index, value) {
+            questions[index].title = value;
+            updatePreview();
+        }
+
+        function updateOption(qIndex, optIndex, value) {
+            questions[qIndex].options[optIndex] = value;
+            updatePreview();
+        }
+
+        function addOption(index) {
+            questions[index].options.push(`选项 ${questions[index].options.length + 1}`);
+            renderQuestions();
+            updatePreview();
+        }
+
+        function removeOption(qIndex, optIndex) {
+            if (questions[qIndex].options.length > 2) {
+                questions[qIndex].options.splice(optIndex, 1);
+                renderQuestions();
+                updatePreview();
+            } else {
+                showToast('至少需要保留两个选项', 'warning');
+            }
+        }
+
+        function updatePlaceholder(index, value) {
+            questions[index].placeholder = value;
+            updatePreview();
+        }
+
+        function updateMaxRating(index, value) {
+            questions[index].maxRating = parseInt(value);
+            renderQuestions();
+            updatePreview();
+        }
+
+        function changeType(index, newType) {
+            const oldQuestion = questions[index];
+            const newQuestion = {
+                id: oldQuestion.id,
+                type: newType,
+                title: oldQuestion.title,
+                required: oldQuestion.required,
+                options: newType === 'radio' || newType === 'checkbox' ? ['选项 1', '选项 2'] : [],
+                placeholder: newType === 'text' ? '请输入...' : '',
+                maxRating: newType === 'rating' ? 5 : 0
+            };
+            questions[index] = newQuestion;
+            renderQuestions();
+            updatePreview();
+        }
+
+        function toggleRequired(index, value) {
+            questions[index].required = value;
+            updatePreview();
+        }
+
+        function deleteQuestion(index) {
+            if (confirm('确定要删除这道题吗？')) {
+                questions.splice(index, 1);
+                renderQuestions();
+                updatePreview();
+                showToast('题目已删除');
+            }
+        }
+
+        function clearAll() {
+            if (questions.length > 0 && confirm('确定要清空所有题目吗？此操作不可恢复。')) {
+                questions = [];
+                renderQuestions();
+                updatePreview();
+                showToast('已清空所有题目');
+            }
+        }
+
+        function updateQuestionCount() {
+            document.getElementById('questionCount').textContent = `${questions.length} 道题目`;
+        }
+
+        // Preview Functions
+        function updatePreview() {
+            const title = document.getElementById('surveyTitle').value || '问卷标题';
+            const description = document.getElementById('surveyDescription').value || '问卷描述将显示在这里';
+
+            document.getElementById('previewTitle').textContent = title;
+            document.getElementById('previewDescription').textContent = description;
+
+            const container = document.getElementById('previewContainer');
+
+            if (questions.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center text-gray-400 py-12">
+                        <i class="fas fa-clipboard-list text-4xl mb-3"></i>
+                        <p>添加题目后将在此预览</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = questions.map((q, index) => `
+                <div class="border-b border-gray-100 pb-6 last:border-0">
+                    <div class="flex items-start mb-4">
+                        <span class="bg-indigo-100 text-indigo-700 text-sm font-bold w-6 h-6 rounded-full flex items-center justify-center mr-3 flex-shrink-0">
+                            ${index + 1}
+                        </span>
+                        <div class="flex-1">
+                            <h4 class="text-gray-800 font-medium">
+                                ${q.title}
+                                ${q.required ? '<span class="text-red-500 ml-1">*</span>' : ''}
+                            </h4>
+                        </div>
+                    </div>
+
+                    <div class="ml-9">
+                        ${renderPreviewContent(q)}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderPreviewContent(question) {
+            switch(question.type) {
+                case 'radio':
+                    return `
+                        <div class="space-y-2">
+                            ${question.options.map(opt => `
+                                <label class="flex items-center space-x-3 p-3 rounded-lg hover:bg-gray-50 cursor-pointer transition">
+                                    <input type="radio" name="q${question.id}" class="w-4 h-4 text-indigo-600 focus:ring-indigo-500">
+                                    <span class="text-gray-700">${opt}</span>
+                                </label>
+                            `).join('')}
+                        </div>
+                    `;
+
+                case 'checkbox':
+                    return `
+                        <div class="space-y-2">
+                            ${question.options.map(opt => `
+                                <label class="flex items-center space-x-3 p-3 rounded-lg hover:bg-gray-50 cursor-pointer transition">
+                                    <input type="checkbox" class="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500">
+                                    <span class="text-gray-700">${opt}</span>
+                                </label>
+                            `).join('')}
+                        </div>
+                    `;
+
+                case 'text':
+                    return `
+                        <input type="text" placeholder="${question.placeholder}"
+                            class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition"
+                            ${question.required ? 'required' : ''}>
+                    `;
+
+                case 'rating':
+                    return `
+                        <div class="flex items-center space-x-2">
+                            ${Array.from({length: question.maxRating}, (_, i) => `
+                                <i class="fas fa-star text-2xl text-gray-300 hover:text-yellow-400 cursor-pointer transition"></i>
+                            `).join('')}
+                        </div>
+                    `;
+
+                default:
+                    return '';
+            }
+        }
+
+        // Publish Functions
+        function publishSurvey() {
+            if (questions.length === 0) {
+                showToast('请至少添加一道题目', 'warning');
+                return;
+            }
+
+            if (!document.getElementById('surveyTitle').value.trim()) {
+                showToast('请输入问卷标题', 'warning');
+                document.getElementById('surveyTitle').focus();
+                return;
+            }
+
+            // Generate shareable link (simulated)
+            const surveyData = {
+                title: document.getElementById('surveyTitle').value,
+                description: document.getElementById('surveyDescription').value,
+                questions: questions,
+                createdAt: new Date().toISOString()
+            };
+
+            // In a real app, this would be a backend API call
+            const encodedData = btoa(JSON.stringify(surveyData));
+            const baseUrl = window.location.origin + window.location.pathname;
+            const shareUrl = `${baseUrl}?survey=${encodedData}`;
+
+            document.getElementById('shareLink').value = shareUrl;
+            document.getElementById('publishModal').classList.remove('hidden');
+        }
+
+        function closePublishModal() {
+            document.getElementById('publishModal').classList.add('hidden');
+        }
+
+        function copyLink() {
+            const input = document.getElementById('shareLink');
+            input.select();
+            document.execCommand('copy');
+            showToast('链接已复制到剪贴板');
+        }
+
+        function previewSurvey() {
+            const url = document.getElementById('shareLink').value;
+            window.open(url, '_blank');
+        }
+
+        // Toast Notification
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            const toastMessage = document.getElementById('toastMessage');
+            const icon = toast.querySelector('i');
+
+            toastMessage.textContent = message;
+
+            if (type === 'warning') {
+                icon.className = 'fas fa-exclamation-circle text-yellow-400 mr-2';
+            } else {
+                icon.className = 'fas fa-check-circle text-green-400 mr-2';
+            }
+
+            toast.classList.remove('hidden');
+            toast.style.opacity = '1';
+            toast.style.transform = 'translateX(-50%) translateY(0)';
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateX(-50%) translateY(20px)';
+                setTimeout(() => {
+                    toast.classList.add('hidden');
+                }, 300);
+            }, 3000);
+        }
+
+        // Check for shared survey on load
+        window.addEventListener('load', () => {
+            const urlParams = new URLSearchParams(window.location.search);
+            const surveyData = urlParams.get('survey');
+
+            if (surveyData) {
+                try {
+                    const data = JSON.parse(atob(surveyData));
+                    // Render as a view-only survey
+                    renderPublishedSurvey(data);
+                } catch (e) {
+                    console.error('Invalid survey data');
+                }
+            }
+        });
+
+        function renderPublishedSurvey(data) {
+            document.body.innerHTML = `
+                <div class="preview-container min-h-screen py-8 px-4">
+                    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl mx-auto overflow-hidden">
+                        <div class="bg-gradient-to-r from-indigo-600 to-purple-600 p-8 text-white">
+                            <h1 class="text-3xl font-bold mb-3">${data.title}</h1>
+                            <p class="text-indigo-100">${data.description || ''}</p>
+                        </div>
+
+                        <form class="p-8 space-y-6" onsubmit="handleSubmit(event)">
+                            ${data.questions.map((q, index) => `
+                                <div class="border-b border-gray-100 pb-6 last:border-0">
+                                    <div class="flex items-start mb-4">
+                                        <span class="bg-indigo-100 text-indigo-700 text-sm font-bold w-6 h-6 rounded-full flex items-center justify-center mr-3 flex-shrink-0">
+                                            ${index + 1}
+                                        </span>
+                                        <div class="flex-1">
+                                            <h4 class="text-gray-800 font-medium">
+                                                ${q.title}
+                                                ${q.required ? '<span class="text-red-500 ml-1">*</span>' : ''}
+                                            </h4>
+                                        </div>
+                                    </div>
+                                    <div class="ml-9">
+                                        ${renderPublishedContent(q)}
+                                    </div>
+                                </div>
+                            `).join('')}
+
+                            <div class="pt-4">
+                                <button type="submit" class="w-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white py-3 rounded-lg font-semibold shadow-lg hover:shadow-xl transform hover:scale-[1.02] transition">
+                                    提交问卷
+                                </button>
+                                <p class="text-center text-gray-400 text-xs mt-4">
+                                    <i class="fas fa-shield-alt mr-1"></i>您的回答将被保密
+                                </p>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPublishedContent(question) {
+            switch(question.type) {
+                case 'radio':
+                    return `
+                        <div class="space-y-2">
+                            ${question.options.map((opt, i) => `
+                                <label class="flex items-center space-x-3 p-3 rounded-lg hover:bg-gray-50 cursor-pointer transition border border-transparent hover:border-gray-200">
+                                    <input type="radio" name="q${question.id}" value="${i}" ${question.required ? 'required' : ''}
+                                        class="w-4 h-4 text-indigo-600 focus:ring-indigo-500">
+                                    <span class="text-gray-700">${opt}</span>
+                                </label>
+                            `).join('')}
+                        </div>
+                    `;
+
+                case 'checkbox':
+                    return `
+                        <div class="space-y-2">
+                            ${question.options.map((opt, i) => `
+                                <label class="flex items-center space-x-3 p-3 rounded-lg hover:bg-gray-50 cursor-pointer transition border border-transparent hover:border-gray-200">
+                                    <input type="checkbox" name="q${question.id}" value="${i}"
+                                        class="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500">
+                                    <span class="text-gray-700">${opt}</span>
+                                </label>
+                            `).join('')}
+                        </div>
+                    `;
+
+                case 'text':
+                    return `
+                        <textarea placeholder="${question.placeholder}" rows="3"
+                            class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition resize-none"
+                            ${question.required ? 'required' : ''}></textarea>
+                    `;
+
+                case 'rating':
+                    return `
+                        <div class="star-rating flex flex-row-reverse justify-end">
+                            ${Array.from({length: question.maxRating}, (_, i) => {
+                                const val = question.maxRating - i;
+                                return `
+                                    <input type="radio" id="star${question.id}_${val}" name="rating${question.id}" value="${val}" ${question.required ? 'required' : ''}>
+                                    <label for="star${question.id}_${val}" class="fas fa-star"></label>
+                                `;
+                            }).join('')}
+                        </div>
+                    `;
+
+                default:
+                    return '';
+            }
+        }
+
+        function handleSubmit(event) {
+            event.preventDefault();
+
+            // Show success message
+            document.body.innerHTML = `
+                <div class="preview-container min-h-screen flex items-center justify-center">
+                    <div class="bg-white rounded-2xl shadow-2xl p-12 text-center max-w-md mx-4">
+                        <div class="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
+                            <i class="fas fa-check text-4xl text-green-500"></i>
+                        </div>
+                        <h2 class="text-2xl font-bold text-gray-800 mb-2">提交成功！</h2>
+                        <p class="text-gray-500 mb-6">感谢您的参与，您的回答已成功提交。</p>
+                        <button onclick="location.reload()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg transition">
+                            返回首页
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Server Monitoring Dashboard</title>
+
+    <!-- External CDN Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/luxon@3.4.4/build/global/luxon.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .dashboard-container {
+            max-width: 1920px;
+            margin: 0 auto;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid #334155;
+        }
+
+        .header-left h1 {
+            font-size: 32px;
+            font-weight: 700;
+            color: #60a5fa;
+            margin-bottom: 8px;
+        }
+
+        .header-left p {
+            color: #94a3b8;
+            font-size: 16px;
+            font-weight: 400;
+        }
+
+        .header-right {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+
+        .time-display {
+            background-color: #1e293b;
+            padding: 12px 20px;
+            border-radius: 12px;
+            font-size: 18px;
+            font-weight: 500;
+        }
+
+        .refresh-button {
+            background-color: #3b82f6;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 500;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: background-color 0.2s;
+        }
+
+        .refresh-button:hover {
+            background-color: #2563eb;
+        }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 25px;
+            margin-bottom: 25px;
+        }
+
+        .card {
+            background-color: #1e293b;
+            border-radius: 16px;
+            padding: 25px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            border: 1px solid #334155;
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .card-title {
+            font-size: 20px;
+            font-weight: 600;
+            color: #f8fafc;
+        }
+
+        .card-subtitle {
+            color: #94a3b8;
+            font-size: 14px;
+            margin-top: 4px;
+        }
+
+        .server-status-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 15px;
+        }
+
+        .server-item {
+            background-color: #0f172a;
+            border-radius: 12px;
+            padding: 18px;
+            border: 1px solid #334155;
+            transition: transform 0.2s;
+        }
+
+        .server-item:hover {
+            transform: translateY(-2px);
+            border-color: #3b82f6;
+        }
+
+        .server-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .server-name {
+            font-weight: 600;
+            font-size: 16px;
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+
+        .status-up { background-color: #10b981; }
+        .status-warning { background-color: #f59e0b; }
+        .status-down { background-color: #ef4444; }
+        .status-loading { background-color: #6b7280; }
+
+        .status-text-up { color: #10b981; }
+        .status-text-warning { color: #f59e0b; }
+        .status-text-down { color: #ef4444; }
+
+        .server-stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .stat-item {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .stat-label {
+            font-size: 12px;
+            color: #94a3b8;
+        }
+
+        .stat-value {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .stat-unit {
+            font-size: 12px;
+            color: #94a3b8;
+            margin-left: 2px;
+        }
+
+        .chart-container {
+            height: 300px;
+            margin-top: 20px;
+        }
+
+        .alert-list {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .alert-item {
+            background-color: #0f172a;
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 12px;
+            border-left: 4px solid;
+        }
+
+        .alert-critical { border-left-color: #ef4444; }
+        .alert-warning { border-left-color: #f59e0b; }
+        .alert-info { border-left-color: #3b82f6; }
+
+        .alert-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .alert-title {
+            font-weight: 600;
+            font-size: 16px;
+        }
+
+        .alert-time {
+            font-size: 12px;
+            color: #94a3b8;
+        }
+
+        .alert-description {
+            font-size: 14px;
+            color: #cbd5e1;
+            margin-bottom: 8px;
+        }
+
+        .alert-server {
+            font-size: 12px;
+            color: #94a3b8;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .heatmap-container {
+            height: 300px;
+            margin-top: 20px;
+        }
+
+        .heatmap-grid {
+            display: grid;
+            grid-template-columns: repeat(24, 1fr);
+            gap: 4px;
+            margin-top: 20px;
+        }
+
+        .heatmap-cell {
+            height: 30px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        .heatmap-cell:hover {
+            transform: scale(1.05);
+        }
+
+        .heatmap-legend {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: #94a3b8;
+        }
+
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+        }
+
+        .filter-controls {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .filter-button {
+            background-color: #0f172a;
+            color: #cbd5e1;
+            border: 1px solid #334155;
+            padding: 8px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.2s;
+        }
+
+        .filter-button.active {
+            background-color: #3b82f6;
+            color: white;
+            border-color: #3b82f6;
+        }
+
+        .filter-button:hover:not(.active) {
+            background-color: #1e293b;
+        }
+
+        .footer {
+            text-align: center;
+            padding: 20px;
+            color: #94a3b8;
+            font-size: 14px;
+            border-top: 1px solid #334155;
+            margin-top: 40px;
+        }
+
+        .server-count {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 14px;
+            color: #94a3b8;
+        }
+
+        .count-up {
+            color: #10b981;
+        }
+
+        .count-down {
+            color: #ef4444;
+        }
+
+        @media (max-width: 1600px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr 1fr;
+            }
+
+            .server-status-grid {
+                grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            }
+        }
+
+        @media (max-width: 1200px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Header -->
+        <div class="header">
+            <div class="header-left">
+                <h1>Server Monitoring Dashboard</h1>
+                <p>Real-time monitoring and analytics for your infrastructure</p>
+            </div>
+            <div class="header-right">
+                <div class="time-display" id="current-time">Loading...</div>
+                <button class="refresh-button" id="refresh-btn">
+                    <i class="fas fa-sync-alt"></i> Refresh Data
+                </button>
+            </div>
+        </div>
+
+        <!-- Dashboard Grid -->
+        <div class="dashboard-grid">
+            <!-- Server Status Card -->
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">Server Status Overview</div>
+                        <div class="card-subtitle">Real-time status of all monitored servers</div>
+                    </div>
+                    <div class="server-count">
+                        <span class="count-up" id="up-count">0</span>
+                        <span>up</span>
+                        <span class="count-down" id="down-count">0</span>
+                        <span>down</span>
+                    </div>
+                </div>
+                <div class="server-status-grid" id="server-list">
+                    <!-- Server items will be generated by JavaScript -->
+                </div>
+            </div>
+
+            <!-- CPU & Memory Usage Card -->
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">CPU & Memory Usage</div>
+                        <div class="card-subtitle">Last 24 hours resource utilization</div>
+                    </div>
+                    <div class="filter-controls">
+                        <button class="filter-button active" data-chart="cpu">CPU</button>
+                        <button class="filter-button" data-chart="memory">Memory</button>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <canvas id="resourceChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Alerts Card -->
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">Recent Alerts</div>
+                        <div class="card-subtitle">Critical system notifications</div>
+                    </div>
+                    <div class="filter-controls">
+                        <button class="filter-button active" data-alert="all">All</button>
+                        <button class="filter-button" data-alert="critical">Critical</button>
+                        <button class="filter-button" data-alert="warning">Warning</button>
+                    </div>
+                </div>
+                <div class="alert-list" id="alert-list">
+                    <!-- Alert items will be generated by JavaScript -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Heatmap Card -->
+        <div class="card">
+            <div class="card-header">
+                <div>
+                    <div class="card-title">Response Time Heatmap</div>
+                    <div class="card-subtitle">Average response time by hour (last 7 days)</div>
+                </div>
+                <div class="heatmap-legend">
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: #10b981;"></div>
+                        <span>&lt; 100ms</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: #f59e0b;"></div>
+                        <span>100-500ms</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color" style="background-color: #ef4444;"></div>
+                        <span>&gt; 500ms</span>
+                    </div>
+                </div>
+            </div>
+            <div class="heatmap-container">
+                <canvas id="heatmapChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="footer">
+            <p>Server Monitoring Dashboard v1.0 • Last updated: <span id="last-updated">Loading...</span></p>
+            <p>All data is simulated for demonstration purposes</p>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Luxon for date/time handling
+        const DateTime = luxon.DateTime;
+
+        // Sample server data
+        const servers = [
+            { id: 1, name: 'Web Server 01', status: 'up', cpu: 45, memory: 62, uptime: '15d 6h', response: 125 },
+            { id: 2, name: 'Database 01', status: 'up', cpu: 32, memory: 88, uptime: '42d 12h', response: 89 },
+            { id: 3, name: 'API Gateway', status: 'warning', cpu: 78, memory: 65, uptime: '8d 3h', response: 210 },
+            { id: 4, name: 'Cache Server', status: 'up', cpu: 22, memory: 34, uptime: '23d 18h', response: 45 },
+            { id: 5, name: 'File Server', status: 'down', cpu: 0, memory: 0, uptime: '0d 0h', response: 0 },
+            { id: 6, name: 'Load Balancer', status: 'up', cpu: 51, memory: 72, uptime: '31d 9h', response: 156 },
+            { id: 7, name: 'Monitoring', status: 'up', cpu: 28, memory: 41, uptime: '67d 14h', response: 78 },
+            { id: 8, name: 'Backup Server', status: 'warning', cpu: 65, memory: 92, uptime: '12d 7h', response: 320 },
+        ];
+
+        // Sample alert data
+        const alerts = [
+            { id: 1, title: 'High CPU Usage', description: 'CPU usage exceeded 85% for 10 minutes', server: 'Web Server 01', time: '2024-01-15T14:30:00', type: 'warning' },
+            { id: 2, title: 'Memory Leak Detected', description: 'Memory usage growing steadily over past hour', server: 'Database 01', time: '2024-01-15T13:45:00', type: 'critical' },
+            { id: 3, title: 'Server Unreachable', description: 'Failed to connect to server for 3 consecutive attempts', server: 'File Server', time: '2024-01-15T12:15:00', type: 'critical' },
+            { id: 4, title: 'High Response Time', description: 'Average response time increased by 200%', server: 'API Gateway', time: '2024-01-15T11:30:00', type: 'warning' },
+            { id: 5, title: 'Disk Space Low', description: 'Disk usage at 92% on cache partition', server: 'Cache Server', time: '2024-01-15T10:45:00', type: 'warning' },
+            { id: 6, title: 'Backup Completed', description: 'Daily backup completed successfully', server: 'Backup Server', time: '2024-01-15T09:00:00', type: 'info' },
+            { id: 7, title: 'Security Scan', description: 'Scheduled security scan initiated', server: 'Monitoring', time: '2024-01-15T08:15:00', type: 'info' },
+        ];
+
+        // Chart instances
+        let resourceChart = null;
+        let heatmapChart = null;
+
+        // Initialize dashboard
+        document.addEventListener('DOMContentLoaded', function() {
+            updateCurrentTime();
+            renderServerStatus();
+            renderAlerts('all');
+            initializeCharts();
+            setupEventListeners();
+            startDataSimulation();
+
+            // Update time every second
+            setInterval(updateCurrentTime, 1000);
+        });
+
+        // Update current time display
+        function updateCurrentTime() {
+            const now = DateTime.now();
+            document.getElementById('current-time').textContent = now.toFormat('yyyy-MM-dd HH:mm:ss');
+            document.getElementById('last-updated').textContent = now.toFormat('yyyy-MM-dd HH:mm:ss');
+        }
+
+        // Render server status
+        function renderServerStatus() {
+            const serverList = document.getElementById('server-list');
+            let upCount = 0;
+            let downCount = 0;
+
+            serverList.innerHTML = '';
+
+            servers.forEach(server => {
+                const serverElement = document.createElement('div');
+                serverElement.className = 'server-item';
+
+                let statusClass = '';
+                let statusText = '';
+
+                switch(server.status) {
+                    case 'up':
+                        statusClass = 'status-up';
+                        statusText = 'status-text-up';
+                        upCount++;
+                        break;
+                    case 'warning':
+                        statusClass = 'status-warning';
+                        statusText = 'status-text-warning';
+                        upCount++;
+                        break;
+                    case 'down':
+                        statusClass = 'status-down';
+                        statusText = 'status-text-down';
+                        downCount++;
+                        break;
+                    default:
+                        statusClass = 'status-loading';
+                        statusText = 'status-text-down';
+                }
+
+                serverElement.innerHTML = `
+                    <div class="server-header">
+                        <div class="server-name">${server.name}</div>
+                        <div class="status-indicator">
+                            <div class="status-dot ${statusClass}"></div>
+                            <span class="${statusText}">${server.status.toUpperCase()}</span>
+                        </div>
+                    </div>
+                    <div class="server-stats">
+                        <div class="stat-item">
+                            <div class="stat-label">CPU Usage</div>
+                            <div class="stat-value">${server.cpu}<span class="stat-unit">%</span></div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Memory</div>
+                            <div class="stat-value">${server.memory}<span class="stat-unit">%</span></div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Uptime</div>
+                            <div class="stat-value">${server.uptime}</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Response</div>
+                            <div class="stat-value">${server.response}<span class="stat-unit">ms</span></div>
+                        </div>
+                    </div>
+                `;
+
+                serverList.appendChild(serverElement);
+            });
+
+            document.getElementById('up-count').textContent = upCount;
+            document.getElementById('down-count').textContent = downCount;
+        }
+
+        // Render alerts with filtering
+        function renderAlerts(filter) {
+            const alertList = document.getElementById('alert-list');
+            alertList.innerHTML = '';
+
+            const filteredAlerts = filter === 'all'
+                ? alerts
+                : alerts.filter(alert => alert.type === filter);
+
+            filteredAlerts.forEach(alert => {
+                const alertElement = document.createElement('div');
+                alertElement.className = `alert-item alert-${alert.type}`;
+
+                const time = DateTime.fromISO(alert.time).toRelative();
+
+                alertElement.innerHTML = `
+                    <div class="alert-header">
+                        <div class="alert-title">${alert.title}</div>
+                        <div class="alert-time">${time}</div>
+                    </div>
+                    <div class="alert-description">${alert.description}</div>
+                    <div class="alert-server">
+                        <i class="fas fa-server"></i> ${alert.server}
+                    </div>
+                `;
+
+                alertList.appendChild(alertElement);
+            });
+        }
+
+        // Initialize charts
+        function initializeCharts() {
+            // Resource chart (CPU/Memory)
+            const resourceCtx = document.getElementById('resourceChart').getContext('2d');
+
+            // Generate time labels for last 24 hours
+            const timeLabels = [];
+            const now = DateTime.now();
+            for (let i = 23; i >= 0; i--) {
+                const time = now.minus({ hours: i });
+                timeLabels.push(time.toFormat('HH:00'));
+            }
+
+            // Generate CPU data
+            const cpuData = timeLabels.map(() => Math.floor(Math.random() * 30) + 30);
+
+            // Generate memory data
+            const memoryData = timeLabels.map(() => Math.floor(Math.random() * 40) + 40);
+
+            resourceChart = new Chart(resourceCtx, {
+                type: 'line',
+                data: {
+                    labels: timeLabels,
+                    datasets: [
+                        {
+                            label: 'CPU Usage',
+                            data: cpuData,
+                            borderColor: '#3b82f6',
+                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            borderWidth: 2,
+                            fill: true,
+                            tension: 0.4
+                        },
+                        {
+                            label: 'Memory Usage',
+                            data: memoryData,
+                            borderColor: '#10b981',
+                            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                            borderWidth: 2,
+                            fill: true,
+                            tension: 0.4
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            labels: {
+                                color: '#94a3b8',
+                                font: {
+                                    size: 12
+                                }
+                            }
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            backgroundColor: 'rgba(30, 41, 59, 0.9)',
+                            titleColor: '#f8fafc',
+                            bodyColor: '#cbd5e1',
+                            borderColor: '#334155',
+                            borderWidth: 1
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: {
+                                color: 'rgba(148, 163, 184, 0.1)'
+                            },
+                            ticks: {
+                                color: '#94a3b8',
+                                maxTicksLimit: 12
+                            }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            max: 100,
+                            grid: {
+                                color: 'rgba(148, 163, 184, 0.1)'
+                            },
+                            ticks: {
+                                color: '#94a3b8',
+                                callback: function(value) {
+                                    return value + '%';
+                                }
+                            }
+                        }
+                    },
+                    interaction: {
+                        intersect: false,
+                        mode: 'nearest'
+                    }
+                }
+            });
+
+            // Heatmap chart
+            const heatmapCtx = document.getElementById('heatmapChart').getContext('2d');
+
+            // Generate heatmap data (7 days × 24 hours)
+            const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            const hours = Array.from({ length: 24 }, (_, i) => i.toString().padStart(2, '0') + ':00');
+
+            const heatmapData = [];
+            for (let day = 0; day < 7; day++) {
+                const dayData = [];
+                for (let hour = 0; hour < 24; hour++) {
+                    // Simulate response times (mostly good with some spikes)
+                    let responseTime;
+                    const rand = Math.random();
+                    if (rand < 0.1) {
+                        responseTime = Math.floor(Math.random() * 400) + 500; // >500ms (bad)
+                    } else if (rand < 0.3) {
+                        responseTime = Math.floor(Math.random() * 400) + 100; // 100-500ms (warning)
+                    } else {
+                        responseTime = Math.floor(Math.random() * 100); // <100ms (good)
+                    }
+                    dayData.push(responseTime);
+                }
+                heatmapData.push(dayData);
+            }
+
+            // Create colors based on response times
+            const backgroundColors = heatmapData.map(dayData =>
+                dayData.map(value => {
+                    if (value < 100) return '#10b981'; // Good
+                    if (value < 500) return '#f59e0b'; // Warning
+                    return '#ef4444'; // Bad
+                })
+            );
+
+            heatmapChart = new Chart(heatmapCtx, {
+                type: 'matrix',
+                data: {
+                    datasets: [{
+                        label: 'Response Time (ms)',
+                        data: heatmapData.flatMap((dayData, dayIndex) =>
+                            dayData.map((value, hourIndex) => ({
+                                x: hourIndex,
+                                y: dayIndex,
+                                v: value
+                            }))
+                        ),
+                        backgroundColor: backgroundColors.flat(),
+                        borderWidth: 1,
+                        borderColor: '#0f172a',
+                        width: ({chart}) => (chart.chartArea || {}).width / 24 - 2,
+                        height: ({chart}) => (chart.chartArea || {}).height / 7 - 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: function(context) {
+                                    const dayIndex = context[0].dataIndex.y;
+                                    const hourIndex = context[0].dataIndex.x;
+                                    return `${days[dayIndex]} ${hours[hourIndex]}`;
+                                },
+                                label: function(context) {
+                                    return `Response: ${context.raw.v}ms`;
+                                }
+                            },
+                            backgroundColor: 'rgba(30, 41, 59, 0.9)',
+                            titleColor: '#f8fafc',
+                            bodyColor: '#cbd5e1',
+                            borderColor: '#334155',
+                            borderWidth: 1
+                        }
+                    },
+                    scales: {
+                        x: {
+                            type: 'linear',
+                            offset: true,
+                            ticks: {
+                                stepSize: 1,
+                                callback: function(value) {
+                                    return hours[value];
+                                },
+                                color: '#94a3b8',
+                                maxTicksLimit: 12
+                            },
+                            grid: {
+                                display: false
+                            }
+                        },
+                        y: {
+                            type: 'linear',
+                            offset: true,
+                            ticks: {
+                                stepSize: 1,
+                                callback: function(value) {
+                                    return days[value];
+                                },
+                                color: '#94a3b8'
+                            },
+                            grid: {
+                                display: false
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // Setup event listeners
+        function setupEventListeners() {
+            // Refresh button
+            document.getElementById('refresh-btn').addEventListener('click', function() {
+                refreshData();
+            });
+
+            // Chart filter buttons
+            document.querySelectorAll('[data-chart]').forEach(button => {
+                button.addEventListener('click', function() {
+                    const chartType = this.getAttribute('data-chart');
+
+                    // Update active state
+                    document.querySelectorAll('[data-chart]').forEach(btn => {
+                        btn.classList.remove('active');
+                    });
+                    this.classList.add('active');
+
+                    // Update chart visibility
+                    if (resourceChart) {
+                        if (chartType === 'cpu') {
+                            resourceChart.data.datasets[0].hidden = false;
+                            resourceChart.data.datasets[1].hidden = true;
+                        } else {
+                            resourceChart.data.datasets[0].hidden = true;
+                            resourceChart.data.datasets[1].hidden = false;
+                        }
+                        resourceChart.update();
+                    }
+                });
+            });
+
+            // Alert filter buttons
+            document.querySelectorAll('[data-alert]').forEach(button => {
+                button.addEventListener('click', function() {
+                    const alertType = this.getAttribute('data-alert');
+
+                    // Update active state
+                    document.querySelectorAll('[data-alert]').forEach(btn => {
+                        btn.classList.remove('active');
+                    });
+                    this.classList.add('active');
+
+                    // Render filtered alerts
+                    renderAlerts(alertType);
+                });
+            });
+        }
+
+        // Refresh data
+        function refreshData() {
+            // Show loading state
+            const refreshBtn = document.getElementById('refresh-btn');
+            const originalText = refreshBtn.innerHTML;
+            refreshBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Refreshing...';
+            refreshBtn.disabled = true;
+
+            // Simulate API call
+            setTimeout(() => {
+                // Update server data
+                servers.forEach(server => {
+                    if (server.status !== 'down') {
+                        // Randomize CPU and memory slightly
+                        server.cpu = Math.max(5, Math.min(95, server.cpu + Math.floor(Math.random() * 20) - 10));
+                        server.memory = Math.max(10, Math.min(98, server.memory + Math.floor(Math.random() * 20) - 10));
+                        server.response = Math.max(20, Math.min(500, server.response + Math.floor(Math.random() * 100) - 50));
+
+                        // Occasionally change status
+                        if (Math.random() < 0.05) {
+                            server.status = ['up', 'warning'][Math.floor(Math.random() * 2)];
+                        }
+                    }
+                });
+
+                // Update time
+                updateCurrentTime();
+
+                // Re-render
+                renderServerStatus();
+
+                // Update chart data
+                if (resourceChart) {
+                    resourceChart.data.datasets.forEach(dataset => {
+                        const newData = dataset.data.map(() => Math.floor(Math.random() * 40) + 30);
+                        dataset.data = newData;
+                    });
+                    resourceChart.update('none');
+                }
+
+                // Reset button
+                refreshBtn.innerHTML = originalText;
+                refreshBtn.disabled = false;
+            }, 800);
+        }
+
+        // Simulate real-time data updates
+        function startDataSimulation() {
+            // Update charts every 30 seconds
+            setInterval(() => {
+                if (resourceChart) {
+                    // Add new data point and remove oldest
+                    const timeLabels = resourceChart.data.labels;
+                    const now = DateTime.now();
+
+                    // Add new time label
+                    timeLabels.push(now.toFormat('HH:00'));
+                    timeLabels.shift();
+
+                    // Update CPU data
+                    const cpuData = resourceChart.data.datasets[0].data;
+                    cpuData.push(Math.floor(Math.random() * 40) + 30);
+                    cpuData.shift();
+
+                    // Update memory data
+                    const memoryData = resourceChart.data.datasets[1].data;
+                    memoryData.push(Math.floor(Math.random() * 40) + 40);
+                    memoryData.shift();
+
+                    resourceChart.update('none');
+                }
+
+                // Occasionally add new alert
+                if (Math.random() < 0.1 && alerts.length < 15) {
+                    const alertTypes = ['critical', 'warning', 'info'];
+                    const alertServers = servers.map(s => s.name);
+                    const alertMessages = [
+                        'Unusual network traffic detected',
+                        'High disk I/O detected',
+                        'Database connection pool exhausted',
+                        'SSL certificate expiring soon',
+                        'Service restart required',
+                        'Security patch available',
+                        'Performance degradation detected'
+                    ];
+
+                    const newAlert = {
+                        id: alerts.length + 1,
+                        title: alertMessages[Math.floor(Math.random() * alertMessages.length)],
+                        description: 'Automatically generated alert for monitoring demonstration',
+                        server: alertServers[Math.floor(Math.random() * alertServers.length)],
+                        time: DateTime.now().toISO(),
+                        type: alertTypes[Math.floor(Math.random() * alertTypes.length)]
+                    };
+
+                    alerts.unshift(newAlert);
+
+                    // Keep only last 10 alerts
+                    if (alerts.length > 10) {
+                        alerts.pop();
+                    }
+
+                    // Update alert display if showing all alerts
+                    const activeFilter = document.querySelector('[data-alert].active').getAttribute('data-alert');
+                    if (activeFilter === 'all' || activeFilter === newAlert.type) {
+                        renderAlerts(activeFilter);
+                    }
+                }
+
+                // Update a random server's stats
+                const randomServer = servers[Math.floor(Math.random() * servers.length)];
+                if (randomServer.status !== 'down') {
+                    randomServer.cpu = Math.max(5, Math.min(95, randomServer.cpu + Math.floor(Math.random() * 20) - 10));
+                    randomServer.memory = Math.max(10, Math.min(98, randomServer.memory + Math.floor(Math.random() * 15) - 8));
+                    randomServer.response = Math.max(20, Math.min(500, randomServer.response + Math.floor(Math.random() * 80) - 40));
+
+                    // Re-render server status
+                    renderServerStatus();
+                }
+            }, 30000); // Update every 30 seconds
+        }
+    </script>
+</body>
+</html>

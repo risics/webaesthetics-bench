@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Logistics Route Tracking TMS</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+        #map { height: 100%; width: 100%; z-index: 10; }
+
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: 11px;
+            top: 24px;
+            bottom: -24px;
+            width: 2px;
+            background-color: #e5e7eb;
+            z-index: 0;
+        }
+        .timeline-item:last-child::before {
+            display: none;
+        }
+
+        .custom-popup .leaflet-popup-content-wrapper {
+            border-radius: 8px;
+            padding: 0;
+            overflow: hidden;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .custom-popup .leaflet-popup-content {
+            margin: 0;
+            width: 230px !important;
+        }
+        .custom-popup .leaflet-popup-tip-container {
+            margin-top: -1px;
+        }
+
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(59, 130, 246, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+        }
+
+        @keyframes pulse-red {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+
+        .marker-current {
+            animation: pulse-ring 2s infinite;
+        }
+        .marker-delay {
+            animation: pulse-red 2s infinite;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        #loading-overlay {
+            transition: opacity 0.3s;
+        }
+    </style>
+</head>
+<body class="flex flex-col bg-gray-50 text-gray-800">
+
+    <!-- Header -->
+    <header class="h-16 bg-blue-900 text-white flex items-center justify-between px-4 md:px-6 shadow-md z-30 relative shrink-0">
+        <div class="flex items-center gap-3">
+            <button id="mobile-menu-btn" class="md:hidden text-white hover:text-blue-200 focus:outline-none">
+                <i class="fa-solid fa-bars text-xl"></i>
+            </button>
+            <div class="w-8 h-8 bg-white rounded-lg flex items-center justify-center text-blue-900 shadow-sm">
+                <i class="fa-solid fa-route text-lg"></i>
+            </div>
+            <h1 class="text-xl font-bold tracking-wide hidden sm:block">LogiTrack <span class="font-light text-blue-200">TMS</span></h1>
+        </div>
+
+        <div class="flex items-center gap-5">
+            <div class="hidden md:flex items-center gap-2 text-sm text-blue-100 bg-blue-800 px-3 py-1.5 rounded-full border border-blue-700 shadow-inner">
+                <span class="w-2 h-2 rounded-full bg-green-400 animate-pulse"></span>
+                System Online
+            </div>
+            <button class="hover:text-blue-200 transition relative focus:outline-none">
+                <i class="fa-solid fa-bell"></i>
+                <span class="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-blue-900"></span>
+            </button>
+            <div class="flex items-center gap-2 cursor-pointer hover:text-blue-200 transition">
+                <div class="w-8 h-8 rounded-full bg-blue-600 border border-blue-400 flex items-center justify-center font-bold text-sm shadow-sm">JD</div>
+                <span class="font-medium hidden sm:block text-sm">John Doe</span>
+                <i class="fa-solid fa-chevron-down text-xs hidden sm:block text-blue-300"></i>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="flex flex-1 overflow-hidden relative">
+
+        <!-- Sidebar -->
+        <aside class="w-full md:w-[400px] bg-white shadow-[4px_0_24px_rgba(0,0,0,0.05)] z-20 flex flex-col absolute md:relative h-full transition-transform duration-300 transform -translate-x-full md:translate-x-0" id="sidebar">
+
+            <!-- List View -->
+            <div id="list-view" class="flex flex-col h-full w-full absolute top-0 left-0 bg-white transition-transform duration-300 z-10">
+                <div class="p-5 border-b border-gray-200 bg-white shrink-0">
+                    <h2 class="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">
+                        <i class="fa-solid fa-clipboard-list text-blue-600"></i> Active Waybills
+                    </h2>
+                    <div class="relative">
+                        <input type="text" id="search-input" placeholder="Search ID, origin or destination..." class="w-full pl-10 pr-4 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition shadow-sm">
+                        <i class="fa-solid fa-search absolute left-3.5 top-3 text-gray-400"></i>
+                    </div>
+
+                    <div class="flex gap-2 mt-4 overflow-x-auto pb-1 hide-scrollbar">
+                        <button class="filter-btn px-3.5 py-1.5 bg-blue-50 text-blue-700 text-xs font-semibold rounded-full border border-blue-100 whitespace-nowrap transition" data-filter="all">All Routes</button>
+                        <button class="filter-btn px-3.5 py-1.5 bg-white text-gray-600 text-xs font-medium rounded-full border border-gray-200 hover:bg-gray-50 whitespace-nowrap transition" data-filter="in transit">In Transit</button>
+                        <button class="filter-btn px-3.5 py-1.5 bg-white text-gray-600 text-xs font-medium rounded-full border border-gray-200 hover:bg-gray-50 whitespace-nowrap transition" data-filter="delayed">Delayed</button>
+                        <button class="filter-btn px-3.5 py-1.5 bg-white text-gray-600 text-xs font-medium rounded-full border border-gray-200 hover:bg-gray-50 whitespace-nowrap transition" data-filter="delivered">Delivered</button>
+                    </div>
+                </div>
+
+                <div class="flex-1 overflow-y-auto p-3 bg-slate-50" id="waybill-list">
+                    <!-- List items generated by JS -->
+                </div>
+            </div>
+
+            <!-- Detail View -->
+            <div id="detail-view" class="flex flex-col h-full w-full absolute top-0 left-0 bg-white transition-transform duration-300 translate-x-full z-20 shadow-[-4px_0_15px_rgba(0,0,0,0.05)]">
+
+                <!-- Detail Header -->
+                <div class="p-4 border-b border-gray-200 bg-white sticky top-0 z-10 shrink-0">
+                    <div class="flex items-center gap-3 mb-4">
+                        <button id="back-btn" class="w-8 h-8 rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-600 transition focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <i class="fa-solid fa-arrow-left"></i>
+                        </button>
+                        <div class="flex-1">
+                            <div class="flex items-center justify-between">
+                                <h2 class="text-xl font-bold text-gray-900" id="detail-id">WB-00000</h2>
+                                <span class="text-[11px] font-bold px-2.5 py-1 rounded-md tracking-wider border" id="detail-status">STATUS</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-xl p-3 border border-gray-200 shadow-sm">
+                        <div class="flex justify-between items-center mb-3">
+                            <div class="flex-1">
+                                <div class="text-[10px] uppercase font-bold text-gray-400 tracking-wider mb-1">Origin</div>
+                                <div class="text-sm font-semibold text-gray-800" id="detail-origin">City A</div>
+                            </div>
+                            <div class="px-4 text-gray-300 flex flex-col items-center">
+                                <i class="fa-solid fa-truck text-xs mb-1"></i>
+                                <div class="w-12 h-px bg-gray-200"></div>
+                            </div>
+                            <div class="flex-1 text-right">
+                                <div class="text-[10px] uppercase font-bold text-gray-400 tracking-wider mb-1">Destination</div>
+                                <div class="text-sm font-semibold text-gray-800" id="detail-destination">City B</div>
+                            </div>
+                        </div>
+
+                        <div class="border-t border-gray-100 pt-3 mt-1 flex gap-4">
+                            <div class="flex-1 flex items-center gap-2.5">
+                                <div class="w-7 h-7 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600"><i class="fa-solid fa-id-card text-xs"></i></div>
+                                <div>
+                                    <div class="text-[10px] text-gray-500 font-medium">Driver</div>
+                                    <div class="text-xs font-semibold text-gray-800 truncate" id="detail-driver">Name</div>
+                                </div>
+                            </div>
+                            <div class="flex-1 flex items-center gap-2.5">
+                                <div class="w-7 h-7 rounded-full bg-purple-50 border border-purple-100 flex items-center justify-center text-purple-600"><i class="fa-solid fa-truck-front text-xs"></i></div>
+                                <div>
+                                    <div class="text-[10px] text-gray-500 font-medium">Vehicle Plate</div>
+                                    <div class="text-xs font-semibold text-gray-800 truncate" id="detail-vehicle">Plate</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Timeline -->
+                <div class="flex-1 overflow-y-auto p-5 bg-slate-50">
+                    <h3 class="text-sm font-bold text-gray-800 mb-5 flex items-center gap-2">
+                        <i class="fa-solid fa-route text-blue-600"></i> Route Tracker
+                    </h3>
+                    <div id="route-timeline" class="relative pl-1">
+                        <!-- Timeline items generated by JS -->
+                    </div>
+                </div>
+            </div>
+
+        </aside>
+
+        <!-- Map Area -->
+        <main class="flex-1 relative bg-gray-200">
+
+            <!-- Map View Controls -->
+            <div class="absolute top-4 right-4 z-[400] bg-white rounded-lg shadow-md overflow-hidden flex flex-col sm:flex-row border border-gray-200">
+                <button class="map-view-btn px-4 py-2 bg-blue-50 text-blue-700 font-semibold text-xs sm:text-sm border-b sm:border-b-0 sm:border-r border-gray-200 hover:bg-blue-100 transition focus:outline-none" data-layer="streets">
+                    <i class="fa-solid fa-map mr-1.5 hidden sm:inline"></i> Streets
+                </button>
+                <button class="map-view-btn px-4 py-2 bg-white text-gray-600 font-semibold text-xs sm:text-sm border-b sm:border-b-0 sm:border-r border-gray-200 hover:bg-gray-50 transition focus:outline-none" data-layer="satellite">
+                    <i class="fa-solid fa-satellite mr-1.5 hidden sm:inline"></i> Satellite
+                </button>
+                <button class="map-view-btn px-4 py-2 bg-white text-gray-600 font-semibold text-xs sm:text-sm hover:bg-gray-50 transition focus:outline-none" data-layer="dark">
+                    <i class="fa-solid fa-moon mr-1.5 hidden sm:inline"></i> Dark
+                </button>
+            </div>
+
+            <!-- Map Tools -->
+            <div class="absolute bottom-6 right-4 z-[400] flex flex-col gap-2">
+                <button id="reset-map-btn" class="w-10 h-10 bg-white rounded-full shadow-md flex items-center justify-center text-gray-600 hover:text-blue-600 hover:bg-blue-50 transition border border-gray-200 focus:outline-none" title="Reset View">
+                    <i class="fa-solid fa-crosshairs"></i>
+                </button>
+            </div>
+
+            <div id="map"></div>
+
+            <!-- Loading Overlay -->
+            <div id="loading-overlay" class="absolute inset-0 bg-white/80 backdrop-blur-sm z-[500] flex flex-col items-center justify-center">
+                <div class="w-12 h-12 border-4 border-blue-100 border-t-blue-600 rounded-full animate-spin mb-4 shadow-sm"></div>
+                <div class="text-blue-800 font-semibold tracking-wide">Loading Tracking Data...</div>
+            </div>
+        </main>
+
+        <!-- Mobile Sidebar Overlay -->
+        <div id="sidebar-overlay" class="absolute inset-0 bg-slate-900/40 z-10 hidden md:hidden transition-opacity opacity-0 backdrop-blur-sm"></div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // Dummy Data
+        const waybills = [
+            {
+                id: "WB-100452",
+                status: "In Transit",
+                statusColor: "bg-blue-50 text-blue-700 border-blue-200",
+                origin: "New York, NY",
+                destination: "Chicago, IL",
+                driver: "Michael Smith",
+                vehicle: "Volvo VNL (XYZ-123)",
+                nodes: [
+                    { name: "Warehouse Dispatch", location: "New York, NY", lat: 40.7128, lng: -74.0060, time: "Oct 24, 08:00 AM", status: "completed", type: "origin" },
+                    { name: "Sorting Center", location: "Philadelphia, PA", lat: 39.9526, lng: -75.1652, time: "Oct 24, 02:30 PM", status: "completed", type: "checkpoint" },
+                    { name: "Weigh Station", location: "Pittsburgh, PA", lat: 40.4406, lng: -79.9959, time: "Oct 25, 09:15 AM", status: "completed", type: "checkpoint" },
+                    { name: "Highway Transit", location: "Cleveland, OH", lat: 41.4993, lng: -81.6944, time: "Oct 25, 02:45 PM", status: "current", type: "transit" },
+                    { name: "Destination Hub", location: "Chicago, IL", lat: 41.8781, lng: -87.6298, time: "Est. Oct 26, 10:00 AM", status: "pending", type: "destination" }
+                ]
+            },
+            {
+                id: "WB-100453",
+                status: "Delivered",
+                statusColor: "bg-green-50 text-green-700 border-green-200",
+                origin: "Los Angeles, CA",
+                destination: "San Francisco, CA",
+                driver: "Sarah Johnson",
+                vehicle: "Cascadia (ABC-987)",
+                nodes: [
+                    { name: "Pickup Location", location: "Los Angeles, CA", lat: 34.0522, lng: -118.2437, time: "Oct 22, 10:00 AM", status: "completed", type: "origin" },
+                    { name: "Sorting Facility", location: "Bakersfield, CA", lat: 35.3733, lng: -119.0187, time: "Oct 22, 02:00 PM", status: "completed", type: "checkpoint" },
+                    { name: "Distribution Center", location: "San Jose, CA", lat: 37.3382, lng: -121.8863, time: "Oct 23, 08:30 AM", status: "completed", type: "checkpoint" },
+                    { name: "Delivered", location: "San Francisco, CA", lat: 37.7749, lng: -122.4194, time: "Oct 23, 11:45 AM", status: "completed", type: "destination" }
+                ]
+            },
+            {
+                id: "WB-100454",
+                status: "Delayed",
+                statusColor: "bg-red-50 text-red-700 border-red-200",
+                origin: "Miami, FL",
+                destination: "Atlanta, GA",
+                driver: "David Chen",
+                vehicle: "Peterbilt 579 (DEF-456)",
+                nodes: [
+                    { name: "Port Pickup", location: "Miami, FL", lat: 25.7617, lng: -80.1918, time: "Oct 25, 07:00 AM", status: "completed", type: "origin" },
+                    { name: "Inspection Check", location: "Orlando, FL", lat: 28.5383, lng: -81.3792, time: "Oct 25, 01:00 PM", status: "completed", type: "checkpoint" },
+                    { name: "Weather Delay", location: "Jacksonville, FL", lat: 30.3322, lng: -81.6557, time: "Oct 25, 05:30 PM", status: "current", type: "delay" },
+                    { name: "Destination Hub", location: "Atlanta, GA", lat: 33.7490, lng: -84.3880, time: "Est. Oct 27, 09:00 AM", status: "pending", type: "destination" }
+                ]
+            },
+            {
+                id: "WB-100455",
+                status: "Pending",
+                statusColor: "bg-yellow-50 text-yellow-700 border-yellow-200",
+                origin: "Seattle, WA",
+                destination: "Denver, CO",
+                driver: "James Wilson",
+                vehicle: "Kenworth T680 (GHI-789)",
+                nodes: [
+                    { name: "Warehouse Dispatch", location: "Seattle, WA", lat: 47.6062, lng: -122.3321, time: "Scheduled: Oct 27", status: "current", type: "origin" },
+                    { name: "Transit Station", location: "Boise, ID", lat: 43.6150, lng: -116.2023, time: "Est. Oct 28", status: "pending", type: "checkpoint" },
+                    { name: "Destination Hub", location: "Denver, CO", lat: 39.7392, lng: -104.9903, time: "Est. Oct 29", status: "pending", type: "destination" }
+                ]
+            }
+        ];
+
+        // Map State
+        let map;
+        const layers = {};
+        let currentMarkers = [];
+        let currentPolyline = null;
+        let activeFilter = 'all';
+
+        // Initialize Map
+        function initMap() {
+            map = L.map('map', { zoomControl: false }).setView([39.8283, -98.5795], 4);
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+            layers.streets = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                maxZoom: 19,
+                attribution: '&copy; OpenStreetMap &copy; CARTO'
+            });
+
+            layers.satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: '&copy; Esri'
+            });
+
+            layers.dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; OpenStreetMap &copy; CARTO'
+            });
+
+            layers.streets.addTo(map);
+
+            setTimeout(() => {
+                const overlay = document.getElementById('loading-overlay');
+                overlay.style.opacity = '0';
+                setTimeout(() => overlay.remove(), 300);
+            }, 600);
+        }
+
+        // Handle View Switching
+        document.querySelectorAll('.map-view-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const target = e.currentTarget;
+                document.querySelectorAll('.map-view-btn').forEach(b => {
+                    b.classList.remove('bg-blue-50', 'text-blue-700');
+                    b.classList.add('bg-white', 'text-gray-600');
+                });
+                target.classList.remove('bg-white', 'text-gray-600');
+                target.classList.add('bg-blue-50', 'text-blue-700');
+
+                const layerName = target.getAttribute('data-layer');
+                Object.values(layers).forEach(layer => map.removeLayer(layer));
+                layers[layerName].addTo(map);
+            });
+        });
+
+        // DOM Setup
+        const listContainer = document.getElementById('waybill-list');
+        const searchInput = document.getElementById('search-input');
+        const listView = document.getElementById('list-view');
+        const detailView = document.getElementById('detail-view');
+        const sidebar = document.getElementById('sidebar');
+        const sidebarOverlay = document.getElementById('sidebar-overlay');
+        const filterBtns = document.querySelectorAll('.filter-btn');
+
+        // Render List
+        function renderList(searchQuery = '') {
+            listContainer.innerHTML = '';
+
+            const filtered = waybills.filter(wb => {
+                const matchesSearch = wb.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                                      wb.origin.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                                      wb.destination.toLowerCase().includes(searchQuery.toLowerCase());
+
+                const matchesFilter = activeFilter === 'all' || wb.status.toLowerCase() === activeFilter;
+
+                return matchesSearch && matchesFilter;
+            });
+
+            if (filtered.length === 0) {
+                listContainer.innerHTML = `
+                    <div class="flex flex-col items-center justify-center py-12 text-gray-400">
+                        <i class="fa-solid fa-truck-ramp-box text-4xl mb-4 text-gray-300"></i>
+                        <p class="text-sm font-medium">No active waybills found.</p>
+                        <p class="text-xs mt-1">Try adjusting your filters or search term.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            filtered.forEach(wb => {
+                const item = document.createElement('div');
+                item.className = 'p-4 mb-3 border border-gray-200 rounded-xl bg-white hover:border-blue-300 hover:shadow-md cursor-pointer transition-all duration-200 group';
+                item.innerHTML = `
+                    <div class="flex justify-between items-center mb-3.5">
+                        <div class="font-bold text-gray-900 group-hover:text-blue-600 transition-colors">${wb.id}</div>
+                        <span class="text-[10px] px-2.5 py-0.5 border rounded-full font-bold uppercase tracking-wider ${wb.statusColor}">${wb.status}</span>
+                    </div>
+                    <div class="relative pl-7 before:content-[''] before:absolute before:left-[11px] before:top-[14px] before:bottom-[10px] before:w-[2px] before:bg-gray-200">
+                        <div class="text-xs text-gray-700 relative mb-3">
+                            <div class="absolute -left-[28px] top-1 w-3 h-3 rounded-full bg-blue-50 border-2 border-blue-500 z-10 shadow-sm"></div>
+                            <span class="font-bold text-gray-400 uppercase tracking-wider text-[9px] block mb-0.5">Origin</span>
+                            <span class="font-medium truncate block text-sm">${wb.origin}</span>
+                        </div>
+                        <div class="text-xs text-gray-700 relative">
+                            <div class="absolute -left-[28px] top-1 w-3 h-3 rounded-full bg-green-50 border-2 border-green-500 z-10 shadow-sm"></div>
+                            <span class="font-bold text-gray-400 uppercase tracking-wider text-[9px] block mb-0.5">Destination</span>
+                            <span class="font-medium truncate block text-sm">${wb.destination}</span>
+                        </div>
+                    </div>
+                `;
+                item.addEventListener('click', () => showDetail(wb));
+                listContainer.appendChild(item);
+            });
+        }
+
+        // Map Icon Config
+        const iconStyles = {
+            origin: { icon: 'fa-building', color: 'text-blue-600', border: 'border-blue-200', bg: 'bg-white' },
+            destination: { icon: 'fa-flag-checkered', color: 'text-green-600', border: 'border-green-200', bg: 'bg-white' },
+            checkpoint: { icon: 'fa-warehouse', color: 'text-gray-500', border: 'border-gray-200', bg: 'bg-white' },
+            transit: { icon: 'fa-truck', color: 'text-white', border: 'border-blue-600', bg: 'bg-blue-600' },
+            delay: { icon: 'fa-triangle-exclamation', color: 'text-white', border: 'border-red-500', bg: 'bg-red-500' }
+        };
+
+        function clearMap() {
+            currentMarkers.forEach(m => map.removeLayer(m));
+            currentMarkers = [];
+            if (currentPolyline) {
+                map.removeLayer(currentPolyline);
+                currentPolyline = null;
+            }
+        }
+
+        // Render Details View
+        function showDetail(wb) {
+            listView.classList.add('-translate-x-full');
+            detailView.classList.remove('translate-x-full');
+
+            document.getElementById('detail-id').textContent = wb.id;
+            const statusEl = document.getElementById('detail-status');
+            statusEl.textContent = wb.status;
+            statusEl.className = `text-[10px] font-bold px-2 py-0.5 border rounded-md uppercase tracking-wider ${wb.statusColor}`;
+
+            document.getElementById('detail-origin').textContent = wb.origin;
+            document.getElementById('detail-destination').textContent = wb.destination;
+            document.getElementById('detail-driver').textContent = wb.driver;
+            document.getElementById('detail-vehicle').textContent = wb.vehicle;
+
+            const timelineContainer = document.getElementById('route-timeline');
+            timelineContainer.innerHTML = '';
+            clearMap();
+
+            const latlngs = [];
+            const bounds = L.latLngBounds();
+
+            wb.nodes.forEach((node, index) => {
+                const style = iconStyles[node.type] || iconStyles.checkpoint;
+                const isCurrent = node.status === 'current';
+                const isCompleted = node.status === 'completed';
+                const isDelay = node.type === 'delay';
+
+                // Timeline
+                let dotClass = "w-6 h-6 rounded-full border-2 flex items-center justify-center bg-white z-10 shadow-sm ";
+                if (isCurrent && isDelay) dotClass += "border-red-500 text-red-500 marker-delay";
+                else if (isCurrent) dotClass += "border-blue-600 text-blue-600 bg-blue-50 marker-current";
+                else if (isCompleted) dotClass += "border-blue-400 text-blue-500";
+                else dotClass += "border-gray-200 text-gray-300";
+
+                const item = document.createElement('div');
+                item.className = 'relative flex gap-4 pb-6 timeline-item cursor-pointer group';
+                item.innerHTML = `
+                    <div class="${dotClass} transition-colors group-hover:border-blue-400">
+                        <i class="fa-solid ${style.icon} text-[10px]"></i>
+                    </div>
+                    <div class="flex-1 -mt-1 bg-white p-3 border border-gray-100 rounded-lg shadow-sm group-hover:shadow-md group-hover:border-blue-200 transition-all">
+                        <div class="flex justify-between items-start mb-1.5">
+                            <h4 class="text-sm font-bold ${isCurrent ? (isDelay ? 'text-red-700' : 'text-blue-700') : 'text-gray-800'}">${node.name}</h4>
+                            <span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${isCurrent ? (isDelay ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-blue-50 text-blue-700 border border-blue-200') : (isCompleted ? 'bg-gray-50 text-gray-600 border border-gray-200' : 'bg-gray-50 text-gray-400 border border-gray-100')}">
+                                ${node.status}
+                            </span>
+                        </div>
+                        <div class="text-xs text-gray-500 flex items-center gap-2 mb-1">
+                            <i class="fa-regular fa-clock w-3 text-center text-gray-400"></i> ${node.time}
+                        </div>
+                        <div class="text-xs text-gray-500 flex items-center gap-2">
+                            <i class="fa-solid fa-location-dot w-3 text-center text-gray-400"></i> ${node.location}
+                        </div>
+                    </div>
+                `;
+                timelineContainer.appendChild(item);
+
+                // Map Data
+                latlngs.push([node.lat, node.lng]);
+                bounds.extend([node.lat, node.lng]);
+
+                // Marker
+                let animClass = (isCurrent && isDelay) ? 'marker-delay' : (isCurrent ? 'marker-current' : '');
+                const markerHtml = `
+                    <div class="w-8 h-8 rounded-full shadow-md flex items-center justify-center border-2 ${style.bg} ${style.border} ${style.color} ${animClass} transition-transform hover:scale-110">
+                        <i class="fa-solid ${style.icon} text-sm"></i>
+                    </div>
+                `;
+
+                const markerIcon = L.divIcon({ html: markerHtml, className: '', iconSize: [32, 32], iconAnchor: [16, 16], popupAnchor: [0, -18] });
+                const marker = L.marker([node.lat, node.lng], {icon: markerIcon, zIndexOffset: isCurrent ? 1000 : 0}).addTo(map);
+
+                const popupStyle = isDelay ? 'bg-red-50 text-red-800 border-red-100' : (isCurrent ? 'bg-blue-50 text-blue-800 border-blue-100' : 'bg-gray-50 text-gray-800 border-gray-200');
+                const popupContent = `
+                    <div class="bg-white">
+                        <div class="px-3 py-2.5 border-b ${popupStyle} font-bold text-sm flex items-center gap-2">
+                            <i class="fa-solid ${style.icon}"></i> ${node.name}
+                        </div>
+                        <div class="p-3 text-xs text-gray-600 space-y-2">
+                            <div><span class="uppercase tracking-wider text-[9px] font-bold text-gray-400 block mb-0.5">Status</span><span class="font-medium text-gray-800">${node.status.toUpperCase()}</span></div>
+                            <div><span class="uppercase tracking-wider text-[9px] font-bold text-gray-400 block mb-0.5">Time</span><span class="font-medium text-gray-800">${node.time}</span></div>
+                            <div><span class="uppercase tracking-wider text-[9px] font-bold text-gray-400 block mb-0.5">Location</span><span class="font-medium text-gray-800">${node.location}</span></div>
+                        </div>
+                    </div>
+                `;
+
+                marker.bindPopup(popupContent, {className: 'custom-popup'});
+                currentMarkers.push(marker);
+
+                item.addEventListener('click', () => {
+                    map.flyTo([node.lat, node.lng], 12, { duration: 0.8 });
+                    marker.openPopup();
+                });
+            });
+
+            // Path Line
+            currentPolyline = L.polyline(latlngs, { color: '#3b82f6', weight: 4, opacity: 0.8, lineCap: 'round', lineJoin: 'round', dashArray: '1, 10' }).addTo(map);
+            if (latlngs.length > 0) map.fitBounds(bounds, { padding: [50, 50], maxZoom: 8 });
+
+            if (window.innerWidth < 768) closeMobileSidebar();
+        }
+
+        // Global Overview
+        function showAllWaybillsOverview() {
+            clearMap();
+            const bounds = L.latLngBounds();
+            let hasMarkers = false;
+
+            waybills.forEach(wb => {
+                let activeNode = wb.nodes.find(n => n.status === 'current') || wb.nodes[wb.nodes.length - 1];
+
+                if (activeNode) {
+                    const isDelay = activeNode.type === 'delay';
+                    const isDelivered = wb.status === 'Delivered';
+
+                    let bgClass = isDelay ? 'bg-red-500 border-red-200' : (isDelivered ? 'bg-green-500 border-green-200' : 'bg-blue-600 border-blue-200');
+                    let iconClass = isDelivered ? 'fa-check' : 'fa-truck-fast';
+                    let animClass = isDelivered ? '' : (isDelay ? 'marker-delay' : 'marker-current');
+
+                    const markerHtml = `
+                        <div class="w-10 h-10 rounded-full shadow-lg flex items-center justify-center border-2 text-white ${bgClass} ${animClass} cursor-pointer transition-transform hover:scale-110">
+                            <i class="fa-solid ${iconClass} text-sm"></i>
+                        </div>
+                    `;
+
+                    const markerIcon = L.divIcon({ html: markerHtml, className: '', iconSize: [40, 40], iconAnchor: [20, 20], popupAnchor: [0, -22] });
+                    const marker = L.marker([activeNode.lat, activeNode.lng], {icon: markerIcon}).addTo(map);
+
+                    const popupContent = `
+                        <div class="bg-white w-60">
+                            <div class="px-3 py-2.5 border-b border-gray-100 bg-gray-50 text-gray-900 font-bold text-sm flex items-center justify-between">
+                                ${wb.id}
+                                <span class="${wb.statusColor} px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider border">${wb.status}</span>
+                            </div>
+                            <div class="p-3 text-xs text-gray-600">
+                                <div class="mb-2">
+                                    <span class="block text-[10px] text-gray-400 uppercase font-bold tracking-wider mb-0.5">Route</span>
+                                    <span class="font-medium text-gray-800">${wb.origin} <i class="fa-solid fa-arrow-right text-[10px] mx-1 text-gray-300"></i> ${wb.destination}</span>
+                                </div>
+                                <div class="mb-3">
+                                    <span class="block text-[10px] text-gray-400 uppercase font-bold tracking-wider mb-0.5">Current Status</span>
+                                    <span class="font-medium text-gray-800"><i class="fa-solid fa-location-dot text-blue-500 mr-1"></i> ${activeNode.location}</span>
+                                </div>
+                                <button class="w-full py-2 bg-blue-600 text-white rounded-md font-medium shadow-sm hover:bg-blue-700 transition focus:outline-none" onclick="selectWaybillFromMap('${wb.id}')">View Tracking Details</button>
+                            </div>
+                        </div>
+                    `;
+
+                    marker.bindPopup(popupContent, {className: 'custom-popup'});
+                    currentMarkers.push(marker);
+                    bounds.extend([activeNode.lat, activeNode.lng]);
+                    hasMarkers = true;
+                }
+            });
+
+            if (hasMarkers) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 6 });
+            else map.setView([39.8283, -98.5795], 4);
+        }
+
+        window.selectWaybillFromMap = function(id) {
+            const wb = waybills.find(w => w.id === id);
+            if (wb) {
+                map.closePopup();
+                if (window.innerWidth < 768) openMobileSidebar();
+                showDetail(wb);
+            }
+        }
+
+        // Mobile Handlers
+        function openMobileSidebar() {
+            sidebar.classList.remove('-translate-x-full');
+            sidebarOverlay.classList.remove('hidden');
+            setTimeout(() => sidebarOverlay.classList.remove('opacity-0'), 10);
+        }
+
+        function closeMobileSidebar() {
+            sidebar.classList.add('-translate-x-full');
+            sidebarOverlay.classList.add('opacity-0');
+            setTimeout(() => sidebarOverlay.classList.add('hidden'), 300);
+        }
+
+        // Events
+        searchInput.addEventListener('input', (e) => renderList(e.target.value));
+
+        filterBtns.forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                filterBtns.forEach(b => {
+                    b.classList.remove('bg-blue-50', 'text-blue-700', 'font-semibold');
+                    b.classList.add('bg-white', 'text-gray-600', 'font-medium');
+                });
+                e.target.classList.remove('bg-white', 'text-gray-600', 'font-medium');
+                e.target.classList.add('bg-blue-50', 'text-blue-700', 'font-semibold');
+
+                activeFilter = e.target.getAttribute('data-filter');
+                renderList(searchInput.value);
+            });
+        });
+
+        document.getElementById('back-btn').addEventListener('click', () => {
+            detailView.classList.add('translate-x-full');
+            listView.classList.remove('-translate-x-full');
+            showAllWaybillsOverview();
+        });
+
+        document.getElementById('mobile-menu-btn').addEventListener('click', openMobileSidebar);
+        sidebarOverlay.addEventListener('click', closeMobileSidebar);
+
+        document.getElementById('reset-map-btn').addEventListener('click', () => {
+            if (!detailView.classList.contains('translate-x-full') && currentPolyline) {
+                map.fitBounds(currentPolyline.getBounds(), { padding: [50, 50], maxZoom: 8 });
+            } else {
+                showAllWaybillsOverview();
+            }
+        });
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initMap();
+            renderList();
+            setTimeout(showAllWaybillsOverview, 500);
+        });
+
+        window.addEventListener('resize', () => {
+            if (map) {
+                map.invalidateSize();
+                if (window.innerWidth >= 768) {
+                    sidebar.classList.remove('-translate-x-full');
+                    sidebarOverlay.classList.add('hidden', 'opacity-0');
+                } else if (!sidebarOverlay.classList.contains('hidden') === false) {
+                    sidebar.classList.add('-translate-x-full');
+                }
+            }
+        });
+
+    </script>
+</body>
+</html>

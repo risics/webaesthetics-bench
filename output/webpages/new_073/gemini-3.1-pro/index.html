@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebDB Studio - 数据库查询界面</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- CodeMirror CSS -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/codemirror.min.css">
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/theme/idea.min.css">
+
+    <!-- CodeMirror JS -->
+    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/codemirror.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/mode/sql/sql.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/addon/selection/active-line.min.js"></script>
+
+    <style>
+        /* 全局滚动条样式 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            overflow: hidden; /* 防止整个页面滚动，由内部区域控制 */
+        }
+
+        /* CodeMirror 覆盖样式 */
+        .CodeMirror {
+            height: 100% !important;
+            font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+            font-size: 14px;
+            line-height: 1.5;
+            border: none;
+        }
+        .cm-s-idea span.cm-keyword { color: #0000ff; font-weight: bold; }
+
+        /* 树形组件样式 */
+        .tree-node {
+            cursor: pointer;
+            user-select: none;
+            padding: 4px 8px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            color: #334155;
+            transition: background 0.2s;
+        }
+        .tree-node:hover {
+            background-color: #e2e8f0;
+        }
+        .tree-icon {
+            width: 20px;
+            text-align: center;
+            margin-right: 6px;
+        }
+
+        /* 表格排序图标动画 */
+        .sort-icon {
+            transition: transform 0.2s;
+        }
+        .sort-icon.asc {
+            transform: rotate(180deg);
+        }
+
+        /* Splitter resizer (模拟) */
+        .resizer {
+            height: 4px;
+            background: #cbd5e1;
+            cursor: row-resize;
+            transition: background 0.2s;
+        }
+        .resizer:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 h-screen flex flex-col">
+
+<div id="app" class="h-full flex flex-col">
+    <!-- 顶部导航栏 -->
+    <header class="bg-blue-800 text-white shadow flex items-center justify-between px-4 py-2 shrink-0 z-10">
+        <div class="flex items-center gap-2 text-lg font-bold">
+            <i class="fas fa-database text-blue-300"></i> WebDB Studio
+        </div>
+        <div class="text-sm text-blue-200">
+            <span>当前连接: Localhost PostgreSQL</span>
+        </div>
+    </header>
+
+    <!-- 主体区域 -->
+    <main class="flex-1 flex overflow-hidden">
+
+        <!-- 左侧边栏：数据库对象树 -->
+        <aside class="w-64 bg-white border-r border-gray-300 flex flex-col shrink-0 shadow-sm z-0">
+            <div class="p-3 bg-gray-50 border-b border-gray-200 font-semibold text-gray-700 flex justify-between items-center">
+                <span>对象资源管理器</span>
+                <button @click="refreshTree" class="text-gray-500 hover:text-blue-600" title="刷新">
+                    <i class="fas fa-sync-alt" :class="{'animate-spin': isRefreshing}"></i>
+                </button>
+            </div>
+            <div class="flex-1 overflow-y-auto p-2 text-sm">
+                <!-- 遍历数据库 -->
+                <div v-for="db in databases" :key="db.name" class="mb-1">
+                    <div class="tree-node font-medium" @click="db.expanded = !db.expanded">
+                        <i class="fas fa-chevron-right text-xs text-gray-400 w-4 transition-transform" :class="{'rotate-90': db.expanded}"></i>
+                        <i class="fas fa-database tree-icon text-blue-600"></i>
+                        {{ db.name }}
+                    </div>
+                    <!-- 遍历表 -->
+                    <ul v-show="db.expanded" class="pl-5 mt-1">
+                        <li v-for="table in db.tables" :key="table.name">
+                            <div class="tree-node" @click="table.expanded = !table.expanded" @dblclick="insertTextToEditor(table.name)">
+                                <i class="fas fa-caret-right text-xs text-gray-400 w-4 transition-transform" :class="{'rotate-90': table.expanded}"></i>
+                                <i class="fas fa-table tree-icon text-gray-500"></i>
+                                {{ table.name }}
+                            </div>
+                            <!-- 遍历列 -->
+                            <ul v-show="table.expanded" class="pl-6 mt-1 mb-2 border-l border-gray-200 ml-2">
+                                <li v-for="col in table.columns" :key="col.name" class="flex items-center text-gray-500 py-1 pl-2 hover:bg-gray-100 rounded cursor-pointer" @dblclick="insertTextToEditor(col.name)">
+                                    <i class="fas fa-columns text-xs w-4 mr-1" :class="col.isKey ? 'text-yellow-500' : 'text-gray-400'"></i>
+                                    <span class="truncate" :title="col.name">{{ col.name }}</span>
+                                    <span class="ml-auto text-xs text-gray-400 scale-90">{{ col.type }}</span>
+                                </li>
+                            </ul>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </aside>
+
+        <!-- 右侧工作区 -->
+        <section class="flex-1 flex flex-col overflow-hidden bg-gray-50">
+
+            <!-- 多标签页 -->
+            <div class="flex bg-gray-200 border-b border-gray-300 pt-1 px-1 shrink-0 overflow-x-auto no-scrollbar">
+                <div v-for="tab in tabs" :key="tab.id"
+                     @click="switchTab(tab.id)"
+                     class="group flex items-center max-w-[200px] min-w-[120px] px-3 py-1.5 mr-1 cursor-pointer rounded-t-md text-sm border border-b-0 transition-colors"
+                     :class="activeTabId === tab.id ? 'bg-white border-gray-300 text-blue-700 font-medium z-10 relative' : 'bg-gray-100 border-transparent text-gray-600 hover:bg-gray-50'">
+                    <i class="fas fa-terminal text-xs mr-2" :class="activeTabId === tab.id ? 'text-blue-500' : 'text-gray-400'"></i>
+                    <span class="truncate flex-1">{{ tab.title }}</span>
+                    <!-- 关闭按钮 -->
+                    <button @click.stop="closeTab(tab.id)" class="ml-2 text-gray-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <i class="fas fa-times"></i>
+                    </button>
+                    <!-- 激活状态底边白线遮盖 -->
+                    <div v-if="activeTabId === tab.id" class="absolute bottom-[-1px] left-0 w-full h-[2px] bg-white"></div>
+                </div>
+                <!-- 新增标签按钮 -->
+                <button @click="addTab" class="px-3 py-1.5 text-gray-500 hover:text-blue-600 hover:bg-gray-300 rounded-t-md transition-colors" title="新建查询">
+                    <i class="fas fa-plus"></i>
+                </button>
+            </div>
+
+            <!-- 工具栏 -->
+            <div class="bg-white px-4 py-2 flex gap-2 border-b border-gray-200 shrink-0 shadow-sm relative z-0">
+                <button @click="executeQuery" class="px-4 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded text-sm shadow-sm transition-colors flex items-center gap-2 disabled:opacity-50" :disabled="isExecuting">
+                    <i class="fas" :class="isExecuting ? 'fa-spinner fa-spin' : 'fa-play'"></i>
+                    {{ isExecuting ? '执行中...' : '执行 (F5)' }}
+                </button>
+                <button @click="formatSql" class="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 rounded text-sm transition-colors flex items-center gap-2" title="格式化选中/所有代码 (Ctrl+Shift+F)">
+                    <i class="fas fa-align-left"></i> 格式化
+                </button>
+                <div class="w-px h-6 bg-gray-300 my-auto mx-1"></div>
+                <button @click="clearEditor" class="px-3 py-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded text-sm transition-colors" title="清空编辑器">
+                    <i class="fas fa-eraser"></i> 清空
+                </button>
+            </div>
+
+            <!-- SQL 编辑器区域 (Flex-1) -->
+            <div class="flex-1 relative bg-white" style="min-height: 150px;">
+                <textarea id="sql-editor" class="hidden"></textarea>
+            </div>
+
+            <!-- 分隔条 (视觉效果，简单起见采用固定比例或可使用CSS resize) -->
+            <div class="h-1 bg-gray-300 cursor-ns-resize hover:bg-blue-400 transition-colors shrink-0" @mousedown="startResize"></div>
+
+            <!-- 结果展示区域 (默认高度 40%) -->
+            <div class="bg-white flex flex-col shrink-0" :style="{ height: resultsHeight + 'px', minHeight: '100px' }">
+
+                <!-- 结果面板 Tab -->
+                <div class="flex items-center px-4 py-1 bg-gray-100 border-b border-gray-200 text-sm font-medium text-gray-600 shrink-0">
+                    <div class="px-2 py-1 border-b-2 border-blue-500 text-blue-700 cursor-pointer">
+                        <i class="fas fa-table mr-1"></i> 数据结果
+                    </div>
+                    <div class="px-2 py-1 border-b-2 border-transparent hover:border-gray-300 cursor-pointer text-gray-500 ml-4">
+                        <i class="fas fa-info-circle mr-1"></i> 消息
+                    </div>
+
+                    <div class="ml-auto text-xs text-gray-400 flex items-center gap-4">
+                        <span v-if="activeTab && activeTab.executionTime !== null">
+                            <i class="fas fa-clock"></i> 耗时: {{ activeTab.executionTime }} ms
+                        </span>
+                        <span v-if="activeTab && activeTab.results">
+                            <i class="fas fa-list-ol"></i> 行数: {{ activeTab.results.length }}
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 结果表格 -->
+                <div class="flex-1 overflow-auto relative bg-white">
+                    <div v-if="!activeTab || (!activeTab.results && !activeTab.error)" class="absolute inset-0 flex items-center justify-center text-gray-400">
+                        <div class="text-center">
+                            <i class="fas fa-play-circle text-4xl mb-2 opacity-50"></i>
+                            <p>输入 SQL 并点击执行按钮以查看结果</p>
+                        </div>
+                    </div>
+
+                    <div v-else-if="activeTab.error" class="p-4 text-red-600 font-mono text-sm bg-red-50 h-full">
+                        <div class="font-bold mb-2"><i class="fas fa-exclamation-triangle"></i> SQL 执行错误:</div>
+                        {{ activeTab.error }}
+                    </div>
+
+                    <table v-else-if="activeTab.results && activeTab.results.length > 0" class="min-w-full divide-y divide-gray-300">
+                        <thead class="bg-gray-50 sticky top-0 z-10">
+                            <tr>
+                                <!-- 序号列 -->
+                                <th scope="col" class="w-12 px-3 py-2 text-center text-xs font-semibold text-gray-500 border-b border-r border-gray-200 bg-gray-100">
+                                    #
+                                </th>
+                                <!-- 数据列 -->
+                                <th v-for="col in activeTab.columns" :key="col"
+                                    @click="sortBy(col)"
+                                    scope="col" class="px-4 py-2 text-left text-xs font-semibold text-gray-700 border-b border-r border-gray-200 bg-gray-100 cursor-pointer hover:bg-gray-200 whitespace-nowrap select-none">
+                                    <div class="flex items-center justify-between">
+                                        <span>{{ col }}</span>
+                                        <i v-if="activeTab.sortCol === col" class="fas fa-arrow-down sort-icon text-blue-500 ml-2" :class="{'asc': activeTab.sortAsc}"></i>
+                                        <i v-else class="fas fa-sort text-gray-300 ml-2 opacity-0 group-hover:opacity-100"></i>
+                                    </div>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200 bg-white font-mono text-sm">
+                            <tr v-for="(row, index) in activeTab.results" :key="index" class="hover:bg-blue-50">
+                                <td class="px-3 py-1.5 whitespace-nowrap text-center text-gray-400 border-r border-gray-200 bg-gray-50">
+                                    {{ index + 1 }}
+                                </td>
+                                <td v-for="col in activeTab.columns" :key="col" class="px-4 py-1.5 whitespace-nowrap text-gray-800 border-r border-gray-200 max-w-xs truncate" :title="row[col]">
+                                    <span v-if="row[col] === null" class="italic text-gray-400">NULL</span>
+                                    <span v-else>{{ row[col] }}</span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <div v-else class="absolute inset-0 flex items-center justify-center text-gray-500 bg-gray-50">
+                        <i class="fas fa-check-circle text-green-500 mr-2"></i> 命令已成功执行，但未返回任何数据。
+                    </div>
+                </div>
+
+            </div>
+        </section>
+    </main>
+</div>
+
+<script>
+    const { createApp, ref, computed, onMounted, nextTick } = Vue;
+
+    // 模拟数据库结构数据
+    const mockDatabases = [
+        {
+            name: 'ecommerce_db',
+            expanded: true,
+            tables: [
+                {
+                    name: 'users', expanded: false,
+                    columns: [
+                        { name: 'id', type: 'integer', isKey: true },
+                        { name: 'username', type: 'varchar(50)', isKey: false },
+                        { name: 'email', type: 'varchar(100)', isKey: false },
+                        { name: 'password_hash', type: 'varchar(255)', isKey: false },
+                        { name: 'created_at', type: 'timestamp', isKey: false }
+                    ]
+                },
+                {
+                    name: 'orders', expanded: false,
+                    columns: [
+                        { name: 'id', type: 'integer', isKey: true },
+                        { name: 'user_id', type: 'integer', isKey: false },
+                        { name: 'total_amount', type: 'decimal(10,2)', isKey: false },
+                        { name: 'status', type: 'varchar(20)', isKey: false },
+                        { name: 'order_date', type: 'timestamp', isKey: false }
+                    ]
+                },
+                {
+                    name: 'products', expanded: false,
+                    columns: [
+                        { name: 'id', type: 'integer', isKey: true },
+                        { name: 'name', type: 'varchar(100)', isKey: false },
+                        { name: 'price', type: 'decimal(10,2)', isKey: false },
+                        { name: 'stock', type: 'integer', isKey: false }
+                    ]
+                }
+            ]
+        },
+        {
+            name: 'analytics_db',
+            expanded: false,
+            tables: [
+                {
+                    name: 'page_views', expanded: false,
+                    columns: [
+                        { name: 'id', type: 'bigint', isKey: true },
+                        { name: 'url', type: 'text', isKey: false },
+                        { name: 'visitor_ip', type: 'inet', isKey: false },
+                        { name: 'viewed_at', type: 'timestamp', isKey: false }
+                    ]
+                }
+            ]
+        }
+    ];
+
+    // 模拟生成结果数据
+    const generateMockData = (query) => {
+        const q = query.toLowerCase();
+
+        // 简单模拟错误
+        if (q.includes('drop database') || q.includes('truncate')) {
+            throw new Error('Permission denied: You do not have privileges to execute this destructive command in the demo environment.');
+        }
+        if (q.includes('select') && q.includes('from') && !q.includes('users') && !q.includes('orders') && !q.includes('products')) {
+             throw new Error('Table not found: The requested table does not exist in the mock database.');
+        }
+
+        if (q.includes('users')) {
+            return {
+                columns: ['id', 'username', 'email', 'status', 'created_at'],
+                data: [
+                    { id: 1, username: 'admin', email: 'admin@system.com', status: 'Active', created_at: '2023-01-01 10:00:00' },
+                    { id: 2, username: 'johndoe', email: 'john@example.com', status: 'Active', created_at: '2023-02-15 14:30:00' },
+                    { id: 3, username: 'janedoe', email: 'jane@example.com', status: 'Inactive', created_at: '2023-03-20 09:15:00' },
+                    { id: 4, username: 'bob_smith', email: 'bob@test.org', status: 'Active', created_at: '2023-04-10 16:45:00' },
+                    { id: 5, username: 'alice_w', email: 'alice@wonderland.com', status: 'Locked', created_at: '2023-05-05 11:20:00' }
+                ]
+            };
+        } else if (q.includes('orders')) {
+            return {
+                columns: ['id', 'user_id', 'total_amount', 'status', 'order_date'],
+                data: [
+                    { id: 1001, user_id: 2, total_amount: '299.99', status: 'Completed', order_date: '2023-10-01 08:00:00' },
+                    { id: 1002, user_id: 2, total_amount: '45.50', status: 'Shipped', order_date: '2023-10-05 13:20:00' },
+                    { id: 1003, user_id: 4, total_amount: '1024.00', status: 'Processing', order_date: '2023-10-10 09:30:00' },
+                    { id: 1004, user_id: 5, total_amount: '12.99', status: 'Cancelled', order_date: '2023-10-12 18:45:00' }
+                ]
+            };
+        } else if (q.includes('products')) {
+            return {
+                columns: ['id', 'name', 'price', 'stock'],
+                data: [
+                    { id: 1, name: 'MacBook Pro 16"', price: '2499.00', stock: 45 },
+                    { id: 2, name: 'iPhone 15 Pro', price: '999.00', stock: 120 },
+                    { id: 3, name: 'AirPods Pro 2', price: '249.00', stock: 300 },
+                    { id: 4, name: 'Magic Keyboard', price: '149.00', stock: 0 },
+                    { id: 5, name: 'USB-C Cable', price: '19.00', stock: 1500 }
+                ]
+            };
+        } else if (q.includes('update') || q.includes('insert') || q.includes('delete')) {
+            return { columns: [], data: [] }; // 成功但不返回数据
+        }
+
+        // 默认通用数据
+        return {
+            columns: ['result', 'message'],
+            data: [
+                { result: 'Success', message: 'Query executed successfully.' }
+            ]
+        };
+    };
+
+    createApp({
+        setup() {
+            // 状态
+            const databases = ref(mockDatabases);
+            const tabs = ref([]);
+            const activeTabId = ref(null);
+            const isRefreshing = ref(false);
+            const isExecuting = ref(false);
+            const resultsHeight = ref(300); // 结果区域高度
+            let tabCounter = 0;
+            let cmEditor = null;
+            let isSwitchingTab = false; // 防止循环更新的标志
+
+            // 计算属性：当前激活的 tab 对象
+            const activeTab = computed(() => tabs.value.find(t => t.id === activeTabId.value));
+
+            // 初始化 CodeMirror
+            const initEditor = () => {
+                cmEditor = CodeMirror.fromTextArea(document.getElementById('sql-editor'), {
+                    mode: 'text/x-sql',
+                    theme: 'idea',
+                    lineNumbers: true,
+                    matchBrackets: true,
+                    autoCloseBrackets: true,
+                    styleActiveLine: true,
+                    indentUnit: 4,
+                    extraKeys: {
+                        "F5": executeQuery,
+                        "Ctrl-Enter": executeQuery,
+                        "Cmd-Enter": executeQuery
+                    }
+                });
+
+                // 监听编辑器内容变化同步到状态
+                cmEditor.on('change', () => {
+                    if (!isSwitchingTab && activeTab.value) {
+                        activeTab.value.content = cmEditor.getValue();
+                    }
+                });
+            };
+
+            // 标签页管理
+            const addTab = () => {
+                tabCounter++;
+                const newTab = {
+                    id: tabCounter,
+                    title: `SQLQuery${tabCounter}.sql`,
+                    content: tabCounter === 1 ? '-- 输入您的 SQL 语句并点击执行\nSELECT * FROM users;\n' : '',
+                    columns: [],
+                    results: null,
+                    error: null,
+                    sortCol: null,
+                    sortAsc: true,
+                    executionTime: null
+                };
+                tabs.value.push(newTab);
+                switchTab(newTab.id);
+            };
+
+            const switchTab = (id) => {
+                activeTabId.value = id;
+                const tab = tabs.value.find(t => t.id === id);
+                if (cmEditor && tab) {
+                    isSwitchingTab = true;
+                    if (cmEditor.getValue() !== tab.content) {
+                        cmEditor.setValue(tab.content);
+                    }
+                    // 刷新 CodeMirror 防止显示错位
+                    nextTick(() => {
+                        cmEditor.refresh();
+                        cmEditor.focus();
+                        isSwitchingTab = false;
+                    });
+                }
+            };
+
+            const closeTab = (id) => {
+                const index = tabs.value.findIndex(t => t.id === id);
+                if (index !== -1) {
+                    tabs.value.splice(index, 1);
+                    if (tabs.value.length === 0) {
+                        addTab(); // 保证至少有一个标签
+                    } else if (activeTabId.value === id) {
+                        // 切换到相邻的标签
+                        const nextTab = tabs.value[Math.max(0, index - 1)];
+                        switchTab(nextTab.id);
+                    }
+                }
+            };
+
+            // 工具栏功能
+            const clearEditor = () => {
+                if (cmEditor) {
+                    cmEditor.setValue('');
+                    cmEditor.focus();
+                }
+            };
+
+            const formatSql = () => {
+                // 简单的 SQL 格式化模拟：大写关键字，换行（为了保持单文件不引入庞大 formatter，只做基本处理）
+                if (!cmEditor) return;
+                let val = cmEditor.getSelection();
+                const isSelection = val.length > 0;
+                if (!isSelection) val = cmEditor.getValue();
+
+                // 极简正则替换，仅作示意
+                const keywords = ['SELECT', 'FROM', 'WHERE', 'AND', 'OR', 'ORDER BY', 'GROUP BY', 'INNER JOIN', 'LEFT JOIN', 'INSERT INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE'];
+                let formatted = val;
+                keywords.forEach(kw => {
+                    const regex = new RegExp(`\\b${kw}\\b`, 'gi');
+                    formatted = formatted.replace(regex, `\n${kw} `);
+                });
+                // 清理多余空行和头部空格
+                formatted = formatted.replace(/^\n+/, '').replace(/\n\s*\n/g, '\n');
+
+                if (isSelection) {
+                    cmEditor.replaceSelection(formatted);
+                } else {
+                    cmEditor.setValue(formatted);
+                }
+            };
+
+            const insertTextToEditor = (text) => {
+                if (cmEditor) {
+                    const doc = cmEditor.getDoc();
+                    const cursor = doc.getCursor();
+                    doc.replaceRange(text + ' ', cursor);
+                    cmEditor.focus();
+                }
+            };
+
+            // 侧边栏刷新
+            const refreshTree = () => {
+                isRefreshing.value = true;
+                setTimeout(() => {
+                    isRefreshing.value = false;
+                }, 600);
+            };
+
+            // 执行查询
+            const executeQuery = () => {
+                if (!cmEditor || !activeTab.value) return;
+
+                // 获取选中的文本，如果没有则获取全部文本
+                let query = cmEditor.getSelection();
+                if (!query.trim()) {
+                    query = cmEditor.getValue();
+                }
+
+                if (!query.trim()) {
+                    activeTab.value.error = "请先输入要执行的 SQL 语句。";
+                    activeTab.value.results = null;
+                    return;
+                }
+
+                isExecuting.value = true;
+                activeTab.value.error = null;
+                activeTab.value.results = null;
+                const startTime = performance.now();
+
+                // 模拟网络请求延迟
+                setTimeout(() => {
+                    try {
+                        const mockRes = generateMockData(query);
+                        activeTab.value.columns = mockRes.columns;
+                        activeTab.value.results = mockRes.data;
+
+                        // 重置排序状态
+                        activeTab.value.sortCol = null;
+                        activeTab.value.sortAsc = true;
+                    } catch (e) {
+                        activeTab.value.error = e.message;
+                    } finally {
+                        const endTime = performance.now();
+                        activeTab.value.executionTime = Math.round(endTime - startTime);
+                        isExecuting.value = false;
+                    }
+                }, 400 + Math.random() * 300); // 400-700ms 随机延迟
+            };
+
+            // 表格排序
+            const sortBy = (col) => {
+                const tab = activeTab.value;
+                if (!tab || !tab.results) return;
+
+                if (tab.sortCol === col) {
+                    tab.sortAsc = !tab.sortAsc;
+                } else {
+                    tab.sortCol = col;
+                    tab.sortAsc = true;
+                }
+
+                tab.results.sort((a, b) => {
+                    let valA = a[col];
+                    let valB = b[col];
+
+                    // 简单的数据类型转换以进行排序
+                    if (valA !== null && valB !== null) {
+                        const numA = Number(valA);
+                        const numB = Number(valB);
+                        if (!isNaN(numA) && !isNaN(numB)) {
+                            valA = numA;
+                            valB = numB;
+                        } else {
+                            valA = String(valA).toLowerCase();
+                            valB = String(valB).toLowerCase();
+                        }
+                    }
+
+                    if (valA === null) return tab.sortAsc ? 1 : -1;
+                    if (valB === null) return tab.sortAsc ? -1 : 1;
+
+                    if (valA < valB) return tab.sortAsc ? -1 : 1;
+                    if (valA > valB) return tab.sortAsc ? 1 : -1;
+                    return 0;
+                });
+            };
+
+            // 分隔条拖拽调整高度
+            const startResize = (e) => {
+                e.preventDefault();
+                const startY = e.clientY;
+                const startHeight = resultsHeight.value;
+
+                const onMouseMove = (moveEvent) => {
+                    const deltaY = moveEvent.clientY - startY;
+                    // 新高度：起始高度 - 鼠标Y轴变化 (因为面板在底部)
+                    let newHeight = startHeight - deltaY;
+
+                    // 限制最小和最大高度
+                    const maxAllowedHeight = window.innerHeight - 150;
+                    if (newHeight < 100) newHeight = 100;
+                    if (newHeight > maxAllowedHeight) newHeight = maxAllowedHeight;
+
+                    resultsHeight.value = newHeight;
+                    if (cmEditor) cmEditor.refresh();
+                };
+
+                const onMouseUp = () => {
+                    document.removeEventListener('mousemove', onMouseMove);
+                    document.removeEventListener('mouseup', onMouseUp);
+                };
+
+                document.addEventListener('mousemove', onMouseMove);
+                document.addEventListener('mouseup', onMouseUp);
+            };
+
+            // 生命周期
+            onMounted(() => {
+                initEditor();
+                addTab(); // 添加默认的第一个标签
+
+                // 监听窗口大小改变，刷新 CodeMirror
+                window.addEventListener('resize', () => {
+                    if (cmEditor) cmEditor.refresh();
+                });
+            });
+
+            return {
+                databases,
+                tabs,
+                activeTabId,
+                activeTab,
+                isRefreshing,
+                isExecuting,
+                resultsHeight,
+
+                addTab,
+                switchTab,
+                closeTab,
+                refreshTree,
+                executeQuery,
+                clearEditor,
+                formatSql,
+                insertTextToEditor,
+                sortBy,
+                startResize
+            };
+        }
+    }).mount('#app');
+</script>
+
+</body>
+</html>

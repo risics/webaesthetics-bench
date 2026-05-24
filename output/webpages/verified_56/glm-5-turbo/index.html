@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>任务管理看板</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#f0f2f5;--surface:#ffffff;--border:#e0e0e0;
+  --primary:#4f46e5;--primary-light:#818cf8;--primary-dark:#3730a3;
+  --text:#1e293b;--text-secondary:#64748b;--text-muted:#94a3b8;
+  --danger:#ef4444;--success:#22c55e;--warning:#f59e0b;--info:#3b82f6;
+  --shadow-sm:0 1px 2px rgba(0,0,0,0.06);
+  --shadow-md:0 4px 12px rgba(0,0,0,0.1);
+  --shadow-lg:0 8px 24px rgba(0,0,0,0.15);
+  --radius:8px;--radius-lg:12px;
+}
+html,body{height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans SC',sans-serif;background:var(--bg);color:var(--text);overflow:hidden}
+
+/* Header */
+.app-header{
+  background:var(--primary);color:#fff;padding:12px 24px;
+  display:flex;align-items:center;gap:16px;position:relative;z-index:100;
+  box-shadow:0 2px 8px rgba(0,0,0,0.15);
+}
+.app-header h1{font-size:20px;font-weight:700;white-space:nowrap;letter-spacing:0.5px}
+.search-box{
+  flex:0 1 360px;position:relative;margin-left:auto;
+}
+.search-box input{
+  width:100%;padding:8px 12px 8px 36px;border:none;border-radius:20px;
+  background:rgba(255,255,255,0.2);color:#fff;font-size:14px;
+  transition:background .2s;
+}
+.search-box input::placeholder{color:rgba(255,255,255,0.7)}
+.search-box input:focus{background:rgba(255,255,255,0.3);outline:none}
+.search-box svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);opacity:.7}
+.header-btn{
+  background:rgba(255,255,255,0.15);border:none;color:#fff;padding:6px 14px;
+  border-radius:6px;cursor:pointer;font-size:13px;white-space:nowrap;
+  transition:background .2s;display:flex;align-items:center;gap:6px;
+}
+.header-btn:hover{background:rgba(255,255,255,0.25)}
+
+/* Board */
+.board-container{display:flex;height:calc(100vh - 53px);overflow-x:auto;overflow-y:hidden;padding:20px;gap:16px}
+.board-container.archived-mode .column:not(.archive-col){opacity:.4;pointer-events:none}
+.board-container.archived-mode .archive-col{opacity:1;pointer-events:auto}
+
+/* Column */
+.column{
+  flex:0 0 300px;max-height:100%;display:flex;flex-direction:column;
+  background:var(--bg);border-radius:var(--radius-lg);
+}
+.column.drag-over .column-body{background:#e0e7ff;outline:2px dashed var(--primary);outline-offset:-2px}
+.column-head{
+  display:flex;align-items:center;gap:8px;padding:10px 12px;
+}
+.column-color{width:4px;height:28px;border-radius:2px;flex-shrink:0}
+.column-title{
+  flex:1;font-size:15px;font-weight:600;border:none;background:none;
+  padding:4px 6px;border-radius:4px;cursor:text;color:var(--text);
+}
+.column-title:focus{background:#fff;box-shadow:var(--shadow-sm);outline:none}
+.column-count{
+  background:var(--border);color:var(--text-secondary);font-size:12px;
+  padding:2px 8px;border-radius:10px;font-weight:500;
+}
+.column-menu-btn{
+  background:none;border:none;cursor:pointer;color:var(--text-secondary);
+  padding:4px;border-radius:4px;display:flex;align-items:center;
+}
+.column-menu-btn:hover{background:var(--border);color:var(--text)}
+
+.column-body{
+  flex:1;overflow-y:auto;padding:4px 12px 12px;display:flex;
+  flex-direction:column;gap:8px;border-radius:0 0 var(--radius-lg) var(--radius-lg);
+  min-height:60px;transition:background .15s, outline .15s;
+}
+.column-body::-webkit-scrollbar{width:4px}
+.column-body::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+
+.add-card-btn{
+  background:none;border:none;color:var(--text-secondary);cursor:pointer;
+  padding:8px;text-align:left;border-radius:6px;font-size:14px;
+  display:flex;align-items:center;gap:6px;transition:background .15s;
+}
+.add-card-btn:hover{background:rgba(0,0,0,0.05)}
+
+/* Card */
+.card{
+  background:var(--surface);border-radius:var(--radius);padding:12px;
+  box-shadow:var(--shadow-sm);cursor:grab;transition:box-shadow .15s,transform .15s,opacity .15s;
+  border:1px solid var(--border);position:relative;
+}
+.card:hover{box-shadow:var(--shadow-md);transform:translateY(-1px)}
+.card.dragging{opacity:.5;transform:rotate(2deg)}
+.card-tags{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.tag{
+  font-size:11px;padding:2px 8px;border-radius:10px;font-weight:500;
+  line-height:1.4;
+}
+.card-title{font-size:14px;font-weight:500;line-height:1.5;margin-bottom:6px}
+.card-meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary)}
+.priority-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.priority-high{background:var(--danger)}
+.priority-medium{background:var(--warning)}
+.priority-low{background:var(--success)}
+.card-due{margin-left:auto;display:flex;align-items:center;gap:3px;font-size:11px}
+.card-due.overdue{color:var(--danger);font-weight:600}
+
+/* Dropdown */
+.dropdown{position:relative;z-index:50}
+.dropdown-menu{
+  position:absolute;top:100%;right:0;margin-top:4px;background:var(--surface);
+  border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg);
+  min-width:160px;padding:4px;display:none;z-index:200;
+}
+.dropdown-menu.open{display:block}
+.dropdown-item{
+  display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:4px;
+  cursor:pointer;font-size:13px;color:var(--text);border:none;background:none;
+  width:100%;text-align:left;
+}
+.dropdown-item:hover{background:var(--bg)}
+.dropdown-item.danger{color:var(--danger)}
+.dropdown-divider{height:1px;background:var(--border);margin:4px 0}
+
+/* Modal */
+.modal-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:500;
+  display:flex;align-items:flex-start;justify-content:center;
+  padding-top:min(10vh,80px);opacity:0;pointer-events:none;transition:opacity .2s;
+}
+.modal-overlay.open{opacity:1;pointer-events:auto}
+.modal{
+  background:var(--surface);border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);
+  width:90%;max-width:560px;max-height:80vh;overflow-y:auto;
+  transform:translateY(-20px);transition:transform .2s;
+}
+.modal-overlay.open .modal{transform:translateY(0)}
+.modal-header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:20px 24px 0;
+}
+.modal-header h2{font-size:18px;font-weight:700}
+.modal-close{
+  background:none;border:none;cursor:pointer;padding:4px;border-radius:4px;
+  color:var(--text-secondary);font-size:20px;display:flex;
+}
+.modal-close:hover{background:var(--bg);color:var(--text)}
+.modal-body{padding:16px 24px 24px}
+.form-group{margin-bottom:16px}
+.form-group label{display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--text-secondary)}
+.form-group input,.form-group textarea,.form-group select{
+  width:100%;padding:8px 12px;border:1px solid var(--border);border-radius:6px;
+  font-size:14px;font-family:inherit;color:var(--text);background:#fff;
+  transition:border-color .15s;
+}
+.form-group textarea{resize:vertical;min-height:80px}
+.form-group input:focus,.form-group textarea:focus,.form-group select:focus{
+  outline:none;border-color:var(--primary);box-shadow:0 0 0 3px rgba(79,70,229,0.1)
+}
+
+/* Tags editor */
+.tags-editor{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tag-item{
+  display:flex;align-items:center;gap:4px;padding:3px 10px;border-radius:10px;
+  font-size:12px;font-weight:500;
+}
+.tag-remove{
+  background:none;border:none;cursor:pointer;font-size:14px;line-height:1;
+  color:inherit;opacity:.7;display:flex;
+}
+.tag-remove:hover{opacity:1}
+.tag-input-wrap{
+  display:flex;align-items:center;gap:4px;
+}
+.tag-input-wrap input{
+  border:1px dashed var(--border);border-radius:10px;padding:3px 10px;
+  font-size:12px;min-width:80px;outline:none;
+}
+.tag-input-wrap input:focus{border-color:var(--primary)}
+.tag-color-options{display:flex;gap:4px;margin-top:4px}
+.tag-color-opt{
+  width:20px;height:20px;border-radius:50%;border:2px solid transparent;
+  cursor:pointer;transition:border-color .15s;
+}
+.tag-color-opt.active{border-color:var(--text)}
+.tag-color-opt:hover{transform:scale(1.15)}
+
+/* Preset tag chips in modal */
+.preset-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.preset-tag{
+  font-size:11px;padding:2px 8px;border-radius:10px;border:1px dashed var(--border);
+  background:none;cursor:pointer;color:var(--text-secondary);transition:all .15s;
+}
+.preset-tag:hover{border-style:solid;border-color:var(--primary);color:var(--primary)}
+
+/* Buttons */
+.btn{
+  padding:8px 18px;border-radius:6px;border:none;cursor:pointer;
+  font-size:14px;font-weight:600;transition:all .15s;
+}
+.btn-primary{background:var(--primary);color:#fff}
+.btn-primary:hover{background:var(--primary-dark)}
+.btn-secondary{background:var(--bg);color:var(--text);border:1px solid var(--border)}
+.btn-secondary:hover{background:var(--border)}
+.btn-danger{background:var(--danger);color:#fff}
+.btn-danger:hover{background:#dc2626}
+.btn-sm{padding:5px 12px;font-size:12px}
+.modal-footer{display:flex;justify-content:space-between;padding:0 24px 20px;gap:8px}
+
+/* Color picker for columns */
+.color-options{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.color-opt{
+  width:24px;height:24px;border-radius:6px;cursor:pointer;
+  border:2px solid transparent;transition:all .15s;
+}
+.color-opt.active{border-color:var(--text);transform:scale(1.1)}
+.color-opt:hover{transform:scale(1.1)}
+
+/* Add column */
+.add-column-card{
+  flex:0 0 300px;background:rgba(0,0,0,0.04);border:2px dashed var(--border);
+  border-radius:var(--radius-lg);display:flex;align-items:center;
+  justify-content:center;padding:40px 20px;cursor:pointer;color:var(--text-secondary);
+  font-size:14px;font-weight:500;transition:all .2s;min-height:80px;
+}
+.add-column-card:hover{background:rgba(0,0,0,0.07);border-color:var(--text-muted);color:var(--text)}
+
+/* Empty state */
+.empty-state{
+  text-align:center;padding:20px;color:var(--text-muted);font-size:13px;
+}
+
+/* Search highlight */
+.search-highlight{background:#fef08a;border-radius:2px;padding:0 1px}
+
+/* Toast */
+.toast-container{
+  position:fixed;bottom:20px;right:20px;z-index:600;
+  display:flex;flex-direction:column;gap:8px;
+}
+.toast{
+  background:#1e293b;color:#fff;padding:10px 18px;border-radius:8px;
+  font-size:13px;box-shadow:var(--shadow-lg);
+  animation:toastIn .3s ease;max-width:320px;
+}
+.toast.leaving{animation:toastOut .3s ease forwards}
+@keyframes toastIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes toastOut{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(10px)}}
+
+/* Card description preview */
+.card-desc{font-size:12px;color:var(--text-secondary);margin-bottom:4px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header class="app-header">
+  <h1>&#9745; 任务管理看板</h1>
+  <div class="search-box">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+    <input type="text" id="searchInput" placeholder="搜索任务标题、描述或标签...">
+  </div>
+  <button class="header-btn" id="archiveToggle" onclick="toggleArchive()">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+    <span>归档</span>
+  </button>
+</header>
+
+<!-- Board -->
+<main class="board-container" id="board"></main>
+
+<!-- Card Detail Modal -->
+<div class="modal-overlay" id="cardModal">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <h2 id="modalTitle">卡片详情</h2>
+      <button class="modal-close" onclick="closeModal()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>标题</label>
+        <input type="text" id="cardTitleInput" placeholder="输入卡片标题">
+      </div>
+      <div class="form-group">
+        <label>描述</label>
+        <textarea id="cardDescInput" placeholder="添加详细描述..."></textarea>
+      </div>
+      <div class="form-group">
+        <label>优先级</label>
+        <select id="cardPriorityInput">
+          <option value="">无</option>
+          <option value="high">高</option>
+          <option value="medium">中</option>
+          <option value="low">低</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>截止日期</label>
+        <input type="date" id="cardDueInput">
+      </div>
+      <div class="form-group">
+        <label>标签</label>
+        <div class="tags-editor" id="tagsEditor"></div>
+        <div class="tag-input-wrap" style="margin-top:8px">
+          <input type="text" id="newTagInput" placeholder="新标签名称" onkeydown="if(event.key==='Enter')addTag()">
+          <button class="btn btn-sm btn-secondary" onclick="addTag()">添加</button>
+        </div>
+        <div class="tag-color-options" id="tagColorOptions"></div>
+        <div class="preset-tags" id="presetTags"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-danger btn-sm" id="archiveCardBtn" onclick="archiveCurrentCard()">归档卡片</button>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-secondary btn-sm" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary btn-sm" onclick="saveCardDetail()">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Column Modal (rename/edit) -->
+<div class="modal-overlay" id="columnModal">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <h2 id="colModalTitle">编辑列</h2>
+      <button class="modal-close" onclick="closeColumnModal()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>列名称</label>
+        <input type="text" id="colNameInput" placeholder="输入列名称">
+      </div>
+      <div class="form-group">
+        <label>颜色</label>
+        <div class="color-options" id="colColorOptions"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-danger btn-sm" id="deleteColBtn" onclick="deleteColumn()">删除列</button>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-secondary btn-sm" onclick="closeColumnModal()">取消</button>
+        <button class="btn btn-primary btn-sm" onclick="saveColumn()">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toasts"></div>
+
+<script>
+// ========== STATE ==========
+const TAG_COLORS = ['#ef4444','#f97316','#f59e0b','#22c55e','#14b8a6','#3b82f6','#8b5cf6','#ec4899','#6b7280'];
+const COL_COLORS = ['#4f46e5','#3b82f6','#0ea5e9','#14b8a6','#22c55e','#f59e0b','#f97316','#ef4444','#8b5cf6','#ec4899'];
+const PRESET_TAGS = [
+  {name:'设计',color:'#8b5cf6'},{name:'开发',color:'#3b82f6'},{name:'Bug',color:'#ef4444'},
+  {name:'文档',color:'#f59e0b'},{name:'紧急',color:'#ec4899'},{name:'测试',color:'#14b8a6'},
+  {name:'优化',color:'#f97316'},{name:'需求',color:'#22c55e'}
+];
+
+let state = loadState() || getDefaultState();
+let editingCardId = null;
+let editingCardColId = null;
+let editingColumnId = null;
+let selectedTagColor = TAG_COLORS[0];
+let archiveMode = false;
+let searchQuery = '';
+let dragData = null;
+
+function getDefaultState() {
+  return {
+    columns: [
+      {id:'col1',name:'待办',color:'#6b7280',cards:[
+        {id:'c1',title:'设计首页原型',desc:'根据产品需求设计首页的原型图，包含响应式布局方案',tags:[{name:'设计',color:'#8b5cf6'},{name:'需求',color:'#22c55e'}],priority:'high',due:'2026-04-10',archived:false},
+        {id:'c2',title:'用户认证模块需求分析',desc:'梳理登录、注册、OAuth等认证流程的业务逻辑',tags:[{name:'需求',color:'#22c55e'}],priority:'medium',due:'2026-04-08',archived:false},
+        {id:'c3',title:'整理API接口文档结构',desc:'确定RESTful API的命名规范和版本管理策略',tags:[{name:'文档',color:'#f59e0b'}],priority:'low',due:'',archived:false},
+      ]},
+      {id:'col2',name:'进行中',color:'#3b82f6',cards:[
+        {id:'c4',title:'实现用户登录API',desc:'基于JWT实现用户登录接口，包含token刷新机制',tags:[{name:'开发',color:'#3b82f6'},{name:'紧急',color:'#ec4899'}],priority:'high',due:'2026-04-09',archived:false},
+        {id:'c5',title:'修复搜索结果排序Bug',desc:'搜索结果按时间排序时对为null的时间字段处理异常',tags:[{name:'Bug',color:'#ef4444'},{name:'开发',color:'#3b82f6'}],priority:'medium',due:'2026-04-07',archived:false},
+      ]},
+      {id:'col3',name:'测试中',color:'#f59e0b',cards:[
+        {id:'c6',title:'首页性能压力测试',desc:'模拟500并发用户访问首页，监控响应时间和错误率',tags:[{name:'测试',color:'#14b8a6'}],priority:'medium',due:'2026-04-12',archived:false},
+      ]},
+      {id:'col4',name:'已完成',color:'#22c55e',cards:[
+        {id:'c7',title:'项目初始化与CI配置',desc:'完成项目脚手架搭建和GitHub Actions CI/CD流水线配置',tags:[{name:'开发',color:'#3b82f6'}],priority:'low',due:'',archived:false},
+        {id:'c8',title:'数据库表结构设计评审',desc:'组织团队完成核心业务表的ER图设计和评审',tags:[{name:'文档',color:'#f59e0b'},{name:'需求',color:'#22c55e'}],priority:'medium',due:'',archived:false},
+      ]}
+    ],
+    archivedCards: []
+  };
+}
+
+function loadState() {
+  try {
+    const s = localStorage.getItem('kanban_state');
+    return s ? JSON.parse(s) : null;
+  } catch(e) { return null; }
+}
+function saveState() {
+  localStorage.setItem('kanban_state', JSON.stringify(state));
+}
+function genId() { return '_' + Math.random().toString(36).substr(2,9) + Date.now().toString(36); }
+
+// ========== RENDER ==========
+function render() {
+  const board = document.getElementById('board');
+  const cols = archiveMode ? [] : state.columns;
+  const archivedCards = state.archivedCards || [];
+
+  let html = '';
+
+  cols.forEach(col => {
+    const filteredCards = col.cards.filter(c => !c.archived && cardMatchesSearch(c));
+    html += renderColumn(col, filteredCards, false);
+  });
+
+  // Archive column (always show last)
+  if (archiveMode) {
+    const archCol = {
+      id: '__archived__',
+      name: '归档卡片',
+      color: '#6b7280',
+      cards: archivedCards.filter(c => cardMatchesSearch(c))
+    };
+    html += renderColumn(archCol, archCol.cards, true);
+  }
+
+  // Add column button
+  if (!archiveMode) {
+    html += `<div class="add-column-card" onclick="addColumn()">+ 添加新列</div>`;
+  }
+
+  board.innerHTML = html;
+  setupDragDrop();
+}
+
+function renderColumn(col, cards, isArchive) {
+  const cls = isArchive ? 'column archive-col' : 'column';
+  let cardsHtml = '';
+  if (cards.length === 0) {
+    cardsHtml = `<div class="empty-state">${isArchive ? '暂无归档卡片' : (searchQuery ? '无匹配结果' : '拖拽卡片到这里')}</div>`;
+  } else {
+    cards.forEach(card => {
+      cardsHtml += renderCard(card, isArchive);
+    });
+  }
+
+  return `
+    <div class="${cls}" data-col-id="${col.id}" data-archive="${isArchive}">
+      <div class="column-head">
+        <div class="column-color" style="background:${col.color}"></div>
+        <input class="column-title" value="${escHtml(col.name)}"
+          ${isArchive ? 'readonly' : ''}
+          onchange="renameColumnInline('${col.id}',this.value)"
+          onkeydown="if(event.key==='Enter')this.blur()">
+        <span class="column-count">${cards.length}</span>
+        ${!isArchive ? `
+        <div class="dropdown">
+          <button class="column-menu-btn" onclick="toggleColMenu(event,'${col.id}')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+          </button>
+          <div class="dropdown-menu" id="colMenu_${col.id}">
+            <button class="dropdown-item" onclick="openColumnModal('${col.id}')">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              编辑列
+            </button>
+            <div class="dropdown-divider"></div>
+            <button class="dropdown-item danger" onclick="deleteColumnConfirm('${col.id}')">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
+              删除列
+            </button>
+          </div>
+        </div>` : ''}
+      </div>
+      <div class="column-body" data-col-id="${col.id}" data-archive="${isArchive}"
+        ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)">
+        ${cardsHtml}
+        ${!isArchive ? `<button class="add-card-btn" onclick="addCard('${col.id}')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          添加卡片
+        </button>` : ''}
+      </div>
+    </div>`;
+}
+
+function renderCard(card, isArchive) {
+  const tagsHtml = card.tags.map(t =>
+    `<span class="tag" style="background:${t.color}22;color:${t.color}">${escHtml(t.name)}</span>`
+  ).join('');
+
+  let descPreview = '';
+  if (card.desc) {
+    descPreview = `<div class="card-desc">${escHtml(card.desc)}</div>`;
+  }
+
+  let dueHtml = '';
+  if (card.due) {
+    const overdue = new Date(card.due) < new Date() ? 'overdue' : '';
+    dueHtml = `<span class="card-due ${overdue}">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+      ${card.due}
+    </span>`;
+  }
+
+  const priorityDot = card.priority
+    ? `<span class="priority-dot priority-${card.priority}" title="优先级: ${card.priority === 'high' ? '高' : card.priority === 'medium' ? '中' : '低'}"></span>`
+    : '';
+
+  // Highlight search terms
+  let title = escHtml(card.title);
+  if (searchQuery) {
+    const re = new RegExp(`(${escRegex(searchQuery)})`, 'gi');
+    title = title.replace(re, '<span class="search-highlight">$1</span>');
+  }
+
+  const archivedClass = isArchive ? 'style="opacity:0.7"' : '';
+
+  return `
+    <div class="card" draggable="${!isArchive}" data-card-id="${card.id}" data-col-id="${editingCardColId || ''}"
+      onclick="${isArchive ? `unarchiveCard('${card.id}')` : `openCardModal('${getCardColId(card.id)}','${card.id}')`}"
+      ${!isArchive ? `ondragstart="handleDragStart(event)" ondragend="handleDragEnd(event)"` : ''}
+      ${archivedClass}>
+      <div class="card-tags">${tagsHtml}</div>
+      ${descPreview}
+      <div class="card-title">${title}</div>
+      <div class="card-meta">
+        ${priorityDot}
+        ${dueHtml}
+      </div>
+    </div>`;
+}
+
+// ========== COLUMNS ==========
+function addColumn() {
+  const id = genId();
+  state.columns.push({id, name:'新列', color: COL_COLORS[state.columns.length % COL_COLORS.length], cards:[]});
+  saveState();
+  render();
+  // Focus the new column title
+  setTimeout(() => {
+    const input = document.querySelector(`.column[data-col-id="${id}"] .column-title`);
+    if (input) { input.focus(); input.select(); }
+  }, 50);
+}
+
+function renameColumnInline(colId, newName) {
+  const col = state.columns.find(c => c.id === colId);
+  if (col) {
+    col.name = newName.trim() || '未命名';
+    saveState();
+  }
+}
+
+function toggleColMenu(e, colId) {
+  e.stopPropagation();
+  closeAllDropdowns();
+  const menu = document.getElementById('colMenu_' + colId);
+  if (menu) menu.classList.toggle('open');
+}
+
+function openColumnModal(colId) {
+  closeAllDropdowns();
+  editingColumnId = colId;
+  const col = state.columns.find(c => c.id === colId);
+  if (!col) return;
+  document.getElementById('colModalTitle').textContent = '编辑列';
+  document.getElementById('colNameInput').value = col.name;
+  renderColColorOptions(col.color);
+  document.getElementById('columnModal').classList.add('open');
+}
+
+function closeColumnModal() {
+  document.getElementById('columnModal').classList.remove('open');
+  editingColumnId = null;
+}
+
+function renderColColorOptions(activeColor) {
+  const container = document.getElementById('colColorOptions');
+  container.innerHTML = COL_COLORS.map(c =>
+    `<div class="color-opt ${c === activeColor ? 'active' : ''}" style="background:${c}" onclick="selectColColor('${c}')"></div>`
+  ).join('');
+}
+
+let tempColColor = '';
+function selectColColor(color) {
+  tempColColor = color;
+  renderColColorOptions(color);
+}
+
+function saveColumn() {
+  const col = state.columns.find(c => c.id === editingColumnId);
+  if (!col) return;
+  col.name = document.getElementById('colNameInput').value.trim() || '未命名';
+  if (tempColColor) col.color = tempColColor;
+  tempColColor = '';
+  saveState();
+  closeColumnModal();
+  render();
+  toast('列已更新');
+}
+
+function deleteColumnConfirm(colId) {
+  closeAllDropdowns();
+  const col = state.columns.find(c => c.id === colId);
+  if (!col) return;
+  if (col.cards.length > 0) {
+    if (!confirm(`列「${col.name}」中还有 ${col.cards.length} 张卡片，删除后卡片将被归档，确定删除？`)) return;
+    col.cards.forEach(c => { c.archived = true; state.archivedCards.push(c); });
+  }
+  state.columns = state.columns.filter(c => c.id !== colId);
+  saveState();
+  render();
+  toast('列已删除');
+}
+
+function deleteColumn() {
+  deleteColumnConfirm(editingColumnId);
+  closeColumnModal();
+}
+
+// ========== CARDS ==========
+function addCard(colId) {
+  const col = state.columns.find(c => c.id === colId);
+  if (!col) return;
+  const card = {
+    id: genId(),
+    title: '新任务',
+    desc: '',
+    tags: [],
+    priority: '',
+    due: '',
+    archived: false
+  };
+  col.cards.push(card);
+  saveState();
+  render();
+  // Open modal for the new card
+  openCardModal(colId, card.id);
+}
+
+function getCardColId(cardId) {
+  for (const col of state.columns) {
+    if (col.cards.some(c => c.id === cardId)) return col.id;
+  }
+  return null;
+}
+
+function getCard(cardId) {
+  for (const col of state.columns) {
+    const card = col.cards.find(c => c.id === cardId);
+    if (card) return card;
+  }
+  return null;
+}
+
+function openCardModal(colId, cardId) {
+  const col = state.columns.find(c => c.id === colId);
+  if (!col) return;
+  const card = col.cards.find(c => c.id === cardId);
+  if (!card) return;
+  editingCardColId = colId;
+  editingCardId = cardId;
+  document.getElementById('modalTitle').textContent = '编辑卡片';
+  document.getElementById('cardTitleInput').value = card.title;
+  document.getElementById('cardDescInput').value = card.desc || '';
+  document.getElementById('cardPriorityInput').value = card.priority || '';
+  document.getElementById('cardDueInput').value = card.due || '';
+  selectedTagColor = TAG_COLORS[0];
+  renderCardTags(card.tags);
+  renderTagColorOptions();
+  renderPresetTags(card.tags);
+  document.getElementById('cardModal').classList.add('open');
+}
+
+function closeModal() {
+  document.getElementById('cardModal').classList.remove('open');
+  editingCardId = null;
+  editingCardColId = null;
+}
+
+function renderCardTags(tags) {
+  const container = document.getElementById('tagsEditor');
+  container.innerHTML = tags.map((t, i) =>
+    `<span class="tag-item" style="background:${t.color}22;color:${t.color}">
+      ${escHtml(t.name)}
+      <button class="tag-remove" onclick="removeTag(${i})">&times;</button>
+    </span>`
+  ).join('');
+}
+
+function renderTagColorOptions() {
+  const container = document.getElementById('tagColorOptions');
+  container.innerHTML = TAG_COLORS.map(c =>
+    `<div class="tag-color-opt ${c === selectedTagColor ? 'active' : ''}" style="background:${c}" onclick="selectedTagColor='${c}';renderTagColorOptions()"></div>`
+  ).join('');
+}
+
+function renderPresetTags(currentTags) {
+  const container = document.getElementById('presetTags');
+  const currentNames = currentTags.map(t => t.name);
+  container.innerHTML = PRESET_TAGS.filter(p => !currentNames.includes(p.name)).map(p =>
+    `<button class="preset-tag" style="color:${p.color};border-color:${p.color}44" onclick="addPresetTag('${escAttr(p.name)}','${p.color}')">+ ${escHtml(p.name)}</button>`
+  ).join('');
+}
+
+function addTag() {
+  const input = document.getElementById('newTagInput');
+  const name = input.value.trim();
+  if (!name || !editingCardId) return;
+  const card = getCard(editingCardId);
+  if (!card) return;
+  if (card.tags.some(t => t.name.toLowerCase() === name.toLowerCase())) {
+    toast('标签已存在'); return;
+  }
+  card.tags.push({name, color: selectedTagColor});
+  input.value = '';
+  renderCardTags(card.tags);
+  renderPresetTags(card.tags);
+  saveState();
+}
+
+function addPresetTag(name, color) {
+  if (!editingCardId) return;
+  const card = getCard(editingCardId);
+  if (!card) return;
+  card.tags.push({name, color});
+  renderCardTags(card.tags);
+  renderPresetTags(card.tags);
+  saveState();
+}
+
+function removeTag(index) {
+  if (!editingCardId) return;
+  const card = getCard(editingCardId);
+  if (!card) return;
+  card.tags.splice(index, 1);
+  renderCardTags(card.tags);
+  renderPresetTags(card.tags);
+  saveState();
+}
+
+function saveCardDetail() {
+  if (!editingCardId || !editingCardColId) return;
+  const col = state.columns.find(c => c.id === editingCardColId);
+  if (!col) return;
+  const card = col.cards.find(c => c.id === editingCardId);
+  if (!card) return;
+  card.title = document.getElementById('cardTitleInput').value.trim() || '未命名';
+  card.desc = document.getElementById('cardDescInput').value.trim();
+  card.priority = document.getElementById('cardPriorityInput').value;
+  card.due = document.getElementById('cardDueInput').value;
+  saveState();
+  closeModal();
+  render();
+  toast('卡片已保存');
+}
+
+function archiveCurrentCard() {
+  if (!editingCardId || !editingCardColId) return;
+  const col = state.columns.find(c => c.id === editingCardColId);
+  if (!col) return;
+  const idx = col.cards.findIndex(c => c.id === editingCardId);
+  if (idx === -1) return;
+  const card = col.cards.splice(idx, 1)[0];
+  card.archived = true;
+  state.archivedCards.push(card);
+  saveState();
+  closeModal();
+  render();
+  toast('卡片已归档');
+}
+
+function unarchiveCard(cardId) {
+  const idx = state.archivedCards.findIndex(c => c.id === cardId);
+  if (idx === -1) return;
+  const card = state.archivedCards.splice(idx, 1)[0];
+  card.archived = false;
+  if (state.columns.length > 0) {
+    state.columns[0].cards.push(card);
+  }
+  saveState();
+  render();
+  toast('卡片已恢复');
+}
+
+// ========== DRAG & DROP ==========
+function setupDragDrop() {
+  // Already handled via HTML attributes + event handlers
+}
+
+function handleDragStart(e) {
+  const cardEl = e.target.closest('.card');
+  if (!cardEl) return;
+  dragData = { cardId: cardEl.dataset.cardId, sourceColId: cardEl.dataset.colId };
+  cardEl.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', cardEl.dataset.cardId);
+}
+
+function handleDragEnd(e) {
+  e.target.classList.remove('dragging');
+  document.querySelectorAll('.column').forEach(c => c.classList.remove('drag-over'));
+  document.querySelectorAll('.card').forEach(c => c.classList.remove('dragging'));
+  dragData = null;
+}
+
+function handleDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const colBody = e.target.closest('.column-body');
+  if (colBody) colBody.closest('.column').classList.add('drag-over');
+}
+
+function handleDragLeave(e) {
+  const colBody = e.target.closest('.column-body');
+  if (colBody && !colBody.contains(e.relatedTarget)) {
+    colBody.closest('.column').classList.remove('drag-over');
+  }
+}
+
+function handleDrop(e) {
+  e.preventDefault();
+  document.querySelectorAll('.column').forEach(c => c.classList.remove('drag-over'));
+
+  if (!dragData) return;
+  const colBody = e.target.closest('.column-body');
+  if (!colBody) return;
+  const targetColId = colBody.dataset.colId;
+  if (targetColId === '__archived__' || colBody.dataset.archive === 'true') return;
+
+  const { cardId, sourceColId } = dragData;
+  if (sourceColId === targetColId) {
+    // Reorder within same column
+    const col = state.columns.find(c => c.id === sourceColId);
+    if (!col) return;
+    const cardIdx = col.cards.findIndex(c => c.id === cardId);
+    if (cardIdx === -1) return;
+    const [card] = col.cards.splice(cardIdx, 1);
+    // Insert before the card we dropped on, or at end
+    const dropCardEl = e.target.closest('.card');
+    if (dropCardEl) {
+      const dropIdx = col.cards.findIndex(c => c.id === dropCardEl.dataset.cardId);
+      col.cards.splice(dropIdx, 0, card);
+    } else {
+      col.cards.push(card);
+    }
+  } else {
+    // Move to different column
+    const srcCol = state.columns.find(c => c.id === sourceColId);
+    const dstCol = state.columns.find(c => c.id === targetColId);
+    if (!srcCol || !dstCol) return;
+    const cardIdx = srcCol.cards.findIndex(c => c.id === cardId);
+    if (cardIdx === -1) return;
+    const [card] = srcCol.cards.splice(cardIdx, 1);
+    // Insert before the card we dropped on, or at end
+    const dropCardEl = e.target.closest('.card');
+    if (dropCardEl) {
+      const dropIdx = dstCol.cards.findIndex(c => c.id === dropCardEl.dataset.cardId);
+      dstCol.cards.splice(dropIdx, 0, card);
+    } else {
+      dstCol.cards.push(card);
+    }
+  }
+  saveState();
+  render();
+}
+
+// ========== SEARCH ==========
+document.getElementById('searchInput').addEventListener('input', function(e) {
+  searchQuery = e.target.value.trim();
+  render();
+});
+
+function cardMatchesSearch(card) {
+  if (!searchQuery) return true;
+  const q = searchQuery.toLowerCase();
+  return card.title.toLowerCase().includes(q)
+    || (card.desc && card.desc.toLowerCase().includes(q))
+    || card.tags.some(t => t.name.toLowerCase().includes(q));
+}
+
+// ========== ARCHIVE TOGGLE ==========
+function toggleArchive() {
+  archiveMode = !archiveMode;
+  const btn = document.getElementById('archiveToggle');
+  if (archiveMode) {
+    document.getElementById('board').classList.add('archived-mode');
+    btn.style.background = 'rgba(255,255,255,0.35)';
+  } else {
+    document.getElementById('board').classList.remove('archived-mode');
+    btn.style.background = '';
+  }
+  searchQuery = '';
+  document.getElementById('searchInput').value = '';
+  render();
+}
+
+// ========== UTILS ==========
+function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function escAttr(s) { return s.replace(/'/g, "\\'").replace(/"/g, '&quot;'); }
+function escRegex(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+function closeAllDropdowns() {
+  document.querySelectorAll('.dropdown-menu.open').forEach(m => m.classList.remove('open'));
+}
+
+document.addEventListener('click', function() {
+  closeAllDropdowns();
+});
+
+// Close modals on overlay click
+document.getElementById('cardModal').addEventListener('click', function(e) {
+  if (e.target === this) closeModal();
+});
+document.getElementById('columnModal').addEventListener('click', function(e) {
+  if (e.target === this) closeColumnModal();
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') {
+    closeModal();
+    closeColumnModal();
+  }
+  // Ctrl+F to focus search
+  if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+    e.preventDefault();
+    document.getElementById('searchInput').focus();
+  }
+});
+
+function toast(msg) {
+  const container = document.getElementById('toasts');
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  container.appendChild(t);
+  setTimeout(() => {
+    t.classList.add('leaving');
+    setTimeout(() => t.remove(), 300);
+  }, 2000);
+}
+
+// ========== INIT ==========
+render();
+</script>
+</body>
+</html>

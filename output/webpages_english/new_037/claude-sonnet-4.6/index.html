@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LogiTrack — Route Tracking</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d1117;
+      --surface:   #161b22;
+      --surface2:  #1e242e;
+      --border:    #30363d;
+      --accent:    #2ea44f;
+      --accent2:   #1f6feb;
+      --warn:      #e3a50a;
+      --danger:    #da3633;
+      --text:      #e6edf3;
+      --muted:     #8b949e;
+      --radius:    8px;
+      --trans:     .18s ease;
+    }
+
+    html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; }
+
+    /* ── Layout ── */
+    #app { display: flex; height: 100vh; }
+
+    /* ── Sidebar ── */
+    #sidebar {
+      width: 360px; min-width: 320px; max-width: 420px;
+      display: flex; flex-direction: column;
+      background: var(--surface); border-right: 1px solid var(--border);
+      z-index: 10; flex-shrink: 0;
+      transition: width var(--trans);
+    }
+
+    #sidebar.collapsed { width: 0; min-width: 0; overflow: hidden; }
+
+    /* Header */
+    #sidebar-header {
+      padding: 16px; border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .brand-icon { width: 32px; height: 32px; background: var(--accent2); border-radius: 6px;
+      display: flex; align-items: center; justify-content: center; font-size: 18px; }
+    .brand-name { font-size: 17px; font-weight: 700; letter-spacing: .5px; }
+    .brand-sub  { font-size: 11px; color: var(--muted); }
+
+    /* Search */
+    .search-row { display: flex; gap: 8px; }
+    #search-input {
+      flex: 1; padding: 8px 12px; background: var(--surface2);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      color: var(--text); font-size: 13px; outline: none;
+      transition: border-color var(--trans);
+    }
+    #search-input:focus { border-color: var(--accent2); }
+    #search-input::placeholder { color: var(--muted); }
+    .btn {
+      padding: 8px 14px; border: none; border-radius: var(--radius);
+      cursor: pointer; font-size: 13px; font-weight: 600;
+      transition: opacity var(--trans), background var(--trans);
+    }
+    .btn:hover { opacity: .85; }
+    .btn-primary { background: var(--accent2); color: #fff; }
+    .btn-ghost { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+
+    /* Filter pills */
+    .filter-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .pill {
+      padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600;
+      cursor: pointer; border: 1px solid transparent;
+      transition: all var(--trans);
+      white-space: nowrap;
+    }
+    .pill.all       { background: #1f2d3d; color: var(--accent2); border-color: var(--accent2); }
+    .pill.transit   { background: #1c2d1f; color: var(--accent); border-color: var(--accent); }
+    .pill.delivered { background: #1a1f2a; color: #a0b4cc; border-color: #a0b4cc; }
+    .pill.delayed   { background: #2e1f0d; color: var(--warn); border-color: var(--warn); }
+    .pill.exception { background: #2d1212; color: var(--danger); border-color: var(--danger); }
+    .pill:not(.active) { opacity: .45; }
+    .pill.active { opacity: 1; }
+
+    /* Waybill list */
+    #waybill-list { flex: 1; overflow-y: auto; padding: 8px; }
+    #waybill-list::-webkit-scrollbar { width: 4px; }
+    #waybill-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    .waybill-card {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 12px; margin-bottom: 8px;
+      cursor: pointer; transition: border-color var(--trans), background var(--trans);
+      position: relative; overflow: hidden;
+    }
+    .waybill-card::before {
+      content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    }
+    .waybill-card.transit::before   { background: var(--accent); }
+    .waybill-card.delivered::before { background: #a0b4cc; }
+    .waybill-card.delayed::before   { background: var(--warn); }
+    .waybill-card.exception::before { background: var(--danger); }
+
+    .waybill-card:hover { border-color: var(--accent2); background: #1a2030; }
+    .waybill-card.selected { border-color: var(--accent2); background: #12213a; }
+
+    .card-row1 { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .waybill-id { font-weight: 700; font-size: 13px; font-family: monospace; color: var(--accent2); }
+    .status-badge {
+      font-size: 10px; font-weight: 700; padding: 2px 8px;
+      border-radius: 10px; text-transform: uppercase; letter-spacing: .5px;
+    }
+    .badge-transit   { background: #143720; color: var(--accent); }
+    .badge-delivered { background: #1a2030; color: #a0b4cc; }
+    .badge-delayed   { background: #2e1f0d; color: var(--warn); }
+    .badge-exception { background: #2d1212; color: var(--danger); }
+
+    .card-route { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .card-route span { color: var(--text); font-weight: 600; }
+    .card-meta { display: flex; gap: 12px; font-size: 11px; color: var(--muted); }
+    .card-meta b { color: var(--text); }
+
+    .progress-bar-wrap { margin-top: 8px; height: 4px; background: var(--border); border-radius: 2px; }
+    .progress-bar-fill { height: 100%; border-radius: 2px; transition: width .5s ease; }
+    .fill-transit   { background: var(--accent); }
+    .fill-delivered { background: #a0b4cc; }
+    .fill-delayed   { background: var(--warn); }
+    .fill-exception { background: var(--danger); }
+
+    .no-results { text-align: center; color: var(--muted); padding: 40px 20px; font-size: 13px; }
+
+    /* ── Map Container ── */
+    #map-area { flex: 1; position: relative; display: flex; flex-direction: column; }
+
+    /* Topbar */
+    #topbar {
+      height: 52px; background: var(--surface); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; padding: 0 16px; gap: 12px; flex-shrink: 0;
+    }
+    #toggle-sidebar {
+      background: var(--surface2); border: 1px solid var(--border);
+      color: var(--text); border-radius: 6px; padding: 6px 10px;
+      cursor: pointer; font-size: 16px; line-height: 1;
+      transition: background var(--trans);
+    }
+    #toggle-sidebar:hover { background: var(--border); }
+
+    .topbar-title { font-weight: 700; font-size: 15px; flex: 1; }
+    .topbar-info  { font-size: 12px; color: var(--muted); }
+
+    /* Map layer switcher */
+    .layer-switcher { display: flex; gap: 4px; }
+    .layer-btn {
+      padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px;
+      background: var(--surface2); color: var(--muted); cursor: pointer;
+      font-size: 12px; font-weight: 600; transition: all var(--trans);
+    }
+    .layer-btn.active { background: var(--accent2); color: #fff; border-color: var(--accent2); }
+
+    /* Map */
+    #map { flex: 1; }
+
+    /* ── Detail Panel ── */
+    #detail-panel {
+      position: absolute; right: 16px; top: 68px;
+      width: 300px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      z-index: 999; box-shadow: 0 8px 32px rgba(0,0,0,.45);
+      display: none; flex-direction: column; max-height: calc(100vh - 120px);
+    }
+    #detail-panel.open { display: flex; }
+
+    .detail-header {
+      padding: 14px 16px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: flex-start;
+    }
+    .detail-id { font-family: monospace; font-weight: 700; font-size: 15px; color: var(--accent2); }
+    .close-btn { background: none; border: none; color: var(--muted); font-size: 18px; cursor: pointer; line-height: 1; }
+    .close-btn:hover { color: var(--text); }
+
+    .detail-body { padding: 14px 16px; overflow-y: auto; }
+    .detail-body::-webkit-scrollbar { width: 4px; }
+    .detail-body::-webkit-scrollbar-thumb { background: var(--border); }
+
+    .detail-section { margin-bottom: 16px; }
+    .detail-section-title { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+    .detail-kv { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 12px; }
+    .detail-kv .k { color: var(--muted); }
+    .detail-kv .v { color: var(--text); font-weight: 600; text-align: right; max-width: 60%; }
+
+    /* Timeline */
+    .timeline { position: relative; padding-left: 20px; }
+    .timeline::before { content: ''; position: absolute; left: 6px; top: 4px; bottom: 4px; width: 2px; background: var(--border); }
+
+    .tl-item { position: relative; margin-bottom: 14px; }
+    .tl-item:last-child { margin-bottom: 0; }
+    .tl-dot {
+      position: absolute; left: -20px; top: 3px;
+      width: 12px; height: 12px; border-radius: 50%;
+      border: 2px solid var(--border); background: var(--surface);
+      z-index: 1;
+    }
+    .tl-dot.done   { background: var(--accent); border-color: var(--accent); }
+    .tl-dot.active { background: var(--accent2); border-color: var(--accent2); box-shadow: 0 0 0 3px rgba(31,111,235,.25); }
+    .tl-dot.warn   { background: var(--warn); border-color: var(--warn); }
+    .tl-dot.err    { background: var(--danger); border-color: var(--danger); }
+    .tl-dot.pending{ background: var(--surface); border-color: var(--muted); }
+
+    .tl-name { font-weight: 600; font-size: 12px; color: var(--text); }
+    .tl-time { font-size: 11px; color: var(--muted); }
+    .tl-note { font-size: 11px; color: var(--warn); margin-top: 2px; }
+
+    /* Stats bar */
+    #stats-bar {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 20px;
+      display: flex; gap: 24px; z-index: 900;
+      box-shadow: 0 4px 16px rgba(0,0,0,.4);
+    }
+    .stat-item { text-align: center; }
+    .stat-val  { font-size: 18px; font-weight: 700; }
+    .stat-lbl  { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+
+    /* Leaflet overrides */
+    .leaflet-container { background: #0d1117 !important; }
+    .leaflet-tile-pane { filter: brightness(.85) saturate(.7) hue-rotate(190deg); }
+    .leaflet-control-zoom a { background: var(--surface) !important; color: var(--text) !important; border-color: var(--border) !important; }
+    .leaflet-control-zoom a:hover { background: var(--surface2) !important; }
+    .leaflet-control-attribution { background: rgba(13,17,23,.8) !important; color: var(--muted) !important; font-size: 10px !important; }
+    .leaflet-control-attribution a { color: var(--accent2) !important; }
+
+    /* Custom popup */
+    .leaflet-popup-content-wrapper {
+      background: var(--surface) !important; color: var(--text) !important;
+      border: 1px solid var(--border) !important; border-radius: var(--radius) !important;
+      box-shadow: 0 8px 24px rgba(0,0,0,.5) !important;
+    }
+    .leaflet-popup-tip { background: var(--surface) !important; }
+    .leaflet-popup-content { margin: 12px 14px !important; font-size: 12px !important; }
+    .popup-name { font-weight: 700; font-size: 13px; margin-bottom: 4px; }
+    .popup-sub  { color: var(--muted); margin-bottom: 6px; }
+    .popup-kv   { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 3px; }
+    .popup-kv .k { color: var(--muted); }
+    .popup-kv .v { font-weight: 600; }
+
+    /* Responsive collapse */
+    @media (max-width: 700px) {
+      #sidebar { width: 280px; }
+      #detail-panel { width: calc(100vw - 32px); right: 16px; }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ── SIDEBAR ── -->
+  <aside id="sidebar">
+    <div id="sidebar-header">
+      <div class="brand">
+        <div class="brand-icon">🚚</div>
+        <div>
+          <div class="brand-name">LogiTrack</div>
+          <div class="brand-sub">Transportation Management System</div>
+        </div>
+      </div>
+      <div class="search-row">
+        <input id="search-input" type="text" placeholder="Search waybill ID, origin, destination…" />
+        <button class="btn btn-primary" onclick="applySearch()">Search</button>
+      </div>
+      <div class="filter-row" id="filter-pills">
+        <span class="pill all active"   data-status="all">All</span>
+        <span class="pill transit active"   data-status="transit">In Transit</span>
+        <span class="pill delivered active" data-status="delivered">Delivered</span>
+        <span class="pill delayed active"   data-status="delayed">Delayed</span>
+        <span class="pill exception active" data-status="exception">Exception</span>
+      </div>
+    </div>
+    <div id="waybill-list"></div>
+  </aside>
+
+  <!-- ── MAP AREA ── -->
+  <div id="map-area">
+    <div id="topbar">
+      <button id="toggle-sidebar" title="Toggle sidebar" onclick="toggleSidebar()">☰</button>
+      <div class="topbar-title">Route Tracking Map</div>
+      <span class="topbar-info" id="topbar-info">Select a waybill to view route</span>
+      <div class="layer-switcher">
+        <button class="layer-btn active" onclick="switchLayer('street',this)">Street</button>
+        <button class="layer-btn" onclick="switchLayer('satellite',this)">Satellite</button>
+        <button class="layer-btn" onclick="switchLayer('dark',this)">Dark</button>
+      </div>
+    </div>
+
+    <div id="map"></div>
+
+    <!-- Stats bar -->
+    <div id="stats-bar">
+      <div class="stat-item"><div class="stat-val" id="stat-total">0</div><div class="stat-lbl">Total</div></div>
+      <div class="stat-item"><div class="stat-val" style="color:var(--accent)" id="stat-transit">0</div><div class="stat-lbl">In Transit</div></div>
+      <div class="stat-item"><div class="stat-val" style="color:#a0b4cc" id="stat-delivered">0</div><div class="stat-lbl">Delivered</div></div>
+      <div class="stat-item"><div class="stat-val" style="color:var(--warn)" id="stat-delayed">0</div><div class="stat-lbl">Delayed</div></div>
+      <div class="stat-item"><div class="stat-val" style="color:var(--danger)" id="stat-exception">0</div><div class="stat-lbl">Exception</div></div>
+    </div>
+
+    <!-- Detail Panel -->
+    <div id="detail-panel">
+      <div class="detail-header">
+        <div>
+          <div class="detail-id" id="dp-id"></div>
+          <div id="dp-badge" style="margin-top:4px"></div>
+        </div>
+        <button class="close-btn" onclick="closeDetail()">✕</button>
+      </div>
+      <div class="detail-body" id="dp-body"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── DATA ────────────────────────────────────────────────────────────────────
+const WAYBILLS = [
+  {
+    id: 'WB-20240001',
+    status: 'transit',
+    origin: 'Chicago, IL',
+    dest: 'New York, NY',
+    carrier: 'FastFreight Inc.',
+    vehicle: 'TRK-4821',
+    weight: '1,240 kg',
+    volume: '8.4 m³',
+    eta: '2026-05-13 14:00',
+    progress: 62,
+    nodes: [
+      { name: 'Chicago Distribution Center', city: 'Chicago, IL', lat: 41.8781, lng: -87.6298, time: '2026-05-10 07:30', state: 'done', note: '' },
+      { name: 'Indianapolis Sorting Hub',    city: 'Indianapolis, IN', lat: 39.7684, lng: -86.1581, time: '2026-05-10 14:15', state: 'done', note: '' },
+      { name: 'Columbus Transfer Terminal',  city: 'Columbus, OH',     lat: 39.9612, lng: -82.9988, time: '2026-05-11 09:00', state: 'active', note: 'Currently loading' },
+      { name: 'Pittsburgh Relay Station',    city: 'Pittsburgh, PA',   lat: 40.4406, lng: -79.9959, time: '2026-05-12 06:00', state: 'pending', note: '' },
+      { name: 'New York Delivery Hub',       city: 'New York, NY',     lat: 40.7128, lng: -74.0060, time: '2026-05-13 14:00', state: 'pending', note: '' },
+    ]
+  },
+  {
+    id: 'WB-20240002',
+    status: 'delayed',
+    origin: 'Los Angeles, CA',
+    dest: 'Phoenix, AZ',
+    carrier: 'SunRoute Logistics',
+    vehicle: 'TRK-2213',
+    weight: '3,780 kg',
+    volume: '22.1 m³',
+    eta: '2026-05-12 18:00',
+    progress: 38,
+    nodes: [
+      { name: 'LA Inland Container Depot', city: 'Los Angeles, CA', lat: 34.0522, lng: -118.2437, time: '2026-05-09 06:00', state: 'done', note: '' },
+      { name: 'San Bernardino Cross-Dock',  city: 'San Bernardino, CA', lat: 34.1083, lng: -117.2898, time: '2026-05-09 11:30', state: 'done', note: '' },
+      { name: 'Blythe Border Check',        city: 'Blythe, CA',         lat: 33.6175, lng: -114.5972, time: '2026-05-10 08:00', state: 'warn', note: '⚠ Road closure — rerouting' },
+      { name: 'Phoenix Distribution Park',  city: 'Phoenix, AZ',        lat: 33.4484, lng: -112.0740, time: '2026-05-12 18:00', state: 'pending', note: '' },
+    ]
+  },
+  {
+    id: 'WB-20240003',
+    status: 'delivered',
+    origin: 'Dallas, TX',
+    dest: 'Houston, TX',
+    carrier: 'TexTrans Express',
+    vehicle: 'TRK-7750',
+    weight: '920 kg',
+    volume: '5.2 m³',
+    eta: '2026-05-10 16:00',
+    progress: 100,
+    nodes: [
+      { name: 'Dallas Freight Terminal',    city: 'Dallas, TX',   lat: 32.7767, lng: -96.7970,  time: '2026-05-10 06:00', state: 'done', note: '' },
+      { name: 'Corsicana Relay Point',      city: 'Corsicana, TX', lat: 32.0954, lng: -96.4689, time: '2026-05-10 09:15', state: 'done', note: '' },
+      { name: 'Houston Metro Distribution', city: 'Houston, TX',  lat: 29.7604, lng: -95.3698,  time: '2026-05-10 16:00', state: 'done', note: '✓ Delivered and signed' },
+    ]
+  },
+  {
+    id: 'WB-20240004',
+    status: 'exception',
+    origin: 'Seattle, WA',
+    dest: 'Portland, OR',
+    carrier: 'NorthWest Haulers',
+    vehicle: 'TRK-3390',
+    weight: '2,100 kg',
+    volume: '14.0 m³',
+    eta: '2026-05-11 12:00',
+    progress: 20,
+    nodes: [
+      { name: 'Seattle Port Logistics',    city: 'Seattle, WA',  lat: 47.6062, lng: -122.3321, time: '2026-05-11 04:00', state: 'done', note: '' },
+      { name: 'Tacoma Sorting Facility',   city: 'Tacoma, WA',   lat: 47.2529, lng: -122.4443, time: '2026-05-11 06:30', state: 'err', note: '🚨 Vehicle breakdown — awaiting recovery' },
+      { name: 'Olympia Transfer Hub',      city: 'Olympia, WA',  lat: 47.0379, lng: -122.9007, time: '2026-05-11 10:00', state: 'pending', note: '' },
+      { name: 'Portland Gateway Depot',    city: 'Portland, OR', lat: 45.5051, lng: -122.6750, time: '2026-05-11 12:00', state: 'pending', note: '' },
+    ]
+  },
+  {
+    id: 'WB-20240005',
+    status: 'transit',
+    origin: 'Denver, CO',
+    dest: 'Kansas City, MO',
+    carrier: 'PlainPath Freight',
+    vehicle: 'TRK-8804',
+    weight: '1,650 kg',
+    volume: '11.8 m³',
+    eta: '2026-05-12 20:00',
+    progress: 50,
+    nodes: [
+      { name: 'Denver Logistics Park',     city: 'Denver, CO',       lat: 39.7392, lng: -104.9903, time: '2026-05-11 08:00', state: 'done', note: '' },
+      { name: 'Limon Truck Stop',          city: 'Limon, CO',        lat: 39.2644, lng: -103.6918, time: '2026-05-11 11:30', state: 'done', note: '' },
+      { name: 'Hays Relay Depot',          city: 'Hays, KS',         lat: 38.8792, lng: -99.3267,  time: '2026-05-11 17:00', state: 'active', note: 'Driver rest break' },
+      { name: 'Topeka Cross-Dock',         city: 'Topeka, KS',       lat: 39.0558, lng: -95.6890,  time: '2026-05-12 09:00', state: 'pending', note: '' },
+      { name: 'Kansas City Metro Hub',     city: 'Kansas City, MO',  lat: 39.0997, lng: -94.5786,  time: '2026-05-12 20:00', state: 'pending', note: '' },
+    ]
+  },
+  {
+    id: 'WB-20240006',
+    status: 'transit',
+    origin: 'Atlanta, GA',
+    dest: 'Miami, FL',
+    carrier: 'SouthStar Cargo',
+    vehicle: 'TRK-6641',
+    weight: '890 kg',
+    volume: '6.0 m³',
+    eta: '2026-05-13 10:00',
+    progress: 35,
+    nodes: [
+      { name: 'Atlanta Distribution Center', city: 'Atlanta, GA',    lat: 33.7490, lng: -84.3880, time: '2026-05-11 05:00', state: 'done', note: '' },
+      { name: 'Macon Sorting Hub',           city: 'Macon, GA',      lat: 32.8407, lng: -83.6324, time: '2026-05-11 09:00', state: 'done', note: '' },
+      { name: 'Jacksonville Relay Station',  city: 'Jacksonville, FL', lat: 30.3322, lng: -81.6557, time: '2026-05-12 06:00', state: 'active', note: 'Customs documentation check' },
+      { name: 'Orlando Transfer Depot',      city: 'Orlando, FL',    lat: 28.5383, lng: -81.3792, time: '2026-05-12 16:00', state: 'pending', note: '' },
+      { name: 'Miami Gateway Hub',           city: 'Miami, FL',      lat: 25.7617, lng: -80.1918, time: '2026-05-13 10:00', state: 'pending', note: '' },
+    ]
+  }
+];
+
+// ── STATE ─────────────────────────────────────────────────────────────────
+let selectedId     = null;
+let activeFilters  = new Set(['all','transit','delivered','delayed','exception']);
+let searchQuery    = '';
+let map, tileLayer, routeLayer, markerLayer;
+
+// ── MAP TILE SOURCES ──────────────────────────────────────────────────────
+const TILES = {
+  street:    { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attr: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
+  satellite: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attr: '© Esri' },
+  dark:      { url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', attr: '© <a href="https://carto.com/">CARTO</a>' }
+};
+let currentLayer = 'street';
+
+// ── MAP INIT ──────────────────────────────────────────────────────────────
+function initMap() {
+  map = L.map('map', { zoomControl: true }).setView([38.5, -96.5], 4);
+  tileLayer = L.tileLayer(TILES.street.url, { attribution: TILES.street.attr, maxZoom: 18 }).addTo(map);
+  routeLayer  = L.layerGroup().addTo(map);
+  markerLayer = L.layerGroup().addTo(map);
+  renderAllMarkers();
+}
+
+function switchLayer(name, btn) {
+  document.querySelectorAll('.layer-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (name === currentLayer) return;
+  currentLayer = name;
+  map.removeLayer(tileLayer);
+  const t = TILES[name];
+  tileLayer = L.tileLayer(t.url, { attribution: t.attr, maxZoom: 18 }).addTo(map);
+}
+
+// ── STATUS HELPERS ────────────────────────────────────────────────────────
+const STATUS_COLOR = { transit: '#2ea44f', delivered: '#a0b4cc', delayed: '#e3a50a', exception: '#da3633' };
+const STATUS_LABEL = { transit: 'In Transit', delivered: 'Delivered', delayed: 'Delayed', exception: 'Exception' };
+const STATUS_BADGE_CLASS = { transit: 'badge-transit', delivered: 'badge-delivered', delayed: 'badge-delayed', exception: 'badge-exception' };
+const FILL_CLASS = { transit: 'fill-transit', delivered: 'fill-delivered', delayed: 'fill-delayed', exception: 'fill-exception' };
+const DOT_STATE = { done: 'done', active: 'active', warn: 'warn', err: 'err', pending: 'pending' };
+
+function dotColor(state) {
+  const m = { done: '#2ea44f', active: '#1f6feb', warn: '#e3a50a', err: '#da3633', pending: '#30363d' };
+  return m[state] || '#30363d';
+}
+
+// ── WAYBILL LIST ──────────────────────────────────────────────────────────
+function renderList() {
+  const q   = searchQuery.toLowerCase();
+  const all = activeFilters.has('all');
+  const list = document.getElementById('waybill-list');
+  const filtered = WAYBILLS.filter(w => {
+    const matchQ = !q || w.id.toLowerCase().includes(q) || w.origin.toLowerCase().includes(q) || w.dest.toLowerCase().includes(q) || w.carrier.toLowerCase().includes(q);
+    const matchS  = all || activeFilters.has(w.status);
+    return matchQ && matchS;
+  });
+
+  updateStats(filtered);
+
+  if (!filtered.length) {
+    list.innerHTML = '<div class="no-results">No waybills match your search or filters.</div>';
+    return;
+  }
+
+  list.innerHTML = filtered.map(w => `
+    <div class="waybill-card ${w.status} ${selectedId === w.id ? 'selected' : ''}" onclick="selectWaybill('${w.id}')">
+      <div class="card-row1">
+        <span class="waybill-id">${w.id}</span>
+        <span class="status-badge ${STATUS_BADGE_CLASS[w.status]}">${STATUS_LABEL[w.status]}</span>
+      </div>
+      <div class="card-route">
+        <span>${w.origin}</span> <span style="color:var(--muted)">→</span> <span>${w.dest}</span>
+      </div>
+      <div class="card-meta">
+        <div><b>${w.carrier}</b></div>
+        <div>ETA: <b>${w.eta.split(' ')[0]}</b></div>
+        <div>${w.weight}</div>
+      </div>
+      <div class="progress-bar-wrap">
+        <div class="progress-bar-fill ${FILL_CLASS[w.status]}" style="width:${w.progress}%"></div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function updateStats(filtered) {
+  document.getElementById('stat-total').textContent     = filtered.length;
+  document.getElementById('stat-transit').textContent   = filtered.filter(w => w.status === 'transit').length;
+  document.getElementById('stat-delivered').textContent = filtered.filter(w => w.status === 'delivered').length;
+  document.getElementById('stat-delayed').textContent   = filtered.filter(w => w.status === 'delayed').length;
+  document.getElementById('stat-exception').textContent = filtered.filter(w => w.status === 'exception').length;
+}
+
+// ── SELECTION ─────────────────────────────────────────────────────────────
+function selectWaybill(id) {
+  selectedId = id;
+  const wb = WAYBILLS.find(w => w.id === id);
+  renderList();
+  renderRoute(wb);
+  openDetail(wb);
+  document.getElementById('topbar-info').textContent = `${wb.origin}  →  ${wb.dest}  |  ${wb.carrier}`;
+}
+
+// ── MAP MARKERS (overview) ────────────────────────────────────────────────
+function renderAllMarkers() {
+  markerLayer.clearLayers();
+  routeLayer.clearLayers();
+  WAYBILLS.forEach(w => {
+    const node = w.nodes.find(n => n.state === 'active') || w.nodes[w.nodes.length - 1];
+    const color = STATUS_COLOR[w.status];
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="
+        width:14px;height:14px;border-radius:50%;
+        background:${color};
+        border:2px solid #fff;
+        box-shadow:0 0 6px ${color}88;
+        cursor:pointer;
+      "></div>`,
+      iconSize: [14, 14], iconAnchor: [7, 7]
+    });
+    const marker = L.marker([node.lat, node.lng], { icon })
+      .addTo(markerLayer)
+      .bindPopup(`
+        <div class="popup-name">${w.id}</div>
+        <div class="popup-sub">${w.origin} → ${w.dest}</div>
+        <div class="popup-kv"><span class="k">Status</span><span class="v" style="color:${color}">${STATUS_LABEL[w.status]}</span></div>
+        <div class="popup-kv"><span class="k">Carrier</span><span class="v">${w.carrier}</span></div>
+        <div class="popup-kv"><span class="k">Progress</span><span class="v">${w.progress}%</span></div>
+        <div class="popup-kv"><span class="k">ETA</span><span class="v">${w.eta.split(' ')[0]}</span></div>
+      `);
+    marker.on('click', () => selectWaybill(w.id));
+  });
+}
+
+// ── ROUTE RENDERING ───────────────────────────────────────────────────────
+function renderRoute(wb) {
+  routeLayer.clearLayers();
+  markerLayer.clearLayers();
+
+  const color = STATUS_COLOR[wb.status];
+  const coords = wb.nodes.map(n => [n.lat, n.lng]);
+
+  // Draw dashed full path (planned)
+  L.polyline(coords, {
+    color: '#30363d', weight: 3, dashArray: '6 8', opacity: 0.7
+  }).addTo(routeLayer);
+
+  // Draw completed segments
+  const doneIdx = wb.nodes.map((n, i) => (n.state === 'done' || n.state === 'warn' || n.state === 'err') ? i : -1).filter(i => i >= 0);
+  if (doneIdx.length > 1) {
+    const doneCoords = doneIdx.map(i => [wb.nodes[i].lat, wb.nodes[i].lng]);
+    L.polyline(doneCoords, { color, weight: 3.5, opacity: 0.95 }).addTo(routeLayer);
+  }
+
+  // Draw markers for each node
+  wb.nodes.forEach((node, idx) => {
+    const isLast  = idx === wb.nodes.length - 1;
+    const isFirst = idx === 0;
+    let iconHtml;
+    if (isFirst || isLast) {
+      iconHtml = `<div style="
+        width:22px;height:22px;border-radius:50%;
+        background:${isFirst ? '#1f6feb' : color};
+        border:3px solid #fff;display:flex;align-items:center;justify-content:center;
+        font-size:11px;box-shadow:0 2px 8px rgba(0,0,0,.5);
+        color:#fff;font-weight:700;
+      ">${isFirst ? 'S' : 'E'}</div>`;
+    } else if (node.state === 'active') {
+      iconHtml = `<div style="
+        width:20px;height:20px;border-radius:50%;
+        background:${color};border:3px solid #fff;
+        box-shadow:0 0 0 4px ${color}44, 0 2px 8px rgba(0,0,0,.5);
+        animation:pulse 1.5s infinite;
+      "></div>
+      <style>@keyframes pulse{0%,100%{box-shadow:0 0 0 4px ${color}44;}50%{box-shadow:0 0 0 8px ${color}22;}}</style>`;
+    } else {
+      const c = dotColor(node.state);
+      iconHtml = `<div style="
+        width:14px;height:14px;border-radius:50%;
+        background:${c};border:2px solid #fff;
+        box-shadow:0 2px 6px rgba(0,0,0,.5);
+      "></div>`;
+    }
+
+    const icon = L.divIcon({ className: '', html: iconHtml, iconSize: [22, 22], iconAnchor: [11, 11] });
+    L.marker([node.lat, node.lng], { icon })
+      .addTo(markerLayer)
+      .bindPopup(`
+        <div class="popup-name">${node.name}</div>
+        <div class="popup-sub">${node.city}</div>
+        <div class="popup-kv"><span class="k">Time</span><span class="v">${node.time}</span></div>
+        <div class="popup-kv"><span class="k">Status</span><span class="v" style="color:${dotColor(node.state)}">${node.state.charAt(0).toUpperCase() + node.state.slice(1)}</span></div>
+        ${node.note ? `<div style="margin-top:6px;color:#e3a50a;font-size:11px;">${node.note}</div>` : ''}
+      `);
+  });
+
+  const bounds = L.latLngBounds(coords);
+  map.fitBounds(bounds, { padding: [60, 60] });
+}
+
+// ── DETAIL PANEL ──────────────────────────────────────────────────────────
+function openDetail(wb) {
+  const panel = document.getElementById('detail-panel');
+  document.getElementById('dp-id').textContent = wb.id;
+  document.getElementById('dp-badge').innerHTML =
+    `<span class="status-badge ${STATUS_BADGE_CLASS[wb.status]}">${STATUS_LABEL[wb.status]}</span>`;
+
+  const pct = wb.progress;
+  const color = STATUS_COLOR[wb.status];
+
+  document.getElementById('dp-body').innerHTML = `
+    <div class="detail-section">
+      <div class="detail-section-title">Shipment Info</div>
+      <div class="detail-kv"><span class="k">Origin</span><span class="v">${wb.origin}</span></div>
+      <div class="detail-kv"><span class="k">Destination</span><span class="v">${wb.dest}</span></div>
+      <div class="detail-kv"><span class="k">Carrier</span><span class="v">${wb.carrier}</span></div>
+      <div class="detail-kv"><span class="k">Vehicle</span><span class="v">${wb.vehicle}</span></div>
+      <div class="detail-kv"><span class="k">Weight</span><span class="v">${wb.weight}</span></div>
+      <div class="detail-kv"><span class="k">Volume</span><span class="v">${wb.volume}</span></div>
+      <div class="detail-kv"><span class="k">ETA</span><span class="v">${wb.eta}</span></div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">Progress — ${pct}%</div>
+      <div class="progress-bar-wrap" style="height:6px;margin-bottom:4px">
+        <div class="progress-bar-fill ${FILL_CLASS[wb.status]}" style="width:${pct}%"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted)">
+        <span>${wb.origin}</span><span>${wb.dest}</span>
+      </div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">Route Nodes (${wb.nodes.length})</div>
+      <div class="timeline">
+        ${wb.nodes.map(n => `
+          <div class="tl-item">
+            <div class="tl-dot ${n.state}"></div>
+            <div class="tl-name">${n.name}</div>
+            <div class="tl-time">${n.time} · ${n.city}</div>
+            ${n.note ? `<div class="tl-note">${n.note}</div>` : ''}
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+
+  panel.classList.add('open');
+}
+
+function closeDetail() {
+  document.getElementById('detail-panel').classList.remove('open');
+  selectedId = null;
+  renderList();
+  renderAllMarkers();
+  routeLayer.clearLayers();
+  document.getElementById('topbar-info').textContent = 'Select a waybill to view route';
+}
+
+// ── FILTERS ───────────────────────────────────────────────────────────────
+document.getElementById('filter-pills').addEventListener('click', e => {
+  const pill = e.target.closest('.pill');
+  if (!pill) return;
+  const status = pill.dataset.status;
+  if (status === 'all') {
+    const allActive = activeFilters.has('all');
+    activeFilters = allActive ? new Set() : new Set(['all','transit','delivered','delayed','exception']);
+  } else {
+    activeFilters.delete('all');
+    if (activeFilters.has(status)) activeFilters.delete(status);
+    else activeFilters.add(status);
+    const allPossible = new Set(['transit','delivered','delayed','exception']);
+    const allSelected = [...allPossible].every(s => activeFilters.has(s));
+    if (allSelected) { activeFilters = new Set(['all','transit','delivered','delayed','exception']); }
+  }
+  document.querySelectorAll('.pill').forEach(p => {
+    p.classList.toggle('active', activeFilters.has(p.dataset.status));
+  });
+  renderList();
+});
+
+// ── SEARCH ────────────────────────────────────────────────────────────────
+document.getElementById('search-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') applySearch();
+});
+function applySearch() {
+  searchQuery = document.getElementById('search-input').value.trim();
+  renderList();
+}
+
+// ── SIDEBAR TOGGLE ────────────────────────────────────────────────────────
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('collapsed');
+  setTimeout(() => map.invalidateSize(), 220);
+}
+
+// ── INIT ──────────────────────────────────────────────────────────────────
+initMap();
+renderList();
+</script>
+</body>
+</html>

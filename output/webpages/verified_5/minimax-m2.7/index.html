@@ -1,0 +1,1522 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>表格转图片工具 - Spreadsheet to Image</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://cdn.bootcdn.net/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+    <style>
+        *, *::before, *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        :root {
+            --primary: #1a1a2e;
+            --secondary: #16213e;
+            --accent: #e94560;
+            --accent-light: #ff6b6b;
+            --bg: #0f0f1a;
+            --surface: #1f1f35;
+            --surface-light: #252540;
+            --text-primary: #ffffff;
+            --text-secondary: #a0a0b0;
+            --border: #2a2a45;
+            --success: #4ade80;
+            --warning: #fbbf24;
+            --error: #ef4444;
+            --info: #3b82f6;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text-primary);
+            min-height: 100vh;
+            line-height: 1.5;
+        }
+
+        /* Header */
+        .header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 64px;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            padding: 0 24px;
+            z-index: 100;
+            backdrop-filter: blur(10px);
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo-icon {
+            width: 36px;
+            height: 36px;
+            background: linear-gradient(135deg, var(--accent), var(--accent-light));
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+        }
+
+        .logo-text {
+            font-size: 20px;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent), var(--accent-light));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        /* Main Layout */
+        .main-container {
+            display: flex;
+            margin-top: 64px;
+            min-height: calc(100vh - 64px);
+        }
+
+        .panel-left {
+            flex: 0 0 60%;
+            padding: 24px;
+            border-right: 1px solid var(--border);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .panel-right {
+            flex: 0 0 40%;
+            padding: 24px;
+            background: rgba(15, 15, 26, 0.5);
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Upload Area */
+        .upload-area {
+            border: 2px dashed var(--border);
+            border-radius: 12px;
+            padding: 48px;
+            text-align: center;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            margin-bottom: 20px;
+        }
+
+        .upload-area:hover, .upload-area.drag-over {
+            border-color: var(--accent);
+            background: rgba(233, 69, 96, 0.08);
+            box-shadow: 0 0 30px rgba(233, 69, 96, 0.15);
+        }
+
+        .upload-icon {
+            font-size: 48px;
+            margin-bottom: 16px;
+            opacity: 0.8;
+        }
+
+        .upload-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 8px;
+        }
+
+        .upload-subtitle {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .upload-input {
+            display: none;
+        }
+
+        .file-info {
+            display: none;
+            align-items: center;
+            gap: 12px;
+            padding: 16px;
+            background: var(--surface);
+            border-radius: 8px;
+            margin-bottom: 16px;
+        }
+
+        .file-info.visible {
+            display: flex;
+        }
+
+        .file-icon {
+            font-size: 24px;
+        }
+
+        .file-details {
+            flex: 1;
+        }
+
+        .file-name {
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .file-size {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .file-remove {
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            cursor: pointer;
+            font-size: 20px;
+            padding: 4px;
+            transition: color 0.2s;
+        }
+
+        .file-remove:hover {
+            color: var(--error);
+        }
+
+        /* Table Controls */
+        .table-controls {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+        }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .control-label {
+            font-size: 12px;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        .control-select {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-family: inherit;
+            cursor: pointer;
+            min-width: 120px;
+        }
+
+        .control-select:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 500;
+            font-family: inherit;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            border: none;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent), var(--accent-light));
+            color: white;
+        }
+
+        .btn-primary:hover {
+            filter: brightness(1.1);
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+        }
+
+        .btn-secondary:hover {
+            background: var(--surface);
+            border-color: var(--text-secondary);
+        }
+
+        .btn-icon {
+            width: 36px;
+            height: 36px;
+            padding: 0;
+            justify-content: center;
+            border-radius: 8px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+        }
+
+        .btn-icon:hover {
+            background: var(--surface-light);
+        }
+
+        /* Data Table */
+        .table-container {
+            flex: 1;
+            overflow: auto;
+            background: var(--surface);
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            position: relative;
+        }
+
+        .table-wrapper {
+            min-width: 100%;
+            display: inline-block;
+        }
+
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 13px;
+        }
+
+        .data-table th, .data-table td {
+            border: 1px solid var(--border);
+            padding: 8px 12px;
+            text-align: left;
+            white-space: nowrap;
+            min-width: 80px;
+        }
+
+        .data-table th {
+            background: var(--primary);
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            font-weight: 600;
+            font-size: 12px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .data-table th:hover {
+            background: var(--secondary);
+        }
+
+        .data-table th.selected {
+            background: rgba(233, 69, 96, 0.2);
+            color: var(--accent);
+        }
+
+        .data-table td {
+            background: var(--surface);
+            cursor: cell;
+        }
+
+        .data-table tr:nth-child(even) td {
+            background: var(--surface-light);
+        }
+
+        .data-table td.selected {
+            background: rgba(59, 130, 246, 0.25);
+            outline: 2px solid var(--info);
+            outline-offset: -2px;
+        }
+
+        .data-table td.range-select {
+            background: rgba(233, 69, 96, 0.2);
+        }
+
+        .data-table td.editing {
+            padding: 0;
+        }
+
+        .data-table td.editing input {
+            width: 100%;
+            height: 100%;
+            padding: 8px 12px;
+            border: 2px solid var(--accent);
+            background: var(--bg);
+            color: var(--text-primary);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 13px;
+            outline: none;
+        }
+
+        .row-header {
+            width: 50px;
+            text-align: center;
+            background: var(--primary) !important;
+            color: var(--text-secondary);
+            font-weight: 500;
+            position: sticky;
+            left: 0;
+            z-index: 5;
+        }
+
+        .col-header {
+            position: relative;
+        }
+
+        .col-header::after {
+            content: '';
+            position: absolute;
+            right: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 0;
+            height: 0;
+            border-left: 5px solid transparent;
+            border-right: 5px solid transparent;
+            border-top: 5px solid var(--text-secondary);
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        .col-header:hover::after {
+            opacity: 1;
+        }
+
+        /* Selection Info */
+        .selection-info {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 12px 16px;
+            background: var(--surface);
+            border-radius: 8px;
+            margin-top: 16px;
+            font-size: 13px;
+        }
+
+        .selection-badge {
+            background: linear-gradient(135deg, var(--accent), var(--accent-light));
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-weight: 600;
+            font-size: 12px;
+        }
+
+        .selection-range {
+            color: var(--text-secondary);
+        }
+
+        /* Chart Types */
+        .section-title {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .section-title::before {
+            content: '';
+            width: 4px;
+            height: 16px;
+            background: linear-gradient(135deg, var(--accent), var(--accent-light));
+            border-radius: 2px;
+        }
+
+        .chart-types {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        .chart-type-card {
+            background: var(--surface);
+            border: 2px solid var(--border);
+            border-radius: 8px;
+            padding: 16px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .chart-type-card:hover {
+            border-color: var(--text-secondary);
+            transform: translateY(-2px);
+        }
+
+        .chart-type-card.active {
+            border-color: var(--accent);
+            background: rgba(233, 69, 96, 0.1);
+            box-shadow: 0 0 20px rgba(233, 69, 96, 0.2);
+        }
+
+        .chart-type-icon {
+            font-size: 28px;
+            margin-bottom: 8px;
+        }
+
+        .chart-type-name {
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        /* Chart Options */
+        .chart-options {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        .option-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .option-label {
+            font-size: 12px;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        .option-input {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-family: inherit;
+        }
+
+        .option-input:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        /* Color Schemes */
+        .color-schemes {
+            display: flex;
+            gap: 8px;
+        }
+
+        .color-scheme {
+            width: 32px;
+            height: 32px;
+            border-radius: 6px;
+            cursor: pointer;
+            border: 2px solid transparent;
+            transition: all 0.2s;
+        }
+
+        .color-scheme:hover {
+            transform: scale(1.1);
+        }
+
+        .color-scheme.active {
+            border-color: white;
+            box-shadow: 0 0 10px rgba(255,255,255,0.3);
+        }
+
+        .scheme-default { background: linear-gradient(135deg, #667eea, #764ba2); }
+        .scheme-warm { background: linear-gradient(135deg, #f093fb, #f5576c); }
+        .scheme-ocean { background: linear-gradient(135deg, #4facfe, #00f2fe); }
+        .scheme-forest { background: linear-gradient(135deg, #11998e, #38ef7d); }
+        .scheme-sunset { background: linear-gradient(135deg, #fa709a, #fee140); }
+
+        /* Chart Preview */
+        .chart-preview {
+            flex: 1;
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            min-height: 350px;
+        }
+
+        .chart-title-input {
+            text-align: center;
+            margin-bottom: 16px;
+        }
+
+        .chart-title-input input {
+            background: transparent;
+            border: none;
+            border-bottom: 2px solid #e0e0e0;
+            font-size: 18px;
+            font-weight: 600;
+            color: #333;
+            text-align: center;
+            padding: 8px;
+            width: 100%;
+            max-width: 300px;
+        }
+
+        .chart-title-input input:focus {
+            outline: none;
+            border-bottom-color: var(--accent);
+        }
+
+        .chart-canvas-container {
+            flex: 1;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #chartCanvas {
+            max-width: 100%;
+            max-height: 100%;
+        }
+
+        .chart-placeholder {
+            color: #999;
+            text-align: center;
+            padding: 60px 20px;
+        }
+
+        .chart-placeholder-icon {
+            font-size: 48px;
+            margin-bottom: 16px;
+            opacity: 0.5;
+        }
+
+        .chart-placeholder-text {
+            font-size: 14px;
+        }
+
+        /* Export Section */
+        .export-section {
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 1px solid var(--border);
+        }
+
+        .export-buttons {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+        }
+
+        .btn-export {
+            justify-content: center;
+        }
+
+        /* Toast Notifications */
+        .toast-container {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .toast {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 12px 20px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+            animation: slideIn 0.3s ease;
+        }
+
+        .toast.success { border-left: 4px solid var(--success); }
+        .toast.error { border-left: 4px solid var(--error); }
+        .toast.warning { border-left: 4px solid var(--warning); }
+        .toast.info { border-left: 4px solid var(--info); }
+
+        .toast-icon { font-size: 18px; }
+        .toast-message { font-size: 14px; }
+
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        /* Loading Overlay */
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(15, 15, 26, 0.9);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            gap: 16px;
+            z-index: 50;
+            border-radius: 8px;
+        }
+
+        .loading-spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid var(--border);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        /* Checkbox styles */
+        .checkbox-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .checkbox {
+            width: 18px;
+            height: 18px;
+            accent-color: var(--accent);
+            cursor: pointer;
+        }
+
+        /* Responsive */
+        @media (max-width: 1200px) {
+            .main-container {
+                flex-direction: column;
+            }
+            .panel-left, .panel-right {
+                flex: none;
+                width: 100%;
+            }
+            .panel-left {
+                border-right: none;
+                border-bottom: 1px solid var(--border);
+                max-height: 50vh;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .header {
+                padding: 0 16px;
+            }
+            .panel-left, .panel-right {
+                padding: 16px;
+            }
+            .chart-types {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            .chart-options {
+                grid-template-columns: 1fr;
+            }
+            .export-buttons {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <div class="logo">
+            <div class="logo-icon">📊</div>
+            <span class="logo-text">表格转图片工具</span>
+        </div>
+    </header>
+
+    <main class="main-container">
+        <div class="panel-left">
+            <div class="upload-area" id="uploadArea">
+                <div class="upload-icon">📁</div>
+                <div class="upload-title">拖拽文件到此处或点击上传</div>
+                <div class="upload-subtitle">支持 .xlsx, .xls, .csv 格式</div>
+                <input type="file" class="upload-input" id="fileInput" accept=".xlsx,.xls,.csv">
+            </div>
+
+            <div class="file-info" id="fileInfo">
+                <span class="file-icon">📄</span>
+                <div class="file-details">
+                    <div class="file-name" id="fileName"></div>
+                    <div class="file-size" id="fileSize"></div>
+                </div>
+                <button class="file-remove" id="fileRemove" title="移除文件">×</button>
+            </div>
+
+            <div class="table-controls" id="tableControls" style="display: none;">
+                <div class="control-group">
+                    <span class="control-label">X轴:</span>
+                    <select class="control-select" id="xAxisSelect">
+                        <option value="">选择列</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <span class="control-label">Y轴:</span>
+                    <select class="control-select" id="yAxisSelect">
+                        <option value="">选择列</option>
+                    </select>
+                </div>
+                <button class="btn btn-secondary" id="clearSelection">清除选择</button>
+            </div>
+
+            <div class="table-container" id="tableContainer">
+                <div class="table-wrapper">
+                    <table class="data-table" id="dataTable">
+                        <thead id="tableHead"></thead>
+                        <tbody id="tableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="selection-info" id="selectionInfo" style="display: none;">
+                <span class="selection-badge" id="selectionBadge">未选择</span>
+                <span class="selection-range" id="selectionRange"></span>
+            </div>
+        </div>
+
+        <div class="panel-right">
+            <div class="section-title">图表类型</div>
+            <div class="chart-types" id="chartTypes">
+                <div class="chart-type-card active" data-type="bar">
+                    <div class="chart-type-icon">📊</div>
+                    <div class="chart-type-name">柱状图</div>
+                </div>
+                <div class="chart-type-card" data-type="line">
+                    <div class="chart-type-icon">📈</div>
+                    <div class="chart-type-name">折线图</div>
+                </div>
+                <div class="chart-type-card" data-type="pie">
+                    <div class="chart-type-icon">🥧</div>
+                    <div class="chart-type-name">饼图</div>
+                </div>
+                <div class="chart-type-card" data-type="doughnut">
+                    <div class="chart-type-icon">🍩</div>
+                    <div class="chart-type-name">环形图</div>
+                </div>
+                <div class="chart-type-card" data-type="radar">
+                    <div class="chart-type-icon">🕸️</div>
+                    <div class="chart-type-name">雷达图</div>
+                </div>
+                <div class="chart-type-card" data-type="scatter">
+                    <div class="chart-type-icon">⚡</div>
+                    <div class="chart-type-name">散点图</div>
+                </div>
+            </div>
+
+            <div class="section-title">图表配置</div>
+            <div class="chart-options">
+                <div class="option-group">
+                    <label class="option-label">图表标题</label>
+                    <input type="text" class="option-input" id="chartTitleInput" placeholder="输入图表标题">
+                </div>
+                <div class="option-group">
+                    <label class="option-label">图例位置</label>
+                    <select class="option-select control-select" id="legendPosition">
+                        <option value="top">顶部</option>
+                        <option value="bottom">底部</option>
+                        <option value="left">左侧</option>
+                        <option value="right">右侧</option>
+                        <option value="none">隐藏</option>
+                    </select>
+                </div>
+                <div class="option-group">
+                    <label class="option-label">配色方案</label>
+                    <div class="color-schemes">
+                        <div class="color-scheme scheme-default active" data-scheme="default" title="默认"></div>
+                        <div class="color-scheme scheme-warm" data-scheme="warm" title="暖色"></div>
+                        <div class="color-scheme scheme-ocean" data-scheme="ocean" title="海洋"></div>
+                        <div class="color-scheme scheme-forest" data-scheme="forest" title="森林"></div>
+                        <div class="color-scheme scheme-sunset" data-scheme="sunset" title="日落"></div>
+                    </div>
+                </div>
+                <div class="option-group checkbox-group">
+                    <input type="checkbox" class="checkbox" id="showGridLines" checked>
+                    <label class="option-label" for="showGridLines">显示网格线</label>
+                </div>
+            </div>
+
+            <div class="chart-preview" id="chartPreview">
+                <div class="chart-title-input">
+                    <input type="text" id="previewTitleInput" placeholder="图表标题">
+                </div>
+                <div class="chart-canvas-container">
+                    <canvas id="chartCanvas"></canvas>
+                    <div class="chart-placeholder" id="chartPlaceholder">
+                        <div class="chart-placeholder-icon">📊</div>
+                        <div class="chart-placeholder-text">上传数据并选择范围以生成图表</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="export-section">
+                <div class="section-title">导出</div>
+                <div class="export-buttons">
+                    <button class="btn btn-primary btn-export" id="exportPng">
+                        <span>📷</span> 导出 PNG
+                    </button>
+                    <button class="btn btn-primary btn-export" id="exportJpeg">
+                        <span>🖼️</span> 导出 JPEG
+                    </button>
+                    <button class="btn btn-secondary btn-export" id="exportSvg">
+                        <span>📐</span> 导出 SVG
+                    </button>
+                    <button class="btn btn-secondary btn-export" id="copyClipboard">
+                        <span>📋</span> 复制到剪贴板
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script>
+        // Application State
+        const state = {
+            workbook: null,
+            sheetData: [],
+            headers: [],
+            selectedRange: null,
+            xAxisColumn: null,
+            yAxisColumn: null,
+            chartType: 'bar',
+            colorScheme: 'default',
+            chartTitle: '',
+            showGridLines: true,
+            legendPosition: 'top',
+            chart: null
+        };
+
+        // Color Schemes
+        const colorSchemes = {
+            default: ['#667eea', '#764ba2', '#f093fb', '#f5576c', '#4facfe', '#00f2fe', '#43e97b', '#38ef7d', '#fa709a', '#fee140'],
+            warm: ['#f093fb', '#f5576c', '#ff9a9e', '#ffecd2', '#fcb69f', '#ff6b6b', '#ee5a24', '#ff833a', '#ffc837', '#fff720'],
+            ocean: ['#4facfe', '#00f2fe', '#38b6ff', '#5cbdff', '#80d4ff', '#00d4ff', '#00b8d4', '#0097a7', '#00838f', '#006064'],
+            forest: ['#11998e', '#38ef7d', '#2ecc71', '#27ae60', '#1abc9c', '#16a085', '#0ba360', '#009432', '#006266', '#003320'],
+            sunset: ['#fa709a', '#fee140', '#ff6b6b', '#ffa07a', '#ff7f50', '#ff6347', '#ff4757', '#ff3f34', '#ff2d2d', '#ff1744']
+        };
+
+        // DOM Elements
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const fileInfo = document.getElementById('fileInfo');
+        const fileName = document.getElementById('fileName');
+        const fileSize = document.getElementById('fileSize');
+        const fileRemove = document.getElementById('fileRemove');
+        const tableControls = document.getElementById('tableControls');
+        const tableHead = document.getElementById('tableHead');
+        const tableBody = document.getElementById('tableBody');
+        const tableContainer = document.getElementById('tableContainer');
+        const xAxisSelect = document.getElementById('xAxisSelect');
+        const yAxisSelect = document.getElementById('yAxisSelect');
+        const clearSelection = document.getElementById('clearSelection');
+        const selectionInfo = document.getElementById('selectionInfo');
+        const selectionBadge = document.getElementById('selectionBadge');
+        const selectionRange = document.getElementById('selectionRange');
+        const chartTypes = document.getElementById('chartTypes');
+        const chartTitleInput = document.getElementById('chartTitleInput');
+        const previewTitleInput = document.getElementById('previewTitleInput');
+        const legendPosition = document.getElementById('legendPosition');
+        const showGridLines = document.getElementById('showGridLines');
+        const chartCanvas = document.getElementById('chartCanvas');
+        const chartPlaceholder = document.getElementById('chartPlaceholder');
+        const toastContainer = document.getElementById('toastContainer');
+
+        // Toast Notification
+        function showToast(message, type = 'info') {
+            const icons = { success: '✓', error: '✕', warning: '⚠', info: 'ℹ' };
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.innerHTML = `<span class="toast-icon">${icons[type]}</span><span class="toast-message">${message}</span>`;
+            toastContainer.appendChild(toast);
+            setTimeout(() => toast.remove(), 3000);
+        }
+
+        // Format File Size
+        function formatFileSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+        }
+
+        // Convert Column Index to Letter
+        function columnToLetter(col) {
+            let letter = '';
+            let temp = col;
+            while (temp >= 0) {
+                letter = String.fromCharCode((temp % 26) + 65) + letter;
+                temp = Math.floor(temp / 26) - 1;
+            }
+            return letter;
+        }
+
+        // Parse Excel/CSV File
+        async function parseFile(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const data = new Uint8Array(e.target.result);
+                        const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+                        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                        const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+
+                        if (jsonData.length === 0) {
+                            reject(new Error('文件为空'));
+                            return;
+                        }
+
+                        resolve({ workbook, jsonData });
+                    } catch (err) {
+                        reject(new Error('文件解析失败: ' + err.message));
+                    }
+                };
+                reader.onerror = () => reject(new Error('文件读取失败'));
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        // Handle File Upload
+        async function handleFileUpload(file) {
+            if (!file) return;
+
+            const validTypes = ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                               'application/vnd.ms-excel', 'text/csv'];
+            const validExtensions = ['.xlsx', '.xls', '.csv'];
+
+            const hasValidExtension = validExtensions.some(ext => file.name.toLowerCase().endsWith(ext));
+            if (!hasValidExtension) {
+                showToast('请上传 Excel 或 CSV 文件', 'error');
+                return;
+            }
+
+            try {
+                showToast('正在解析文件...', 'info');
+                const { workbook, jsonData } = await parseFile(file);
+
+                state.workbook = workbook;
+                state.sheetData = jsonData;
+                state.headers = jsonData[0] || [];
+
+                fileName.textContent = file.name;
+                fileSize.textContent = formatFileSize(file.size);
+                fileInfo.classList.add('visible');
+                uploadArea.style.display = 'none';
+
+                renderTable();
+                populateAxisSelectors();
+                updateChart();
+
+                showToast('文件上传成功', 'success');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        // Remove File
+        function removeFile() {
+            state.workbook = null;
+            state.sheetData = [];
+            state.headers = [];
+            state.selectedRange = null;
+            state.xAxisColumn = null;
+            state.yAxisColumn = null;
+
+            if (state.chart) {
+                state.chart.destroy();
+                state.chart = null;
+            }
+
+            fileInput.value = '';
+            fileInfo.classList.remove('visible');
+            uploadArea.style.display = 'block';
+            tableControls.style.display = 'none';
+            selectionInfo.style.display = 'none';
+            tableHead.innerHTML = '';
+            tableBody.innerHTML = '';
+            xAxisSelect.innerHTML = '<option value="">选择列</option>';
+            yAxisSelect.innerHTML = '<option value="">选择列</option>';
+            chartPlaceholder.style.display = 'block';
+        }
+
+        // Render Data Table
+        function renderTable() {
+            if (state.sheetData.length === 0) return;
+
+            const headers = state.headers;
+            const data = state.sheetData.slice(1);
+
+            // Render header
+            let headerHtml = '<tr><th class="row-header">#</th>';
+            headers.forEach((h, i) => {
+                headerHtml += `<th class="col-header" data-col="${i}">${h || `列 ${columnToLetter(i)}`}</th>`;
+            });
+            headerHtml += '</tr>';
+            tableHead.innerHTML = headerHtml;
+
+            // Render body (limit to first 100 rows for performance)
+            const displayData = data.slice(0, 100);
+            let bodyHtml = '';
+            displayData.forEach((row, rowIndex) => {
+                bodyHtml += `<tr><td class="row-header" data-row="${rowIndex + 1}">${rowIndex + 1}</td>`;
+                headers.forEach((h, colIndex) => {
+                    const value = row[colIndex] !== undefined ? row[colIndex] : '';
+                    bodyHtml += `<td data-row="${rowIndex + 1}" data-col="${colIndex}">${value}</td>`;
+                });
+                bodyHtml += '</tr>';
+            });
+            tableBody.innerHTML = bodyHtml;
+
+            if (data.length > 100) {
+                bodyHtml = '<tr><td colspan="' + (headers.length + 1) + '" style="text-align:center;padding:16px;color:#a0a0b0;">显示前 100 行，共 ' + data.length + ' 行</td></tr>';
+                tableBody.innerHTML += bodyHtml;
+            }
+
+            tableControls.style.display = 'flex';
+            setupTableEventListeners();
+        }
+
+        // Setup Table Event Listeners
+        function setupTableEventListeners() {
+            let isSelecting = false;
+            let startCell = null;
+
+            tableBody.addEventListener('mousedown', (e) => {
+                const cell = e.target.closest('td');
+                if (!cell) return;
+
+                isSelecting = true;
+                startCell = {
+                    row: parseInt(cell.dataset.row),
+                    col: parseInt(cell.dataset.col)
+                };
+
+                state.selectedRange = {
+                    startRow: startCell.row,
+                    endRow: startCell.row,
+                    startCol: startCell.col,
+                    endCol: startCell.col
+                };
+
+                clearAllSelections();
+                cell.classList.add('selected');
+                updateSelectionInfo();
+            });
+
+            tableBody.addEventListener('mousemove', (e) => {
+                if (!isSelecting || !startCell) return;
+
+                const cell = e.target.closest('td');
+                if (!cell) return;
+
+                const endRow = parseInt(cell.dataset.row);
+                const endCol = parseInt(cell.dataset.col);
+
+                state.selectedRange = {
+                    startRow: Math.min(startCell.row, endRow),
+                    endRow: Math.max(startCell.row, endRow),
+                    startCol: Math.min(startCell.col, endCol),
+                    endCol: Math.max(startCell.col, endCol)
+                };
+
+                clearAllSelections();
+                highlightRange();
+                updateSelectionInfo();
+            });
+
+            document.addEventListener('mouseup', () => {
+                isSelecting = false;
+                startCell = null;
+            });
+
+            // Double click to edit
+            tableBody.addEventListener('dblclick', (e) => {
+                const cell = e.target.closest('td');
+                if (!cell || cell.classList.contains('row-header')) return;
+
+                const row = parseInt(cell.dataset.row);
+                const col = parseInt(cell.dataset.col);
+                const currentValue = cell.textContent;
+
+                cell.classList.add('editing');
+                cell.innerHTML = `<input type="text" value="${currentValue}">`;
+                const input = cell.querySelector('input');
+                input.focus();
+                input.select();
+
+                const finishEdit = () => {
+                    const newValue = input.value;
+                    cell.classList.remove('editing');
+                    cell.textContent = newValue;
+
+                    // Update data
+                    const dataRowIndex = row - 1;
+                    if (state.sheetData[dataRowIndex + 1]) {
+                        state.sheetData[dataRowIndex + 1][col] = newValue;
+                    }
+
+                    updateChart();
+                };
+
+                input.addEventListener('blur', finishEdit);
+                input.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        input.blur();
+                    } else if (e.key === 'Escape') {
+                        input.value = currentValue;
+                        input.blur();
+                    }
+                });
+            });
+        }
+
+        // Clear All Selections
+        function clearAllSelections() {
+            document.querySelectorAll('.data-table td.selected, .data-table td.range-select').forEach(el => {
+                el.classList.remove('selected', 'range-select');
+            });
+        }
+
+        // Highlight Selected Range
+        function highlightRange() {
+            const { startRow, endRow, startCol, endCol } = state.selectedRange;
+
+            document.querySelectorAll('.data-table td').forEach(cell => {
+                const row = parseInt(cell.dataset.row);
+                const col = parseInt(cell.dataset.col);
+
+                if (row >= startRow && row <= endRow && col >= startCol && col <= endCol) {
+                    if (row === startRow && col === startCol) {
+                        cell.classList.add('selected');
+                    } else {
+                        cell.classList.add('range-select');
+                    }
+                }
+            });
+        }
+
+        // Update Selection Info
+        function updateSelectionInfo() {
+            if (!state.selectedRange) {
+                selectionInfo.style.display = 'none';
+                return;
+            }
+
+            selectionInfo.style.display = 'flex';
+
+            const { startRow, endRow, startCol, endCol } = state.selectedRange;
+            const startCellRef = columnToLetter(startCol) + startRow;
+            const endCellRef = columnToLetter(endCol) + endRow;
+
+            if (startRow === endRow && startCol === endCol) {
+                selectionBadge.textContent = '已选中';
+                selectionRange.textContent = `${startCellRef}`;
+            } else {
+                const count = (endRow - startRow + 1) * (endCol - startCol + 1);
+                selectionBadge.textContent = `已选择 ${count} 个单元格`;
+                selectionRange.textContent = `${startCellRef}:${endCellRef}`;
+            }
+        }
+
+        // Populate Axis Selectors
+        function populateAxisSelectors() {
+            const headers = state.headers;
+
+            xAxisSelect.innerHTML = '<option value="">选择列</option>';
+            yAxisSelect.innerHTML = '<option value="">选择列</option>';
+
+            headers.forEach((h, i) => {
+                const label = h || `列 ${columnToLetter(i)}`;
+                xAxisSelect.innerHTML += `<option value="${i}">${label}</option>`;
+                yAxisSelect.innerHTML += `<option value="${i}">${label}</option>`;
+            });
+        }
+
+        // Update Chart
+        function updateChart() {
+            if (!state.selectedRange || !state.sheetData.length) {
+                chartPlaceholder.style.display = 'block';
+                return;
+            }
+
+            chartPlaceholder.style.display = 'none';
+
+            const { startRow, endRow, startCol, endCol } = state.selectedRange;
+            const xAxisCol = parseInt(xAxisSelect.value);
+            const yAxisCol = parseInt(yAxisSelect.value);
+
+            if (isNaN(xAxisCol) && isNaN(yAxisCol)) {
+                chartPlaceholder.style.display = 'block';
+                return;
+            }
+
+            // Get labels (X-axis data)
+            let labels = [];
+            let datasets = [];
+
+            if (!isNaN(xAxisCol)) {
+                labels = state.sheetData.slice(startRow, endRow + 1).map(row => {
+                    const val = row[xAxisCol];
+                    return val !== undefined && val !== '' ? val : '空';
+                });
+            } else {
+                labels = state.sheetData.slice(startRow, endRow + 1).map((_, i) => `项目 ${i + 1}`);
+            }
+
+            // Get data series
+            const colsToUse = isNaN(yAxisCol) ? [startCol] : [yAxisCol];
+
+            const colors = colorSchemes[state.colorScheme] || colorSchemes.default;
+
+            colsToUse.forEach((colIndex, i) => {
+                const headerLabel = state.headers[colIndex] || `数据 ${colIndex + 1}`;
+                const data = state.sheetData.slice(startRow, endRow + 1).map(row => {
+                    const val = row[colIndex];
+                    if (typeof val === 'string') {
+                        const num = parseFloat(val.replace(/[^0-9.-]/g, ''));
+                        return isNaN(num) ? 0 : num;
+                    }
+                    return typeof val === 'number' ? val : 0;
+                });
+
+                datasets.push({
+                    label: headerLabel,
+                    data: data,
+                    backgroundColor: state.chartType === 'line' ? 'rgba(102, 126, 234, 0.1)' : colors[i % colors.length],
+                    borderColor: colors[i % colors.length],
+                    borderWidth: 2,
+                    tension: 0.4,
+                    fill: state.chartType === 'line' || state.chartType === 'radar'
+                });
+            });
+
+            // Chart configuration
+            const chartConfig = {
+                type: state.chartType === 'scatter' ? 'scatter' : state.chartType,
+                data: {
+                    labels: labels,
+                    datasets: datasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: state.chartTitle || previewTitleInput.value || '数据图表',
+                            font: { size: 16, weight: 'bold' },
+                            color: '#333'
+                        },
+                        legend: {
+                            display: state.legendPosition !== 'none',
+                            position: state.legendPosition === 'none' ? 'top' : state.legendPosition,
+                            labels: { color: '#333', font: { size: 12 } }
+                        },
+                        tooltip: {
+                            enabled: true,
+                            backgroundColor: 'rgba(0,0,0,0.8)',
+                            titleFont: { size: 14 },
+                            bodyFont: { size: 12 }
+                        }
+                    },
+                    scales: state.chartType !== 'pie' && state.chartType !== 'doughnut' && state.chartType !== 'radar' ? {
+                        x: {
+                            display: true,
+                            grid: { display: state.showGridLines },
+                            ticks: { color: '#666' }
+                        },
+                        y: {
+                            display: true,
+                            grid: { display: state.showGridLines },
+                            ticks: { color: '#666' }
+                        }
+                    } : undefined
+                }
+            };
+
+            // Special handling for radar
+            if (state.chartType === 'radar') {
+                chartConfig.options.scales = {
+                    r: {
+                        grid: { display: state.showGridLines },
+                        ticks: { display: false }
+                    }
+                };
+            }
+
+            // Scatter plot needs specific format
+            if (state.chartType === 'scatter' && datasets[0]) {
+                chartConfig.data.datasets[0].data = datasets[0].data.map((y, i) => ({ x: i, y: y }));
+            }
+
+            if (state.chart) {
+                state.chart.destroy();
+            }
+
+            const ctx = chartCanvas.getContext('2d');
+            state.chart = new Chart(ctx, chartConfig);
+        }
+
+        // Export Functions
+        function exportChart(format) {
+            if (!state.chart) {
+                showToast('请先生成图表', 'warning');
+                return;
+            }
+
+            const link = document.createElement('a');
+            const timestamp = new Date().toISOString().slice(0, 10);
+            const filename = `chart_${timestamp}`;
+
+            if (format === 'png') {
+                link.download = filename + '.png';
+                link.href = chartCanvas.toDataURL('image/png', 1.0);
+            } else if (format === 'jpeg') {
+                link.download = filename + '.jpg';
+                link.href = chartCanvas.toDataURL('image/jpeg', 0.9);
+            } else if (format === 'svg') {
+                const svgData = chartCanvas.toDataURL('image/svg+xml');
+                const svgBlob = new Blob([`<svg xmlns="http://www.w3.org/2000/svg" width="${chartCanvas.width}" height="${chartCanvas.height}"><image href="${svgData}" width="100%" height="100%"/></svg>`], { type: 'image/svg+xml;charset=utf-8' });
+                link.download = filename + '.svg';
+                link.href = URL.createObjectURL(svgBlob);
+            }
+
+            link.click();
+            showToast(`已导出 ${format.toUpperCase()} 格式`, 'success');
+        }
+
+        async function copyToClipboard() {
+            if (!state.chart) {
+                showToast('请先生成图表', 'warning');
+                return;
+            }
+
+            try {
+                const blob = await new Promise(resolve => chartCanvas.toBlob(resolve, 'image/png'));
+                await navigator.clipboard.write([
+                    new ClipboardItem({ 'image/png': blob })
+                ]);
+                showToast('已复制到剪贴板', 'success');
+            } catch (err) {
+                showToast('复制失败，请尝试右键保存', 'error');
+            }
+        }
+
+        // Event Listeners
+
+        // File Upload
+        uploadArea.addEventListener('click', () => fileInput.click());
+
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('drag-over');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('drag-over');
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('drag-over');
+            const file = e.dataTransfer.files[0];
+            handleFileUpload(file);
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            handleFileUpload(file);
+        });
+
+        fileRemove.addEventListener('click', removeFile);
+
+        // Axis Selectors
+        xAxisSelect.addEventListener('change', updateChart);
+        yAxisSelect.addEventListener('change', updateChart);
+
+        clearSelection.addEventListener('click', () => {
+            state.selectedRange = null;
+            clearAllSelections();
+            updateSelectionInfo();
+        });
+
+        // Chart Type Selection
+        chartTypes.querySelectorAll('.chart-type-card').forEach(card => {
+            card.addEventListener('click', () => {
+                chartTypes.querySelectorAll('.chart-type-card').forEach(c => c.classList.remove('active'));
+                card.classList.add('active');
+                state.chartType = card.dataset.type;
+                updateChart();
+            });
+        });
+
+        // Chart Title
+        chartTitleInput.addEventListener('input', (e) => {
+            state.chartTitle = e.target.value;
+            previewTitleInput.value = e.target.value;
+        });
+
+        previewTitleInput.addEventListener('input', (e) => {
+            state.chartTitle = e.target.value;
+            chartTitleInput.value = e.target.value;
+        });
+
+        // Legend Position
+        legendPosition.addEventListener('change', (e) => {
+            state.legendPosition = e.target.value;
+            updateChart();
+        });
+
+        // Grid Lines
+        showGridLines.addEventListener('change', (e) => {
+            state.showGridLines = e.target.checked;
+            updateChart();
+        });
+
+        // Color Scheme
+        document.querySelectorAll('.color-scheme').forEach(scheme => {
+            scheme.addEventListener('click', () => {
+                document.querySelectorAll('.color-scheme').forEach(s => s.classList.remove('active'));
+                scheme.classList.add('active');
+                state.colorScheme = scheme.dataset.scheme;
+                updateChart();
+            });
+        });
+
+        // Export Buttons
+        document.getElementById('exportPng').addEventListener('click', () => exportChart('png'));
+        document.getElementById('exportJpeg').addEventListener('click', () => exportChart('jpeg'));
+        document.getElementById('exportSvg').addEventListener('click', () => exportChart('svg'));
+        document.getElementById('copyClipboard').addEventListener('click', copyToClipboard);
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            showToast('欢迎使用表格转图片工具', 'info');
+        });
+    </script>
+</body>
+</html>

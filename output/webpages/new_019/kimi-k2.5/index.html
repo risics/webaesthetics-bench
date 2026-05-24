@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>项目管理系统 - 甘特图里程碑管理</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+        * {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        .gantt-container {
+            overflow-x: auto;
+            overflow-y: hidden;
+        }
+
+        .gantt-timeline {
+            position: relative;
+            min-width: 1200px;
+        }
+
+        .milestone-bar {
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .milestone-bar:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        }
+
+        .timeline-grid {
+            display: grid;
+            grid-template-rows: 40px auto;
+        }
+
+        .today-line {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: linear-gradient(to bottom, #ef4444 0%, #ef4444 100%);
+            z-index: 10;
+        }
+
+        .today-label {
+            position: absolute;
+            top: -25px;
+            transform: translateX(-50%);
+            background: #ef4444;
+            color: white;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .modal-overlay {
+            backdrop-filter: blur(4px);
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .status-planned {
+            background: #dbeafe;
+            color: #1e40af;
+        }
+
+        .status-in-progress {
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .status-completed {
+            background: #d1fae5;
+            color: #065f46;
+        }
+
+        .status-at-risk {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        .progress-bar {
+            height: 6px;
+            background: #e5e7eb;
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 0.3s ease;
+        }
+
+        .month-header {
+            border-right: 1px solid #e5e7eb;
+            text-align: center;
+            font-weight: 600;
+            color: #374151;
+            padding: 8px;
+            background: #f9fafb;
+        }
+
+        .day-cell {
+            border-right: 1px solid #f3f4f6;
+            min-height: 60px;
+        }
+
+        .weekend {
+            background: #f9fafb;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .animate-slide-in {
+            animation: slideIn 0.3s ease-out;
+        }
+
+        .gantt-row {
+            min-height: 50px;
+            border-bottom: 1px solid #f3f4f6;
+            position: relative;
+        }
+
+        .dependency-line {
+            position: absolute;
+            border: 2px solid #9ca3af;
+            border-radius: 0 0 0 8px;
+            border-top: none;
+            border-right: none;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <!-- Header -->
+    <header class="bg-white shadow-sm border-b border-gray-200 sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <div class="flex items-center gap-4">
+                    <div class="bg-blue-600 text-white p-2 rounded-lg">
+                        <i class="fas fa-project-diagram text-xl"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold text-gray-900">项目里程碑管理系统</h1>
+                        <p class="text-sm text-gray-500">甘特图可视化与进度追踪</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                    <button onclick="refreshData()" class="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">
+                        <i class="fas fa-sync-alt mr-2"></i>刷新
+                    </button>
+                    <button onclick="openModal()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors shadow-sm">
+                        <i class="fas fa-plus mr-2"></i>新增里程碑
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <!-- Stats Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+            <div class="bg-white rounded-xl shadow-sm p-5 border border-gray-100">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500 mb-1">总里程碑</p>
+                        <p class="text-2xl font-bold text-gray-900" id="total-count">0</p>
+                    </div>
+                    <div class="bg-blue-100 text-blue-600 p-3 rounded-lg">
+                        <i class="fas fa-flag text-xl"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm p-5 border border-gray-100">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500 mb-1">已完成</p>
+                        <p class="text-2xl font-bold text-green-600" id="completed-count">0</p>
+                    </div>
+                    <div class="bg-green-100 text-green-600 p-3 rounded-lg">
+                        <i class="fas fa-check-circle text-xl"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm p-5 border border-gray-100">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500 mb-1">进行中</p>
+                        <p class="text-2xl font-bold text-yellow-600" id="in-progress-count">0</p>
+                    </div>
+                    <div class="bg-yellow-100 text-yellow-600 p-3 rounded-lg">
+                        <i class="fas fa-spinner text-xl"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm p-5 border border-gray-100">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500 mb-1">有风险</p>
+                        <p class="text-2xl font-bold text-red-600" id="at-risk-count">0</p>
+                    </div>
+                    <div class="bg-red-100 text-red-600 p-3 rounded-lg">
+                        <i class="fas fa-exclamation-triangle text-xl"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="bg-white rounded-xl shadow-sm p-4 mb-6 border border-gray-100">
+            <div class="flex flex-wrap items-center gap-4">
+                <div class="flex items-center gap-2">
+                    <i class="fas fa-filter text-gray-400"></i>
+                    <span class="text-sm font-medium text-gray-700">筛选条件:</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <label class="text-sm text-gray-600">开始日期:</label>
+                    <input type="date" id="filter-start" class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div class="flex items-center gap-2">
+                    <label class="text-sm text-gray-600">结束日期:</label>
+                    <input type="date" id="filter-end" class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div class="flex items-center gap-2">
+                    <label class="text-sm text-gray-600">状态:</label>
+                    <select id="filter-status" class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="">全部状态</option>
+                        <option value="planned">计划中</option>
+                        <option value="in-progress">进行中</option>
+                        <option value="completed">已完成</option>
+                        <option value="at-risk">有风险</option>
+                    </select>
+                </div>
+                <button onclick="applyFilters()" class="px-4 py-1.5 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 transition-colors">
+                    应用筛选
+                </button>
+                <button onclick="resetFilters()" class="px-4 py-1.5 text-gray-600 hover:text-gray-800 text-sm">
+                    重置
+                </button>
+            </div>
+        </div>
+
+        <!-- Gantt Chart Section -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 mb-6">
+            <div class="p-4 border-b border-gray-100 flex justify-between items-center">
+                <h2 class="text-lg font-semibold text-gray-900">
+                    <i class="fas fa-chart-gantt mr-2 text-blue-600"></i>里程碑时间轴
+                </h2>
+                <div class="flex items-center gap-4 text-sm">
+                    <div class="flex items-center gap-2">
+                        <span class="w-3 h-3 rounded-full bg-blue-500"></span>
+                        <span class="text-gray-600">计划中</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="w-3 h-3 rounded-full bg-yellow-500"></span>
+                        <span class="text-gray-600">进行中</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="w-3 h-3 rounded-full bg-green-500"></span>
+                        <span class="text-gray-600">已完成</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="w-3 h-3 rounded-full bg-red-500"></span>
+                        <span class="text-gray-600">有风险</span>
+                    </div>
+                </div>
+            </div>
+            <div class="gantt-container p-4" id="gantt-container">
+                <!-- Gantt chart will be rendered here -->
+            </div>
+        </div>
+
+        <!-- Milestones Table -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100">
+            <div class="p-4 border-b border-gray-100">
+                <h2 class="text-lg font-semibold text-gray-900">
+                    <i class="fas fa-list mr-2 text-blue-600"></i>里程碑列表
+                </h2>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">里程碑名称</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">状态</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">开始日期</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">结束日期</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">负责人</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">进度</th>
+                            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="milestones-table-body" class="divide-y divide-gray-200">
+                        <!-- Table rows will be rendered here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal -->
+    <div id="milestone-modal" class="fixed inset-0 z-50 hidden">
+        <div class="modal-overlay absolute inset-0 bg-black bg-opacity-50" onclick="closeModal()"></div>
+        <div class="relative min-h-screen flex items-center justify-center p-4">
+            <div class="bg-white rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto animate-slide-in">
+                <div class="p-6 border-b border-gray-100 flex justify-between items-center">
+                    <h3 class="text-xl font-bold text-gray-900" id="modal-title">新增里程碑</h3>
+                    <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600 transition-colors">
+                        <i class="fas fa-times text-xl"></i>
+                    </button>
+                </div>
+                <form id="milestone-form" class="p-6 space-y-4">
+                    <input type="hidden" id="milestone-id">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">里程碑名称 *</label>
+                        <input type="text" id="milestone-name" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="输入里程碑名称">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">开始日期 *</label>
+                            <input type="date" id="milestone-start" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">结束日期 *</label>
+                            <input type="date" id="milestone-end" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">状态 *</label>
+                            <select id="milestone-status" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                <option value="planned">计划中</option>
+                                <option value="in-progress">进行中</option>
+                                <option value="completed">已完成</option>
+                                <option value="at-risk">有风险</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">负责人 *</label>
+                            <input type="text" id="milestone-owner" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="输入负责人姓名">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">进度 (%)</label>
+                        <div class="flex items-center gap-4">
+                            <input type="range" id="milestone-progress" min="0" max="100" value="0" class="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                            <span id="progress-value" class="text-sm font-medium text-gray-700 w-12 text-right">0%</span>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">描述</label>
+                        <textarea id="milestone-description" rows="3" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none" placeholder="输入里程碑描述（可选）"></textarea>
+                    </div>
+                    <div class="flex justify-end gap-3 pt-4">
+                        <button type="button" onclick="closeModal()" class="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">取消</button>
+                        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">保存</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div id="delete-modal" class="fixed inset-0 z-50 hidden">
+        <div class="modal-overlay absolute inset-0 bg-black bg-opacity-50" onclick="closeDeleteModal()"></div>
+        <div class="relative min-h-screen flex items-center justify-center p-4">
+            <div class="bg-white rounded-xl shadow-xl max-w-sm w-full animate-slide-in">
+                <div class="p-6 text-center">
+                    <div class="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <i class="fas fa-exclamation-triangle text-red-600 text-2xl"></i>
+                    </div>
+                    <h3 class="text-lg font-bold text-gray-900 mb-2">确认删除?</h3>
+                    <p class="text-gray-600 mb-6">此操作无法撤销。确定要删除这个里程碑吗？</p>
+                    <div class="flex justify-center gap-3">
+                        <button onclick="closeDeleteModal()" class="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">取消</button>
+                        <button onclick="confirmDelete()" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors">删除</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Sample data
+        let milestones = [
+            {
+                id: 1,
+                name: '项目启动',
+                start: '2024-01-01',
+                end: '2024-01-15',
+                status: 'completed',
+                owner: '张三',
+                progress: 100,
+                description: '项目启动会议和团队组建'
+            },
+            {
+                id: 2,
+                name: '需求分析',
+                start: '2024-01-16',
+                end: '2024-02-15',
+                status: 'completed',
+                owner: '李四',
+                progress: 100,
+                description: '收集和分析用户需求'
+            },
+            {
+                id: 3,
+                name: '系统设计',
+                start: '2024-02-16',
+                end: '2024-03-15',
+                status: 'in-progress',
+                owner: '王五',
+                progress: 65,
+                description: '系统架构和详细设计'
+            },
+            {
+                id: 4,
+                name: '开发阶段一',
+                start: '2024-03-16',
+                end: '2024-05-15',
+                status: 'in-progress',
+                owner: '赵六',
+                progress: 30,
+                description: '核心功能开发'
+            },
+            {
+                id: 5,
+                name: '开发阶段二',
+                start: '2024-05-16',
+                end: '2024-07-15',
+                status: 'planned',
+                owner: '钱七',
+                progress: 0,
+                description: '扩展功能开发'
+            },
+            {
+                id: 6,
+                name: '系统测试',
+                start: '2024-07-16',
+                end: '2024-08-15',
+                status: 'at-risk',
+                owner: '孙八',
+                progress: 0,
+                description: '系统测试和Bug修复'
+            },
+            {
+                id: 7,
+                name: '用户验收',
+                start: '2024-08-16',
+                end: '2024-09-15',
+                status: 'planned',
+                owner: '周九',
+                progress: 0,
+                description: '用户验收测试'
+            },
+            {
+                id: 8,
+                name: '项目上线',
+                start: '2024-09-16',
+                end: '2024-09-30',
+                status: 'planned',
+                owner: '吴十',
+                progress: 0,
+                description: '正式上线部署'
+            }
+        ];
+
+        let filteredMilestones = [...milestones];
+        let deleteId = null;
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeDates();
+            renderGanttChart();
+            renderTable();
+            updateStats();
+            setupEventListeners();
+        });
+
+        function initializeDates() {
+            const today = new Date();
+            const startOfYear = new Date(today.getFullYear(), 0, 1);
+            const endOfYear = new Date(today.getFullYear(), 11, 31);
+
+            document.getElementById('filter-start').value = startOfYear.toISOString().split('T')[0];
+            document.getElementById('filter-end').value = endOfYear.toISOString().split('T')[0];
+        }
+
+        function setupEventListeners() {
+            const progressSlider = document.getElementById('milestone-progress');
+            const progressValue = document.getElementById('progress-value');
+
+            progressSlider.addEventListener('input', function() {
+                progressValue.textContent = this.value + '%';
+            });
+
+            document.getElementById('milestone-form').addEventListener('submit', handleFormSubmit);
+        }
+
+        function renderGanttChart() {
+            const container = document.getElementById('gantt-container');
+
+            if (filteredMilestones.length === 0) {
+                container.innerHTML = '<div class="text-center py-12 text-gray-500">暂无里程碑数据</div>';
+                return;
+            }
+
+            // Get date range
+            const dates = getDateRange();
+            const months = getMonthsInRange(dates.start, dates.end);
+            const daysInRange = getDaysBetween(dates.start, dates.end);
+
+            // Calculate grid template
+            const monthColumns = months.map(m => `${m.days}fr`).join(' ');
+
+            let html = `
+                <div class="gantt-timeline" style="min-width: ${Math.max(daysInRange * 40, 800)}px;">
+                    <!-- Month Headers -->
+                    <div class="grid" style="grid-template-columns: 200px ${monthColumns};">
+                        <div class="px-4 py-2 font-medium text-gray-700 bg-gray-50 border-b border-r border-gray-200">里程碑</div>
+                        ${months.map(m => `
+                            <div class="month-header border-b">${m.name}</div>
+                        `).join('')}
+                    </div>
+
+                    <!-- Timeline Grid -->
+                    <div class="relative" style="min-height: ${filteredMilestones.length * 50 + 20}px;">
+                        <!-- Today Line -->
+                        ${renderTodayLine(dates.start, dates.end, daysInRange)}
+
+                        <!-- Milestone Rows -->
+                        ${filteredMilestones.map((milestone, index) => renderGanttRow(milestone, index, dates.start, dates.end, daysInRange, monthColumns)).join('')}
+                    </div>
+                </div>
+            `;
+
+            container.innerHTML = html;
+        }
+
+        function renderTodayLine(rangeStart, rangeEnd, totalDays) {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
+            if (today < rangeStart || today > rangeEnd) {
+                return '';
+            }
+
+            const daysFromStart = getDaysBetween(rangeStart, today);
+            const leftPercent = (daysFromStart / totalDays) * 100;
+
+            return `
+                <div class="today-line" style="left: calc(200px + ${leftPercent}%);">
+                    <div class="today-label">今天</div>
+                </div>
+            `;
+        }
+
+        function renderGanttRow(milestone, index, rangeStart, rangeEnd, totalDays, monthColumns) {
+            const mStart = new Date(milestone.start);
+            const mEnd = new Date(milestone.end);
+            mStart.setHours(0, 0, 0, 0);
+            mEnd.setHours(0, 0, 0, 0);
+
+            // Calculate position
+            let startDays = getDaysBetween(rangeStart, mStart);
+            let duration = getDaysBetween(mStart, mEnd) + 1;
+
+            // Clamp to visible range
+            if (startDays < 0) {
+                duration += startDays;
+                startDays = 0;
+            }
+            if (startDays + duration > totalDays) {
+                duration = totalDays - startDays;
+            }
+
+            if (duration <= 0) {
+                return '';
+            }
+
+            const leftPercent = (startDays / totalDays) * 100;
+            const widthPercent = (duration / totalDays) * 100;
+
+            const statusColors = {
+                'planned': 'bg-blue-500',
+                'in-progress': 'bg-yellow-500',
+                'completed': 'bg-green-500',
+                'at-risk': 'bg-red-500'
+            };
+
+            const statusLabels = {
+                'planned': '计划中',
+                'in-progress': '进行中',
+                'completed': '已完成',
+                'at-risk': '有风险'
+            };
+
+            return `
+                <div class="grid gantt-row items-center" style="grid-template-columns: 200px ${monthColumns};">
+                    <div class="px-4 py-2 text-sm font-medium text-gray-700 border-r border-gray-200 truncate" title="${milestone.name}">
+                        ${milestone.name}
+                    </div>
+                    <div class="relative h-full col-span-${monthColumns.split(' ').length}">
+                        <div class="milestone-bar absolute top-2 h-8 rounded-lg ${statusColors[milestone.status]} shadow-sm flex items-center px-3 text-white text-xs font-medium overflow-hidden"
+                             style="left: ${leftPercent}%; width: ${widthPercent}%;"
+                             onclick="editMilestone(${milestone.id})"
+                             title="${milestone.name} - ${statusLabels[milestone.status]} (${milestone.progress}%)">
+                            <span class="truncate">${milestone.name} (${milestone.progress}%)</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('milestones-table-body');
+
+            if (filteredMilestones.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="px-6 py-12 text-center text-gray-500">
+                            <i class="fas fa-inbox text-4xl mb-3 block"></i>
+                            暂无里程碑数据
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            const statusBadges = {
+                'planned': '<span class="status-badge status-planned"><span class="w-2 h-2 rounded-full bg-blue-500"></span>计划中</span>',
+                'in-progress': '<span class="status-badge status-in-progress"><span class="w-2 h-2 rounded-full bg-yellow-500"></span>进行中</span>',
+                'completed': '<span class="status-badge status-completed"><span class="w-2 h-2 rounded-full bg-green-500"></span>已完成</span>',
+                'at-risk': '<span class="status-badge status-at-risk"><span class="w-2 h-2 rounded-full bg-red-500"></span>有风险</span>'
+            };
+
+            const progressColors = {
+                'planned': 'bg-blue-500',
+                'in-progress': 'bg-yellow-500',
+                'completed': 'bg-green-500',
+                'at-risk': 'bg-red-500'
+            };
+
+            tbody.innerHTML = filteredMilestones.map(milestone => `
+                <tr class="hover:bg-gray-50 transition-colors">
+                    <td class="px-6 py-4">
+                        <div class="flex items-center">
+                            <div class="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center mr-3">
+                                <i class="fas fa-flag text-sm"></i>
+                            </div>
+                            <div>
+                                <div class="text-sm font-medium text-gray-900">${milestone.name}</div>
+                                <div class="text-xs text-gray-500 truncate max-w-xs">${milestone.description || '无描述'}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="px-6 py-4">${statusBadges[milestone.status]}</td>
+                    <td class="px-6 py-4 text-sm text-gray-900">${formatDate(milestone.start)}</td>
+                    <td class="px-6 py-4 text-sm text-gray-900">${formatDate(milestone.end)}</td>
+                    <td class="px-6 py-4">
+                        <div class="flex items-center">
+                            <div class="w-6 h-6 rounded-full bg-gray-200 flex items-center justify-center mr-2 text-xs font-medium text-gray-600">
+                                ${milestone.owner.charAt(0)}
+                            </div>
+                            <span class="text-sm text-gray-900">${milestone.owner}</span>
+                        </div>
+                    </td>
+                    <td class="px-6 py-4">
+                        <div class="w-full max-w-xs">
+                            <div class="flex justify-between text-xs text-gray-600 mb-1">
+                                <span>进度</span>
+                                <span>${milestone.progress}%</span>
+                            </div>
+                            <div class="progress-bar">
+                                <div class="progress-fill ${progressColors[milestone.status]}" style="width: ${milestone.progress}%"></div>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="px-6 py-4 text-right">
+                        <button onclick="editMilestone(${milestone.id})" class="text-blue-600 hover:text-blue-800 mr-3 transition-colors" title="编辑">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button onclick="deleteMilestone(${milestone.id})" class="text-red-600 hover:text-red-800 transition-colors" title="删除">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function updateStats() {
+            document.getElementById('total-count').textContent = milestones.length;
+            document.getElementById('completed-count').textContent = milestones.filter(m => m.status === 'completed').length;
+            document.getElementById('in-progress-count').textContent = milestones.filter(m => m.status === 'in-progress').length;
+            document.getElementById('at-risk-count').textContent = milestones.filter(m => m.status === 'at-risk').length;
+        }
+
+        function getDateRange() {
+            if (filteredMilestones.length === 0) {
+                const today = new Date();
+                return {
+                    start: new Date(today.getFullYear(), today.getMonth(), 1),
+                    end: new Date(today.getFullYear(), today.getMonth() + 1, 0)
+                };
+            }
+
+            const dates = filteredMilestones.map(m => ({
+                start: new Date(m.start),
+                end: new Date(m.end)
+            }));
+
+            const minDate = new Date(Math.min(...dates.map(d => d.start)));
+            const maxDate = new Date(Math.max(...dates.map(d => d.end)));
+
+            // Add padding
+            minDate.setDate(minDate.getDate() - 7);
+            maxDate.setDate(maxDate.getDate() + 7);
+
+            return { start: minDate, end: maxDate };
+        }
+
+        function getMonthsInRange(start, end) {
+            const months = [];
+            const current = new Date(start.getFullYear(), start.getMonth(), 1);
+
+            while (current <= end) {
+                const monthEnd = new Date(current.getFullYear(), current.getMonth() + 1, 0);
+                const days = getDaysBetween(
+                    current < start ? start : current,
+                    monthEnd > end ? end : monthEnd
+                ) + 1;
+
+                months.push({
+                    name: `${current.getFullYear()}年${current.getMonth() + 1}月`,
+                    days: days
+                });
+
+                current.setMonth(current.getMonth() + 1);
+            }
+
+            return months;
+        }
+
+        function getDaysBetween(start, end) {
+            const oneDay = 24 * 60 * 60 * 1000;
+            return Math.round(Math.abs((end - start) / oneDay));
+        }
+
+        function formatDate(dateString) {
+            const date = new Date(dateString);
+            return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        }
+
+        function applyFilters() {
+            const startDate = document.getElementById('filter-start').value;
+            const endDate = document.getElementById('filter-end').value;
+            const status = document.getElementById('filter-status').value;
+
+            filteredMilestones = milestones.filter(m => {
+                let match = true;
+
+                if (startDate && new Date(m.start) < new Date(startDate)) {
+                    match = false;
+                }
+
+                if (endDate && new Date(m.end) > new Date(endDate)) {
+                    match = false;
+                }
+
+                if (status && m.status !== status) {
+                    match = false;
+                }
+
+                return match;
+            });
+
+            renderGanttChart();
+            renderTable();
+        }
+
+        function resetFilters() {
+            document.getElementById('filter-start').value = '';
+            document.getElementById('filter-end').value = '';
+            document.getElementById('filter-status').value = '';
+
+            filteredMilestones = [...milestones];
+            renderGanttChart();
+            renderTable();
+        }
+
+        function openModal() {
+            document.getElementById('milestone-form').reset();
+            document.getElementById('milestone-id').value = '';
+            document.getElementById('modal-title').textContent = '新增里程碑';
+            document.getElementById('progress-value').textContent = '0%';
+            document.getElementById('milestone-modal').classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('milestone-modal').classList.add('hidden');
+        }
+
+        function editMilestone(id) {
+            const milestone = milestones.find(m => m.id === id);
+            if (!milestone) return;
+
+            document.getElementById('milestone-id').value = milestone.id;
+            document.getElementById('milestone-name').value = milestone.name;
+            document.getElementById('milestone-start').value = milestone.start;
+            document.getElementById('milestone-end').value = milestone.end;
+            document.getElementById('milestone-status').value = milestone.status;
+            document.getElementById('milestone-owner').value = milestone.owner;
+            document.getElementById('milestone-progress').value = milestone.progress;
+            document.getElementById('milestone-description').value = milestone.description || '';
+            document.getElementById('progress-value').textContent = milestone.progress + '%';
+
+            document.getElementById('modal-title').textContent = '编辑里程碑';
+            document.getElementById('milestone-modal').classList.remove('hidden');
+        }
+
+        function handleFormSubmit(e) {
+            e.preventDefault();
+
+            const id = document.getElementById('milestone-id').value;
+            const milestoneData = {
+                name: document.getElementById('milestone-name').value,
+                start: document.getElementById('milestone-start').value,
+                end: document.getElementById('milestone-end').value,
+                status: document.getElementById('milestone-status').value,
+                owner: document.getElementById('milestone-owner').value,
+                progress: parseInt(document.getElementById('milestone-progress').value),
+                description: document.getElementById('milestone-description').value
+            };
+
+            // Validate dates
+            if (new Date(milestoneData.start) > new Date(milestoneData.end)) {
+                alert('开始日期不能晚于结束日期');
+                return;
+            }
+
+            if (id) {
+                // Update existing
+                const index = milestones.findIndex(m => m.id === parseInt(id));
+                if (index !== -1) {
+                    milestones[index] = { ...milestones[index], ...milestoneData };
+                }
+            } else {
+                // Create new
+                const newId = Math.max(...milestones.map(m => m.id), 0) + 1;
+                milestones.push({ id: newId, ...milestoneData });
+            }
+
+            closeModal();
+            applyFilters();
+            updateStats();
+        }
+
+        function deleteMilestone(id) {
+            deleteId = id;
+            document.getElementById('delete-modal').classList.remove('hidden');
+        }
+
+        function closeDeleteModal() {
+            document.getElementById('delete-modal').classList.add('hidden');
+            deleteId = null;
+        }
+
+        function confirmDelete() {
+            if (deleteId) {
+                milestones = milestones.filter(m => m.id !== deleteId);
+                applyFilters();
+                updateStats();
+            }
+            closeDeleteModal();
+        }
+
+        function refreshData() {
+            // Simulate data refresh
+            const btn = event.target.closest('button');
+            const icon = btn.querySelector('i');
+            icon.classList.add('fa-spin');
+
+            setTimeout(() => {
+                icon.classList.remove('fa-spin');
+                renderGanttChart();
+                renderTable();
+                updateStats();
+            }, 1000);
+        }
+
+        // Close modals on escape key
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                closeModal();
+                closeDeleteModal();
+            }
+        });
+    </script>
+</body>
+</html>

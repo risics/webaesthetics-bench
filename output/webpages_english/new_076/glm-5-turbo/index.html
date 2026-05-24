@@ -1,0 +1,2247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SQL Query Analyzer</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --bg-secondary: #161822;
+    --bg-tertiary: #1c1f2e;
+    --bg-hover: #252940;
+    --border: #2a2e45;
+    --text: #e1e4f0;
+    --text-secondary: #8b8fa7;
+    --text-muted: #5c6080;
+    --accent: #6c8cff;
+    --accent-hover: #5a7af0;
+    --accent-glow: rgba(108, 140, 255, 0.15);
+    --success: #4ade80;
+    --success-bg: rgba(74, 222, 128, 0.1);
+    --warning: #fbbf24;
+    --warning-bg: rgba(251, 191, 36, 0.1);
+    --error: #f87171;
+    --error-bg: rgba(248, 113, 113, 0.1);
+    --info: #60a5fa;
+    --info-bg: rgba(96, 165, 250, 0.1);
+    --radius: 8px;
+    --radius-sm: 5px;
+    --shadow: 0 4px 24px rgba(0,0,0,0.3);
+    --font-mono: 'SF Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+    --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --transition: 0.2s ease;
+  }
+
+  html, body {
+    height: 100%;
+    font-family: var(--font-ui);
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+  }
+
+  /* ===== LAYOUT ===== */
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+  .top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 20px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    z-index: 100;
+    flex-shrink: 0;
+  }
+  .top-bar .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+  }
+  .logo svg { flex-shrink: 0; }
+  .top-bar .logo span { color: var(--accent); }
+  .top-bar-actions { display: flex; gap: 8px; align-items: center; }
+  .top-bar-info {
+    display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary);
+    align-items: center;
+  }
+  .status-indicator {
+    display: flex; align-items: center; gap: 5px;
+  }
+  .status-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--success);
+    box-shadow: 0 0 6px var(--success);
+  }
+  .status-dot.disconnected {
+    background: var(--error);
+    box-shadow: 0 0 6px var(--error);
+  }
+
+  .main-layout {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ===== SIDEBAR ===== */
+  .sidebar {
+    width: 290px;
+    min-width: 290px;
+    background: var(--bg-secondary);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transition: width var(--transition);
+  }
+  .sidebar.collapsed { width: 0; min-width: 0; }
+  .sidebar-header {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-secondary);
+  }
+  .sidebar-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar-tab {
+    flex: 1;
+    padding: 10px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all var(--transition);
+    background: none;
+    border-top: none;
+    border-left: none;
+    border-right: none;
+  }
+  .sidebar-tab:hover { color: var(--text-secondary); background: var(--bg-hover); }
+  .sidebar-tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    background: var(--accent-glow);
+  }
+  .sidebar-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+  }
+  .sidebar-content::-webkit-scrollbar { width: 5px; }
+  .sidebar-content::-webkit-scrollbar-track { background: transparent; }
+  .sidebar-content::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* ===== TEMPLATE CARDS ===== */
+  .template-card {
+    padding: 12px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: all var(--transition);
+    background: var(--bg-tertiary);
+  }
+  .template-card:hover {
+    border-color: var(--accent);
+    background: var(--bg-hover);
+    box-shadow: 0 0 0 1px var(--accent-glow);
+  }
+  .template-card.active {
+    border-color: var(--accent);
+    background: var(--accent-glow);
+  }
+  .template-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+  .template-card-title {
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .template-badge {
+    font-size: 9px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+  .badge-select { background: var(--info-bg); color: var(--info); }
+  .badge-insert { background: var(--success-bg); color: var(--success); }
+  .badge-update { background: var(--warning-bg); color: var(--warning); }
+  .badge-delete { background: var(--error-bg); color: var(--error); }
+  .badge-join { background: rgba(168,85,247,0.1); color: #a855f7; }
+  .badge-agg { background: rgba(236,72,153,0.1); color: #ec4899; }
+  .template-card-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+  }
+  .template-card-sql {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-secondary);
+    background: var(--bg);
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .template-card-actions {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .template-action-btn {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: 12px;
+    transition: all var(--transition);
+  }
+  .template-action-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .template-action-btn.danger:hover {
+    background: var(--error-bg);
+    color: var(--error);
+  }
+
+  /* ===== HISTORY ===== */
+  .history-item {
+    padding: 10px 12px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: all var(--transition);
+    margin-bottom: 4px;
+    border: 1px solid transparent;
+  }
+  .history-item:hover { background: var(--bg-hover); border-color: var(--border); }
+  .history-item-sql {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 4px;
+  }
+  .history-item-meta {
+    font-size: 10px;
+    color: var(--text-muted);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .history-item-meta .success { color: var(--success); }
+  .history-item-meta .failed { color: var(--error); }
+
+  /* ===== PANELS ===== */
+  .panels {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .editor-panel {
+    display: flex;
+    flex-direction: column;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+  .editor-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 16px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .editor-toolbar-left { display: flex; align-items: center; gap: 8px; }
+  .editor-toolbar-right { display: flex; align-items: center; gap: 8px; }
+  .toolbar-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    transition: all var(--transition);
+    font-family: var(--font-ui);
+    white-space: nowrap;
+  }
+  .toolbar-btn:hover {
+    border-color: var(--accent);
+    color: var(--text);
+    background: var(--bg-hover);
+  }
+  .toolbar-btn svg { width: 14px; height: 14px; }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .btn-primary:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: #fff;
+    box-shadow: 0 0 20px var(--accent-glow);
+  }
+  .btn-danger {
+    border-color: var(--error);
+    color: var(--error);
+  }
+  .btn-danger:hover {
+    background: var(--error-bg);
+    border-color: var(--error);
+    color: var(--error);
+  }
+  .btn-success {
+    border-color: var(--success);
+    color: var(--success);
+  }
+  .btn-success:hover {
+    background: var(--success-bg);
+  }
+
+  /* ===== SQL EDITOR ===== */
+  .editor-wrapper {
+    position: relative;
+    flex: 1;
+    min-height: 180px;
+    max-height: 350px;
+    overflow: hidden;
+  }
+  .sql-editor {
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    border: none;
+    padding: 16px 20px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.7;
+    resize: none;
+    outline: none;
+    tab-size: 2;
+    overflow-y: auto;
+  }
+  .sql-editor::-webkit-scrollbar { width: 8px; height: 8px; }
+  .sql-editor::-webkit-scrollbar-track { background: var(--bg); }
+  .sql-editor::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  .sql-editor::placeholder { color: var(--text-muted); }
+
+  .line-numbers {
+    position: absolute;
+    top: 0; left: 0;
+    width: 45px;
+    height: 100%;
+    padding: 16px 8px 16px 0;
+    text-align: right;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--text-muted);
+    background: var(--bg-secondary);
+    border-right: 1px solid var(--border);
+    user-select: none;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .sql-editor { padding-left: 58px; }
+
+  /* ===== RESIZE HANDLE ===== */
+  .resize-handle {
+    height: 4px;
+    cursor: ns-resize;
+    background: var(--border);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .resize-handle:hover, .resize-handle.active {
+    background: var(--accent);
+  }
+
+  /* ===== RESULT PANELS ===== */
+  .result-tabs-container {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: stretch;
+    flex-shrink: 0;
+  }
+  .result-tab {
+    padding: 10px 20px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    cursor: pointer;
+    border: none;
+    background: none;
+    border-bottom: 2px solid transparent;
+    transition: all var(--transition);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-ui);
+    white-space: nowrap;
+  }
+  .result-tab:hover { color: var(--text-secondary); background: var(--bg-hover); }
+  .result-tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+  .result-tab .count {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 10px;
+    background: var(--border);
+    color: var(--text-secondary);
+  }
+  .result-tab.active .count { background: var(--accent-glow); color: var(--accent); }
+
+  .result-panel {
+    flex: 1;
+    overflow: hidden;
+    display: none;
+    flex-direction: column;
+  }
+  .result-panel.active { display: flex; }
+
+  /* ===== FILTER BAR ===== */
+  .filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .filter-input {
+    flex: 1;
+    min-width: 200px;
+    padding: 6px 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-size: 12px;
+    font-family: var(--font-ui);
+    outline: none;
+    transition: border-color var(--transition);
+  }
+  .filter-input:focus { border-color: var(--accent); }
+  .filter-input::placeholder { color: var(--text-muted); }
+  .filter-select {
+    padding: 6px 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-size: 12px;
+    font-family: var(--font-ui);
+    outline: none;
+    cursor: pointer;
+  }
+  .filter-select:focus { border-color: var(--accent); }
+
+  /* ===== DATA TABLE ===== */
+  .table-container {
+    flex: 1;
+    overflow: auto;
+    padding: 0;
+  }
+  .table-container::-webkit-scrollbar { width: 8px; height: 8px; }
+  .table-container::-webkit-scrollbar-track { background: var(--bg); }
+  .table-container::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .data-table thead { position: sticky; top: 0; z-index: 10; }
+  .data-table th {
+    background: var(--bg-secondary);
+    padding: 10px 14px;
+    text-align: left;
+    font-weight: 600;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-secondary);
+    border-bottom: 2px solid var(--border);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    transition: color var(--transition);
+  }
+  .data-table th:hover { color: var(--accent); }
+  .data-table th .sort-icon {
+    display: inline-block;
+    margin-left: 4px;
+    opacity: 0.3;
+    font-size: 10px;
+  }
+  .data-table th.sorted .sort-icon { opacity: 1; color: var(--accent); }
+  .data-table td {
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    white-space: nowrap;
+    max-width: 300px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .data-table tbody tr { transition: background var(--transition); }
+  .data-table tbody tr:hover { background: var(--bg-hover); }
+  .data-table td.null-value { color: var(--text-muted); font-style: italic; }
+  .data-table td.number { text-align: right; font-family: var(--font-mono); }
+  .row-num {
+    color: var(--text-muted);
+    font-size: 10px;
+    text-align: center;
+    width: 40px;
+    user-select: none;
+  }
+
+  /* ===== CHART PANEL ===== */
+  .chart-panel-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .chart-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .chart-controls label {
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-weight: 500;
+  }
+  .chart-controls select {
+    padding: 6px 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-size: 12px;
+    font-family: var(--font-ui);
+    outline: none;
+    cursor: pointer;
+  }
+  .chart-container {
+    flex: 1;
+    padding: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+  }
+  .chart-container canvas {
+    max-width: 100%;
+    max-height: 100%;
+  }
+
+  /* ===== MESSAGES PANEL ===== */
+  .messages-panel {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+  }
+  .message {
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    margin-bottom: 6px;
+    border-left: 3px solid;
+    font-family: var(--font-mono);
+  }
+  .message.info { border-color: var(--info); background: var(--info-bg); }
+  .message.success { border-color: var(--success); background: var(--success-bg); }
+  .message.warning { border-color: var(--warning); background: var(--warning-bg); }
+  .message.error { border-color: var(--error); background: var(--error-bg); }
+  .message-time {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+  }
+
+  /* ===== STATUS BAR ===== */
+  .status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 16px;
+    background: var(--bg-secondary);
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .status-bar-left, .status-bar-right { display: flex; align-items: center; gap: 16px; }
+  .status-item { display: flex; align-items: center; gap: 4px; }
+  .status-item svg { width: 12px; height: 12px; }
+
+  /* ===== MODAL ===== */
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-overlay.active { display: flex; }
+  .modal {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    width: 480px;
+    max-width: 90vw;
+    box-shadow: var(--shadow);
+  }
+  .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .modal-close {
+    width: 28px; height: 28px;
+    display: flex; align-items: center; justify-content: center;
+    border: none; background: transparent; color: var(--text-muted);
+    cursor: pointer; border-radius: var(--radius-sm); font-size: 16px;
+  }
+  .modal-close:hover { background: var(--bg-hover); color: var(--text); }
+  .modal-body { padding: 20px; }
+  .modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
+  }
+  .form-group { margin-bottom: 14px; }
+  .form-group label {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+  }
+  .form-input {
+    width: 100%;
+    padding: 8px 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-size: 13px;
+    font-family: var(--font-ui);
+    outline: none;
+    transition: border-color var(--transition);
+  }
+  .form-input:focus { border-color: var(--accent); }
+  textarea.form-input {
+    min-height: 80px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    resize: vertical;
+  }
+  .form-select {
+    width: 100%;
+    padding: 8px 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-size: 13px;
+    font-family: var(--font-ui);
+    outline: none;
+  }
+
+  /* ===== TOAST ===== */
+  .toast-container {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: 2000;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .toast {
+    padding: 10px 16px;
+    border-radius: var(--radius);
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: var(--shadow);
+    animation: slideIn 0.3s ease;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 260px;
+  }
+  .toast.success { background: #065f46; color: #a7f3d0; border: 1px solid #10b981; }
+  .toast.error   { background: #7f1d1d; color: #fecaca; border: 1px solid #f87171; }
+  .toast.info    { background: #1e3a5f; color: #bfdbfe; border: 1px solid #60a5fa; }
+  .toast.warning { background: #713f12; color: #fde68a; border: 1px solid #fbbf24; }
+  @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+  /* ===== EMPTY STATE ===== */
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: var(--text-muted);
+    gap: 12px;
+    padding: 40px;
+  }
+  .empty-state svg { width: 48px; height: 48px; opacity: 0.3; }
+  .empty-state p { font-size: 14px; }
+  .empty-state small { font-size: 12px; color: var(--text-muted); opacity: 0.6; }
+
+  /* ===== PAGINATION ===== */
+  .pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 16px;
+    background: var(--bg-secondary);
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+  .pagination-controls { display: flex; gap: 4px; }
+  .page-btn {
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: 12px;
+    font-family: var(--font-ui);
+    transition: all var(--transition);
+  }
+  .page-btn:hover { border-color: var(--accent); color: var(--text); }
+  .page-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .page-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  /* ===== SAVE TEMPLATE FORM ===== */
+  .color-option {
+    width: 20px; height: 20px; border-radius: 4px; cursor: pointer;
+    border: 2px solid transparent; transition: all var(--transition);
+  }
+  .color-option:hover, .color-option.active { border-color: var(--text); transform: scale(1.15); }
+
+  /* ===== SCROLLBAR GLOBALS ===== */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* ===== MISC ===== */
+  .hidden { display: none !important; }
+  .divider { width: 1px; height: 20px; background: var(--border); }
+  .kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    color: var(--text-muted);
+  }
+  .save-as-btn {
+    position: relative;
+  }
+  .dropdown {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    margin-top: 4px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    z-index: 500;
+    min-width: 150px;
+    display: none;
+  }
+  .dropdown.show { display: block; }
+  .dropdown-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 8px 14px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-family: var(--font-ui);
+    transition: all var(--transition);
+  }
+  .dropdown-item:hover { background: var(--bg-hover); color: var(--text); }
+  .dropdown-item:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+  .dropdown-item:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOP BAR -->
+  <div class="top-bar">
+    <div class="logo">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#6c8cff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <ellipse cx="12" cy="5" rx="9" ry="3"/>
+        <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/>
+        <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+      </svg>
+      SQL <span>Query Analyzer</span>
+    </div>
+    <div class="top-bar-info">
+      <div class="status-indicator">
+        <div class="status-dot" id="connectionDot"></div>
+        <span id="connectionLabel">Connected</span>
+      </div>
+      <span>Database: <strong style="color:var(--text)">sample_db</strong></span>
+    </div>
+    <div class="top-bar-actions">
+      <button class="toolbar-btn" onclick="toggleSidebar()" title="Toggle sidebar">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        Sidebar
+      </button>
+      <div class="divider"></div>
+      <button class="toolbar-btn" onclick="formatSQL()" title="Format SQL">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+        Format
+      </button>
+      <button class="toolbar-btn" onclick="clearEditor()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+        Clear
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN LAYOUT -->
+  <div class="main-layout">
+    <!-- SIDEBAR -->
+    <div class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        Explorer
+      </div>
+      <div class="sidebar-tabs">
+        <button class="sidebar-tab active" onclick="switchSidebarTab('templates', this)">Templates</button>
+        <button class="sidebar-tab" onclick="switchSidebarTab('history', this)">History</button>
+      </div>
+      <div class="sidebar-content" id="sidebarContent">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+
+    <!-- PANELS -->
+    <div class="panels">
+      <!-- EDITOR PANEL -->
+      <div class="editor-panel" id="editorPanel">
+        <div class="editor-toolbar">
+          <div class="editor-toolbar-left">
+            <button class="toolbar-btn btn-primary" onclick="executeQuery()" id="runBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              Run
+              <span class="kbd">Ctrl+Enter</span>
+            </button>
+            <button class="toolbar-btn" onclick="stopExecution()" id="stopBtn" style="display:none">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+              Stop
+            </button>
+          </div>
+          <div class="editor-toolbar-right">
+            <button class="toolbar-btn" onclick="openSaveTemplateModal()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              Save as Template
+            </button>
+            <div style="position:relative" id="exportWrapper">
+              <button class="toolbar-btn" onclick="toggleExportMenu()" id="exportBtn" disabled>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Export
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div class="dropdown" id="exportDropdown">
+                <button class="dropdown-item" onclick="exportCSV()">Export as CSV</button>
+                <button class="dropdown-item" onclick="exportJSON()">Export as JSON</button>
+                <button class="dropdown-item" onclick="exportHTML()">Export as HTML Table</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="editor-wrapper" id="editorWrapper">
+          <div class="line-numbers" id="lineNumbers">1</div>
+          <textarea class="sql-editor" id="sqlEditor" placeholder="-- Enter your SQL query here...&#10;-- Press Ctrl+Enter to execute&#10;-- Select text and Ctrl+Enter to run selection" spellcheck="false"></textarea>
+        </div>
+      </div>
+
+      <!-- RESIZE HANDLE -->
+      <div class="resize-handle" id="resizeHandle"></div>
+
+      <!-- RESULT PANELS -->
+      <div class="result-panel" id="resultPanelWrapper">
+        <div class="result-tabs-container">
+          <button class="result-tab active" onclick="switchResultTab('results', this)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            Results
+            <span class="count" id="resultCount">0</span>
+          </button>
+          <button class="result-tab" onclick="switchResultTab('chart', this)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            Chart
+          </button>
+          <button class="result-tab" onclick="switchResultTab('messages', this)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+            Messages
+            <span class="count" id="messageCount">0</span>
+          </button>
+        </div>
+
+        <!-- RESULTS TAB -->
+        <div class="result-panel active" id="tab-results">
+          <div class="filter-bar" id="filterBar" style="display:none">
+            <input type="text" class="filter-input" placeholder="Filter across all columns..." id="globalFilter" oninput="applyFilters()">
+            <select class="filter-select" id="columnFilterSelect" onchange="updateColumnFilter()">
+              <option value="">All columns</option>
+            </select>
+            <input type="text" class="filter-input" placeholder="Column value..." id="columnFilterValue" oninput="applyFilters()" style="display:none; min-width:140px;">
+          </div>
+          <div class="table-container" id="tableContainer">
+            <div class="empty-state" id="emptyResults">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <ellipse cx="12" cy="5" rx="9" ry="3"/>
+                <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/>
+                <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+              </svg>
+              <p>No results to display</p>
+              <small>Execute a query or select a template to get started</small>
+            </div>
+          </div>
+          <div class="pagination hidden" id="pagination">
+            <span id="paginationInfo">Showing 1-25 of 0</span>
+            <div class="pagination-controls" id="paginationControls"></div>
+          </div>
+        </div>
+
+        <!-- CHART TAB -->
+        <div class="result-panel" id="tab-chart">
+          <div class="chart-panel-content">
+            <div class="chart-controls" id="chartControls" style="display:none">
+              <label>Chart Type:</label>
+              <select id="chartType" onchange="updateChart()">
+                <option value="bar">Bar Chart</option>
+                <option value="line">Line Chart</option>
+                <option value="pie">Pie Chart</option>
+                <option value="doughnut">Doughnut</option>
+                <option value="polarArea">Polar Area</option>
+                <option value="radar">Radar</option>
+              </select>
+              <div class="divider" style="height:28px"></div>
+              <label>X Axis:</label>
+              <select id="chartXAxis" onchange="updateChart()"></select>
+              <label>Y Axis:</label>
+              <select id="chartYAxis" onchange="updateChart()"></select>
+              <div class="divider" style="height:28px"></div>
+              <label>
+                <input type="checkbox" id="chartStacked" onchange="updateChart()" style="cursor:pointer"> Stacked
+              </label>
+            </div>
+            <div class="chart-container" id="chartContainer">
+              <div class="empty-state">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <line x1="18" y1="20" x2="18" y2="10"/>
+                  <line x1="12" y1="20" x2="12" y2="4"/>
+                  <line x1="6" y1="20" x2="6" y2="14"/>
+                </svg>
+                <p>No chart data</p>
+                <small>Execute a query first, then switch here to visualize results</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- MESSAGES TAB -->
+        <div class="result-panel" id="tab-messages">
+          <div class="messages-panel" id="messagesPanel">
+            <div class="empty-state">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>
+              </svg>
+              <p>No messages</p>
+              <small>Query execution messages will appear here</small>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STATUS BAR -->
+  <div class="status-bar">
+    <div class="status-bar-left">
+      <div class="status-item" id="statusReady">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        Ready
+      </div>
+      <div class="status-item" id="statusExecTime" style="display:none">
+        Exec: <span id="executionTime">0ms</span>
+      </div>
+      <div class="status-item" id="statusRows" style="display:none">
+        Rows: <span id="rowCountStatus">0</span>
+      </div>
+    </div>
+    <div class="status-bar-right">
+      <div class="status-item">
+        Rows per page:
+        <select style="background:var(--bg-tertiary);border:1px solid var(--border);border-radius:3px;color:var(--text-secondary);font-size:11px;padding:1px 4px;cursor:pointer" id="pageSizeSelect" onchange="changePageSize(this.value)">
+          <option value="25">25</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+          <option value="500">500</option>
+        </select>
+      </div>
+      <div class="status-item" id="statusFilterInfo" style="display:none">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+        Filtered: <span id="filteredCount">0</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SAVE TEMPLATE MODAL -->
+<div class="modal-overlay" id="saveTemplateModal">
+  <div class="modal">
+    <div class="modal-header">
+      Save as Template
+      <button class="modal-close" onclick="closeModal('saveTemplateModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>Template Name</label>
+        <input type="text" class="form-input" id="templateName" placeholder="e.g., Monthly Sales Report">
+      </div>
+      <div class="form-group">
+        <label>Description</label>
+        <input type="text" class="form-input" id="templateDesc" placeholder="Brief description of what this query does">
+      </div>
+      <div class="form-group">
+        <label>Category</label>
+        <select class="form-select" id="templateCategory">
+          <option value="select">SELECT</option>
+          <option value="insert">INSERT</option>
+          <option value="update">UPDATE</option>
+          <option value="delete">DELETE</option>
+          <option value="join">JOIN</option>
+          <option value="agg">AGGREGATE</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>SQL Query</label>
+        <textarea class="form-input" id="templateSQL" rows="5" readonly></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="toolbar-btn" onclick="closeModal('saveTemplateModal')">Cancel</button>
+      <button class="toolbar-btn btn-primary" onclick="saveTemplate()">Save Template</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST CONTAINER -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+// ====================================================================
+// STATE
+// ====================================================================
+const state = {
+  templates: [],
+  history: [],
+  queryResults: null,
+  columns: [],
+  filteredData: [],
+  currentPage: 1,
+  pageSize: 25,
+  sortColumn: null,
+  sortDirection: 'asc',
+  activeSidebarTab: 'templates',
+  chartInstance: null,
+  isRunning: false,
+};
+
+// ====================================================================
+// DEFAULT TEMPLATES
+// ====================================================================
+const defaultTemplates = [
+  {
+    id: 't1', name: 'Top Customers by Revenue',
+    desc: 'Find the highest-revenue customers with order counts',
+    category: 'agg',
+    sql: `SELECT\n  c.name AS customer_name,\n  c.email,\n  COUNT(o.id) AS order_count,\n  SUM(o.total_amount) AS total_revenue,\n  AVG(o.total_amount) AS avg_order_value\nFROM customers c\n  INNER JOIN orders o ON c.id = o.customer_id\nWHERE o.created_at >= DATE_SUB(NOW(), INTERVAL 90 DAY)\nGROUP BY c.id, c.name, c.email\nHAVING total_revenue > 1000\nORDER BY total_revenue DESC\nLIMIT 50;`
+  },
+  {
+    id: 't2', name: 'Product Inventory Status',
+    desc: 'Check inventory levels with reorder alerts',
+    category: 'select',
+    sql: `SELECT\n  p.name AS product_name,\n  p.sku,\n  c.name AS category,\n  p.price,\n  i.quantity AS stock,\n  p.min_stock_level AS reorder_at,\n  CASE\n    WHEN i.quantity <= 0 THEN 'OUT OF STOCK'\n    WHEN i.quantity <= p.min_stock_level THEN 'LOW STOCK'\n    ELSE 'IN STOCK'\n  END AS status\nFROM products p\n  JOIN categories c ON p.category_id = c.id\n  JOIN inventory i ON p.id = i.product_id\nORDER BY i.quantity ASC;`
+  },
+  {
+    id: 't3', name: 'Monthly Revenue Trend',
+    desc: 'Monthly revenue breakdown for the past year',
+    category: 'agg',
+    sql: `SELECT\n  DATE_FORMAT(o.created_at, '%Y-%m') AS month,\n  COUNT(DISTINCT o.id) AS orders,\n  COUNT(DISTINCT o.customer_id) AS unique_customers,\n  SUM(o.total_amount) AS revenue,\n  SUM(o.total_amount) - SUM(o.cost) AS profit,\n  ROUND(AVG(o.total_amount), 2) AS avg_order\nFROM orders o\nWHERE o.created_at >= DATE_SUB(NOW(), INTERVAL 12 MONTH)\n  AND o.status = 'completed'\nGROUP BY month\nORDER BY month;`
+  },
+  {
+    id: 't4', name: 'Employee Department Report',
+    desc: 'Employee count and avg salary by department',
+    category: 'join',
+    sql: `SELECT\n  d.name AS department,\n  d.location,\n  COUNT(e.id) AS employee_count,\n  ROUND(AVG(e.salary), 2) AS avg_salary,\n  ROUND(MAX(e.salary), 2) AS max_salary,\n  ROUND(MIN(e.salary), 2) AS min_salary,\n  CONCAT(ROUND(COUNT(CASE WHEN e.hire_date >= DATE_SUB(NOW(), INTERVAL 6 MONTH) THEN 1 END) / COUNT(e.id) * 100, 1), '%') AS new_hire_pct\nFROM departments d\n  LEFT JOIN employees e ON d.id = e.department_id\nGROUP BY d.id, d.name, d.location\nORDER BY employee_count DESC;`
+  },
+  {
+    id: 't5', name: 'Active User Sessions',
+    desc: 'Recent active sessions with user info',
+    category: 'select',
+    sql: `SELECT\n  u.username,\n  u.email,\n  s.ip_address,\n  s.user_agent,\n  s.login_time,\n  TIMESTAMPDIFF(MINUTE, s.login_time, NOW()) AS duration_min,\n  CASE\n    WHEN s.is_active = 1 THEN 'Active'\n    ELSE 'Expired'\n  END AS session_status\nFROM sessions s\n  JOIN users u ON s.user_id = u.id\nWHERE s.login_time >= DATE_SUB(NOW(), INTERVAL 24 HOUR)\nORDER BY s.login_time DESC\nLIMIT 100;`
+  },
+  {
+    id: 't6', name: 'Sales by Region',
+    desc: 'Regional sales performance comparison',
+    category: 'agg',
+    sql: `SELECT\n  r.name AS region,\n  COUNT(DISTINCT c.id) AS customers,\n  COUNT(DISTINCT o.id) AS total_orders,\n  SUM(oi.quantity * oi.unit_price) AS gross_sales,\n  SUM(o.discount) AS total_discounts,\n  SUM(oi.quantity * oi.unit_price) - SUM(o.discount) AS net_sales,\n  ROUND(SUM(oi.quantity * oi.unit_price) / COUNT(DISTINCT o.id), 2) AS avg_order_value\nFROM regions r\n  JOIN customers c ON r.id = c.region_id\n  JOIN orders o ON c.id = o.customer_id\n  JOIN order_items oi ON o.id = oi.order_id\nWHERE o.status = 'completed'\nGROUP BY r.id, r.name\nORDER BY net_sales DESC;`
+  },
+];
+
+// ====================================================================
+// MOCK DATA GENERATOR
+// ====================================================================
+function generateMockData(sql) {
+  const sqlUpper = sql.toUpperCase().trim();
+
+  // Parse table/column info from query heuristics
+  if (sqlUpper.includes('COUNT') || sqlUpper.includes('SUM') || sqlUpper.includes('AVG') || sqlUpper.includes('GROUP BY')) {
+    return generateAggregateData(sqlUpper);
+  }
+  return generateTableData(sqlUpper);
+}
+
+function generateAggregateData(sql) {
+  const cols = parseColumns(sql);
+  const rows = [];
+  const numRow = 8 + Math.floor(Math.random() * 10);
+
+  for (let i = 0; i < numRow; i++) {
+    const row = {};
+    cols.forEach(col => {
+      if (/month|date|year|period/i.test(col)) {
+        const d = new Date(2025, i + 1, 1);
+        row[col] = d.toLocaleDateString('en-US', { year: 'numeric', month: 'short' });
+      } else if (/count|orders?|number|num|quantity|total/i.test(col)) {
+        row[col] = Math.floor(Math.random() * 5000) + 100;
+      } else if (/revenue|sales|amount|profit|income|price|salary|cost/i.test(col)) {
+        row[col] = parseFloat((Math.random() * 100000 + 1000).toFixed(2));
+      } else if (/avg|average|mean/i.test(col)) {
+        row[col] = parseFloat((Math.random() * 500 + 20).toFixed(2));
+      } else if (/percent|pct|rate|ratio/i.test(col)) {
+        row[col] = parseFloat((Math.random() * 100).toFixed(1)) + '%';
+      } else if (/name|department|region|category|status|customer/i.test(col)) {
+        const names = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa', 'Lambda', 'Mu', 'Nu', 'Xi', 'Omicron', 'Pi', 'Rho', 'Sigma'];
+        row[col] = names[i % names.length] + ' ' + (['Group', 'Division', 'Sector', 'Unit', 'Team'])[Math.floor(Math.random() * 5)];
+      } else if (/email|mail/i.test(col)) {
+        row[col] = `user${i+1}@example.com`;
+      } else if (/location|city|country/i.test(col)) {
+        const locs = ['New York', 'London', 'Tokyo', 'Berlin', 'Sydney', 'Toronto', 'Paris', 'Singapore', 'Dubai', 'Sao Paulo', 'Mumbai', 'Seoul'];
+        row[col] = locs[i % locs.length];
+      } else {
+        row[col] = `val_${i + 1}`;
+      }
+    });
+    rows.push(row);
+  }
+  return { columns: cols, rows };
+}
+
+function generateTableData(sql) {
+  // Determine likely table based on query
+  let tables = [];
+  let sampleRow = {};
+
+  if (sql.includes('FROM customers') || sql.includes('JOIN customers') || sql.includes('FROM users') || sql.includes('JOIN users')) {
+    tables = ['customers']; sampleRow = { id: 1, name: 'Alice Johnson', email: 'alice@example.com', phone: '555-0101', city: 'New York', created_at: '2024-01-15', status: 'active', balance: 2450.00 };
+  } else if (sql.includes('FROM orders') || sql.includes('JOIN orders')) {
+    tables = ['orders']; sampleRow = { id: 1001, customer_id: 42, total_amount: 299.99, status: 'completed', discount: 15.00, created_at: '2024-06-20', shipping_method: 'express', items_count: 3 };
+  } else if (sql.includes('FROM products') || sql.includes('JOIN products')) {
+    tables = ['products']; sampleRow = { id: 201, name: 'Wireless Mouse', sku: 'WM-001', price: 29.99, category: 'Electronics', stock: 145, rating: 4.5 };
+  } else if (sql.includes('FROM employees') || sql.includes('JOIN employees')) {
+    tables = ['employees']; sampleRow = { id: 301, name: 'Bob Smith', department: 'Engineering', salary: 85000.00, hire_date: '2022-03-14', email: 'bob@company.com', title: 'Senior Developer' };
+  } else if (sql.includes('FROM sessions') || sql.includes('JOIN sessions')) {
+    tables = ['sessions']; sampleRow = { id: 4001, user_id: 12, ip_address: '192.168.1.50', login_time: '2024-11-05 08:30:00', user_agent: 'Chrome/120', is_active: true };
+  } else {
+    sampleRow = { id: 1, name: 'Sample', value: 100, category: 'A', status: 'active', created_at: '2024-01-01', score: 4.2 };
+  }
+
+  const cols = Object.keys(sampleRow);
+  const rows = [];
+  const numRow = 40 + Math.floor(Math.random() * 60);
+  const firstNames = ['Alice','Bob','Carol','Dave','Eve','Frank','Grace','Hank','Ivy','Jack','Kate','Leo','Mia','Nick','Olivia','Paul','Quinn','Rose','Sam','Tina','Uma','Vince','Wendy','Xavier','Yara','Zach'];
+  const lastNames = ['Johnson','Smith','Williams','Brown','Jones','Garcia','Miller','Davis','Wilson','Anderson','Taylor','Thomas','Moore','Martin','Lee'];
+  const statuses = ['active', 'inactive', 'pending', 'suspended', 'completed'];
+  const categories = ['Electronics', 'Clothing', 'Food', 'Books', 'Tools', 'Sports', 'Health', 'Home'];
+
+  for (let i = 0; i < numRow; i++) {
+    const row = {};
+    cols.forEach(col => {
+      if (col === 'id') row[col] = i + 1;
+      else if (/name/i.test(col)) row[col] = firstNames[Math.floor(Math.random()*firstNames.length)] + ' ' + lastNames[Math.floor(Math.random()*lastNames.length)];
+      else if (/email|mail/.test(col)) row[col] = `user${i+1}@example.com`;
+      else if (col === 'phone') row[col] = `555-${String(Math.floor(Math.random()*9000)+1000)}`;
+      else if (/city|location|country/i.test(col)) {
+        const cities = ['New York','Los Angeles','Chicago','Houston','Phoenix','London','Paris','Tokyo','Berlin','Sydney'];
+        row[col] = cities[Math.floor(Math.random()*cities.length)];
+      }
+      else if (/status/i.test(col)) row[col] = statuses[Math.floor(Math.random()*statuses.length)];
+      else if (/category|cat/.test(col)) row[col] = categories[Math.floor(Math.random()*categories.length)];
+      else if (/price|amount|salary|balance|value|cost|total|discount|score|rating/.test(col)) row[col] = parseFloat((Math.random() * 10000 + 10).toFixed(2));
+      else if (/date|time|at/.test(col)) row[col] = new Date(2024, Math.floor(Math.random()*12), Math.floor(Math.random()*28)+1).toISOString().split('T')[0];
+      else if (/stock|count|quantity|num/.test(col)) row[col] = Math.floor(Math.random() * 500);
+      else if (/ip/.test(col)) row[col] = `${Math.floor(Math.random()*223)+1}.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}`;
+      else if (col === 'is_active') row[col] = Math.random() > 0.3;
+      else if (/title|position|role|method|shipping|sku/.test(col)) row[col] = `Type_${String.fromCharCode(65 + (i % 5))}${Math.floor(Math.random()*99)}`;
+      else row[col] = `value_${i+1}`;
+    });
+    rows.push(row);
+  }
+  return { columns: cols, rows };
+}
+
+function parseColumns(sql) {
+  // Extract column aliases from SQL
+  const selectMatch = sql.match(/SELECT\s+(.*?)\s+FROM/i);
+  if (!selectMatch) return ['result'];
+
+  const selectClause = selectMatch[1];
+  const columns = [];
+  const parts = selectClause.split(',');
+
+  parts.forEach(part => {
+    part = part.trim();
+    // Look for AS alias
+    const aliasMatch = part.match(/\bAS\s+(\w+)\s*$/i);
+    if (aliasMatch) {
+      columns.push(aliasMatch[1]);
+      return;
+    }
+    // Look for table.column format -> take column
+    const tableColMatch = part.match(/(\w+)\.(\w+)\s*$/);
+    if (tableColMatch && !/FROM|JOIN|WHERE|GROUP|HAVING|ORDER|LIMIT/i.test(part)) {
+      columns.push(tableColMatch[2]);
+      return;
+    }
+    // Last word that isn't a keyword
+    const lastWord = part.split(/\s+/).pop();
+    if (lastWord && /^[A-Za-z_]\w*$/.test(lastWord) && !/AS|CASE|WHEN|THEN|ELSE|END|COUNT|SUM|AVG|MIN|MAX|ROUND|CONCAT|DATE|TIMESTAMPDIFF|DISTINCT|NULL|NOT|AND|OR|BETWEEN|LIKE|IN|SET/i.test(lastWord)) {
+      columns.push(lastWord.toLowerCase());
+    }
+  });
+
+  return columns.length > 0 ? columns : ['result'];
+}
+
+// ====================================================================
+// SQL EDITOR
+// ====================================================================
+const editor = document.getElementById('sqlEditor');
+const lineNumbers = document.getElementById('lineNumbers');
+
+editor.addEventListener('input', updateLineNumbers);
+editor.addEventListener('scroll', () => {
+  lineNumbers.scrollTop = editor.scrollTop;
+});
+
+editor.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === 'Enter') {
+    e.preventDefault();
+    executeQuery();
+  }
+  // Tab support
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    editor.value = editor.value.substring(0, start) + '  ' + editor.value.substring(end);
+    editor.selectionStart = editor.selectionEnd = start + 2;
+    updateLineNumbers();
+  }
+});
+
+function updateLineNumbers() {
+  const lines = editor.value.split('\n').length;
+  let html = '';
+  for (let i = 1; i <= lines; i++) {
+    html += i + '\n';
+  }
+  lineNumbers.textContent = html;
+}
+
+function clearEditor() {
+  editor.value = '';
+  updateLineNumbers();
+  editor.focus();
+}
+
+function formatSQL() {
+  let sql = editor.value;
+  const keywords = ['SELECT','FROM','WHERE','AND','OR','ORDER BY','GROUP BY','HAVING','LIMIT','OFFSET',
+    'JOIN','INNER JOIN','LEFT JOIN','RIGHT JOIN','FULL JOIN','CROSS JOIN','ON',
+    'INSERT INTO','VALUES','UPDATE','SET','DELETE FROM','CREATE TABLE','ALTER TABLE',
+    'DROP TABLE','UNION','UNION ALL','CASE','WHEN','THEN','ELSE','END','AS',
+    'DISTINCT','IN','BETWEEN','LIKE','IS NULL','IS NOT NULL','NOT','EXISTS','DESC','ASC','INTO'];
+
+  // Preserve newlines, uppercase keywords
+  sql = sql.replace(/\b(select|from|where|and|or|order by|group by|having|limit|offset|join|inner join|left join|right join|full join|cross join|on|insert into|values|update|set|delete from|create table|alter table|drop table|union|union all|case|when|then|else|end|as|distinct|in|between|like|is null|is not null|not|exists|desc|asc|into)\b/gi, (match) => match.toUpperCase());
+
+  // Add newlines before major keywords
+  const majorKeywords = ['SELECT','FROM','WHERE','ORDER BY','GROUP BY','HAVING','LIMIT',
+    'INNER JOIN','LEFT JOIN','RIGHT JOIN','FULL JOIN','CROSS JOIN','JOIN',
+    'UNION','UNION ALL','INSERT INTO','VALUES','UPDATE','SET','DELETE FROM'];
+
+  majorKeywords.forEach(kw => {
+    const regex = new RegExp(`\\s+(${kw.replace(/\s+/g, '\\s+')})\\b`, 'gi');
+    sql = sql.replace(regex, '\n$1');
+  });
+
+  sql = sql.replace(/^\n+/, '');
+  sql = sql.replace(/\n{3,}/g, '\n\n');
+
+  editor.value = sql;
+  updateLineNumbers();
+  showToast('SQL formatted', 'info');
+}
+
+// ====================================================================
+// QUERY EXECUTION
+// ====================================================================
+function executeQuery() {
+  const sql = editor.value.trim();
+  if (!sql) {
+    showToast('Please enter a SQL query', 'warning');
+    return;
+  }
+  if (state.isRunning) return;
+
+  state.isRunning = true;
+  document.getElementById('runBtn').style.display = 'none';
+  document.getElementById('stopBtn').style.display = 'flex';
+
+  addMessage('info', `Executing query...`);
+  const startTime = performance.now();
+
+  // Simulate execution
+  setTimeout(() => {
+    try {
+      const data = generateMockData(sql);
+      state.columns = data.columns;
+      state.queryResults = data.rows;
+      state.filteredData = [...data.rows];
+      state.currentPage = 1;
+      state.sortColumn = null;
+      state.sortDirection = 'asc';
+
+      const elapsed = performance.now() - startTime;
+      const elapsedStr = elapsed < 1000 ? `${Math.round(elapsed)}ms` : `${(elapsed/1000).toFixed(2)}s`;
+
+      addMessage('success', `Query executed successfully. ${data.rows.length} rows returned in ${elapsedStr}.`);
+      document.getElementById('executionTime').textContent = elapsedStr;
+      document.getElementById('rowCountStatus').textContent = data.rows.length.toLocaleString();
+      document.getElementById('statusExecTime').style.display = '';
+      document.getElementById('statusRows').style.display = '';
+      document.getElementById('resultCount').textContent = data.rows.length;
+      document.getElementById('exportBtn').disabled = false;
+
+      // Add to history
+      state.history.unshift({
+        sql: sql.substring(0, 200),
+        rows: data.rows.length,
+        time: elapsedStr,
+        status: 'success',
+        timestamp: new Date().toLocaleTimeString(),
+      });
+      if (state.history.length > 50) state.history.pop();
+
+      renderTable();
+      setupChartControls();
+      switchResultTab('results', document.querySelector('.result-tab'));
+
+      showToast(`${data.rows.length} rows returned in ${elapsedStr}`, 'success');
+    } catch (err) {
+      addMessage('error', `Error: ${err.message}`);
+      state.history.unshift({
+        sql: sql.substring(0, 200),
+        rows: 0,
+        time: '0ms',
+        status: 'failed',
+        timestamp: new Date().toLocaleTimeString(),
+      });
+      showToast('Query execution failed', 'error');
+    }
+
+    state.isRunning = false;
+    document.getElementById('runBtn').style.display = 'flex';
+    document.getElementById('stopBtn').style.display = 'none';
+    renderSidebar();
+  }, 300 + Math.random() * 700);
+}
+
+function stopExecution() {
+  state.isRunning = false;
+  document.getElementById('runBtn').style.display = 'flex';
+  document.getElementById('stopBtn').style.display = 'none';
+  addMessage('warning', 'Query execution cancelled by user.');
+  showToast('Execution stopped', 'warning');
+}
+
+// ====================================================================
+// TABLE RENDERING
+// ====================================================================
+function renderTable() {
+  const container = document.getElementById('tableContainer');
+  const empty = document.getElementById('emptyResults');
+  const filterBar = document.getElementById('filterBar');
+
+  if (!state.columns.length || !state.filteredData.length) {
+    container.innerHTML = '';
+    container.appendChild(empty.cloneNode ? createEmptyState('table') : empty);
+    filterBar.style.display = 'none';
+    document.getElementById('pagination').classList.add('hidden');
+    return;
+  }
+
+  filterBar.style.display = 'flex';
+
+  // Update column filter dropdown
+  const colSelect = document.getElementById('columnFilterSelect');
+  colSelect.innerHTML = '<option value="">All columns</option>';
+  state.columns.forEach(col => {
+    const opt = document.createElement('option');
+    opt.value = col;
+    opt.textContent = col;
+    colSelect.appendChild(opt);
+  });
+
+  // Pagination
+  const start = (state.currentPage - 1) * state.pageSize;
+  const end = Math.min(start + state.pageSize, state.filteredData.length);
+  const pageData = state.filteredData.slice(start, end);
+
+  let html = '<table class="data-table"><thead><tr><th class="row-num">#</th>';
+  state.columns.forEach(col => {
+    const isSorted = state.sortColumn === col;
+    const arrow = isSorted ? (state.sortDirection === 'asc' ? '&#9650;' : '&#9660;') : '&#9650;';
+    html += `<th data-col="${escapeHtml(col)}" onclick="sortTable('${escapeHtml(col)}')" class="${isSorted ? 'sorted' : ''}">
+      ${escapeHtml(col)} <span class="sort-icon">${arrow}</span>
+    </th>`;
+  });
+  html += '</tr></thead><tbody>';
+
+  pageData.forEach((row, idx) => {
+    html += `<tr><td class="row-num">${start + idx + 1}</td>`;
+    state.columns.forEach(col => {
+      const val = row[col];
+      const isNull = val === null || val === undefined;
+      const isNum = typeof val === 'number';
+      const display = isNull ? 'NULL' : String(val);
+      html += `<td class="${isNull ? 'null-value' : ''} ${isNum ? 'number' : ''}" title="${escapeHtml(display)}">${escapeHtml(display)}</td>`;
+    });
+    html += '</tr>';
+  });
+
+  html += '</tbody></table>';
+  container.innerHTML = html;
+
+  // Update filtered count status
+  if (state.filteredData.length !== (state.queryResults ? state.queryResults.length : 0)) {
+    document.getElementById('statusFilterInfo').style.display = '';
+    document.getElementById('filteredCount').textContent = `${state.filteredData.length} / ${state.queryResults.length}`;
+  } else {
+    document.getElementById('statusFilterInfo').style.display = 'none';
+  }
+
+  renderPagination();
+}
+
+function createEmptyState(type) {
+  const div = document.createElement('div');
+  div.className = 'empty-state';
+  if (type === 'table') {
+    div.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/></svg><p>No matching results</p><small>Try adjusting your filter criteria</small>`;
+  }
+  return div;
+}
+
+function renderPagination() {
+  const total = state.filteredData.length;
+  const totalPages = Math.ceil(total / state.pageSize);
+  const paginationEl = document.getElementById('pagination');
+
+  if (totalPages <= 1) {
+    paginationEl.classList.add('hidden');
+    return;
+  }
+
+  paginationEl.classList.remove('hidden');
+  const start = (state.currentPage - 1) * state.pageSize + 1;
+  const end = Math.min(state.currentPage * state.pageSize, total);
+  document.getElementById('paginationInfo').textContent = `Showing ${start}-${end} of ${total.toLocaleString()}`;
+
+  const controls = document.getElementById('paginationControls');
+  let html = '';
+  html += `<button class="page-btn" onclick="goToPage(${state.currentPage - 1})" ${state.currentPage === 1 ? 'disabled' : ''}>&laquo;</button>`;
+
+  const maxButtons = 7;
+  let startPage = Math.max(1, state.currentPage - Math.floor(maxButtons / 2));
+  let endPage = Math.min(totalPages, startPage + maxButtons - 1);
+  if (endPage - startPage < maxButtons - 1) startPage = Math.max(1, endPage - maxButtons + 1);
+
+  if (startPage > 1) {
+    html += `<button class="page-btn" onclick="goToPage(1)">1</button>`;
+    if (startPage > 2) html += `<span style="color:var(--text-muted);padding:0 4px;">...</span>`;
+  }
+
+  for (let i = startPage; i <= endPage; i++) {
+    html += `<button class="page-btn ${i === state.currentPage ? 'active' : ''}" onclick="goToPage(${i})">${i}</button>`;
+  }
+
+  if (endPage < totalPages) {
+    if (endPage < totalPages - 1) html += `<span style="color:var(--text-muted);padding:0 4px;">...</span>`;
+    html += `<button class="page-btn" onclick="goToPage(${totalPages})">${totalPages}</button>`;
+  }
+
+  html += `<button class="page-btn" onclick="goToPage(${state.currentPage + 1})" ${state.currentPage === totalPages ? 'disabled' : ''}>&raquo;</button>`;
+  controls.innerHTML = html;
+}
+
+function goToPage(page) {
+  const totalPages = Math.ceil(state.filteredData.length / state.pageSize);
+  if (page < 1 || page > totalPages) return;
+  state.currentPage = page;
+  renderTable();
+  document.getElementById('tableContainer').scrollTop = 0;
+}
+
+function changePageSize(size) {
+  state.pageSize = parseInt(size);
+  state.currentPage = 1;
+  renderTable();
+}
+
+// ====================================================================
+// SORTING
+// ====================================================================
+function sortTable(column) {
+  if (state.sortColumn === column) {
+    state.sortDirection = state.sortDirection === 'asc' ? 'desc' : 'asc';
+  } else {
+    state.sortColumn = column;
+    state.sortDirection = 'asc';
+  }
+
+  state.filteredData.sort((a, b) => {
+    let va = a[column], vb = b[column];
+    if (va === null || va === undefined) va = '';
+    if (vb === null || vb === undefined) vb = '';
+
+    if (typeof va === 'number' && typeof vb === 'number') {
+      return state.sortDirection === 'asc' ? va - vb : vb - va;
+    }
+    const sa = String(va).toLowerCase();
+    const sb = String(vb).toLowerCase();
+    if (sa < sb) return state.sortDirection === 'asc' ? -1 : 1;
+    if (sa > sb) return state.sortDirection === 'asc' ? 1 : -1;
+    return 0;
+  });
+
+  state.currentPage = 1;
+  renderTable();
+}
+
+// ====================================================================
+// FILTERING
+// ====================================================================
+function applyFilters() {
+  if (!state.queryResults) return;
+
+  const globalFilter = document.getElementById('globalFilter').value.toLowerCase();
+  const columnFilterCol = document.getElementById('columnFilterSelect').value;
+  const columnFilterVal = document.getElementById('columnFilterValue').value.toLowerCase();
+
+  state.filteredData = state.queryResults.filter(row => {
+    // Global filter
+    if (globalFilter) {
+      let matches = false;
+      for (const col of state.columns) {
+        const val = row[col];
+        if (val !== null && val !== undefined && String(val).toLowerCase().includes(globalFilter)) {
+          matches = true;
+          break;
+        }
+      }
+      if (!matches) return false;
+    }
+
+    // Column-specific filter
+    if (columnFilterCol && columnFilterVal) {
+      const val = row[columnFilterCol];
+      if (val === null || val === undefined || !String(val).toLowerCase().includes(columnFilterVal)) {
+        return false;
+      }
+    }
+
+    return true;
+  });
+
+  state.currentPage = 1;
+  renderTable();
+}
+
+function updateColumnFilter() {
+  const colSelect = document.getElementById('columnFilterSelect');
+  const colInput = document.getElementById('columnFilterValue');
+  if (colSelect.value) {
+    colInput.style.display = '';
+    colInput.placeholder = `Filter ${colSelect.value}...`;
+  } else {
+    colInput.style.display = 'none';
+    colInput.value = '';
+  }
+  applyFilters();
+}
+
+// ====================================================================
+// CHART VISUALIZATION
+// ====================================================================
+function setupChartControls() {
+  if (!state.columns.length) return;
+
+  const controls = document.getElementById('chartControls');
+  controls.style.display = 'flex';
+
+  const xSelect = document.getElementById('chartXAxis');
+  const ySelect = document.getElementById('chartYAxis');
+  xSelect.innerHTML = '';
+  ySelect.innerHTML = '';
+
+  // Identify numeric and text columns
+  const textCols = [];
+  const numCols = [];
+
+  state.columns.forEach(col => {
+    const sampleVals = state.queryResults.slice(0, 5).map(r => r[col]);
+    const isNum = sampleVals.every(v => typeof v === 'number' || v === null);
+    if (isNum) {
+      numCols.push(col);
+      ySelect.innerHTML += `<option value="${escapeHtml(col)}">${escapeHtml(col)}</option>`;
+    } else {
+      textCols.push(col);
+      xSelect.innerHTML += `<option value="${escapeHtml(col)}">${escapeHtml(col)}</option>`;
+    }
+    // Also add to y for text columns (for count-based charts)
+    ySelect.innerHTML += `<option value="${escapeHtml(col)}">${escapeHtml(col)}</option>`;
+  });
+
+  // If no text column, add first column as x
+  if (!textCols.length && state.columns.length) {
+    xSelect.innerHTML = `<option value="${escapeHtml(state.columns[0])}">${escapeHtml(state.columns[0])}</option>`;
+  }
+  // If no num col, default x to first column
+  if (!numCols.length && state.columns.length > 1) {
+    ySelect.innerHTML = `<option value="${escapeHtml(state.columns[1])}">${escapeHtml(state.columns[1])}</option>`;
+  }
+
+  updateChart();
+}
+
+function updateChart() {
+  if (!state.queryResults || !state.queryResults.length) return;
+
+  const type = document.getElementById('chartType').value;
+  const xCol = document.getElementById('chartXAxis').value;
+  const yCol = document.getElementById('chartYAxis').value;
+  const stacked = document.getElementById('chartStacked').checked;
+
+  const labels = state.filteredData.slice(0, 30).map(r => r[xCol] !== undefined ? String(r[xCol]) : '');
+  const values = state.filteredData.slice(0, 30).map(r => {
+    const v = r[yCol];
+    if (typeof v === 'number') return v;
+    if (typeof v === 'string' && v.endsWith('%')) return parseFloat(v);
+    return parseFloat(v) || 0;
+  });
+
+  const isPie = ['pie', 'doughnut', 'polarArea'].includes(type);
+
+  const colors = generateColors(values.length);
+  const bgColors = isPie ? colors.map(c => c + 'cc') : colors.map(c => c + '99');
+  const borderColors = colors;
+
+  const config = {
+    type: type,
+    data: {
+      labels: labels,
+      datasets: [{
+        label: yCol,
+        data: values,
+        backgroundColor: bgColors,
+        borderColor: borderColors,
+        borderWidth: type === 'line' ? 2 : 1,
+        tension: 0.3,
+        fill: type === 'line' ? 'origin' : undefined,
+        pointRadius: type === 'line' ? 4 : undefined,
+        pointHoverRadius: type === 'line' ? 6 : undefined,
+        borderRadius: type === 'bar' ? 4 : undefined,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 600 },
+      plugins: {
+        legend: {
+          display: isPie,
+          position: 'right',
+          labels: { color: '#8b8fa7', padding: 12, font: { size: 11 } }
+        },
+        tooltip: {
+          backgroundColor: '#1c1f2e',
+          titleColor: '#e1e4f0',
+          bodyColor: '#8b8fa7',
+          borderColor: '#2a2e45',
+          borderWidth: 1,
+          cornerRadius: 8,
+          padding: 10,
+        }
+      },
+      scales: isPie ? {} : {
+        x: {
+          stacked: stacked,
+          ticks: { color: '#5c6080', font: { size: 11 }, maxRotation: 45 },
+          grid: { color: '#1c1f2e' },
+          border: { color: '#2a2e45' }
+        },
+        y: {
+          stacked: stacked,
+          ticks: { color: '#5c6080', font: { size: 11 } },
+          grid: { color: '#1c1f2e' },
+          border: { color: '#2a2e45' },
+          beginAtZero: true
+        }
+      }
+    }
+  };
+
+  const container = document.getElementById('chartContainer');
+  container.innerHTML = '<canvas id="mainChart"></canvas>';
+
+  if (state.chartInstance) {
+    state.chartInstance.destroy();
+    state.chartInstance = null;
+  }
+
+  const ctx = document.getElementById('mainChart').getContext('2d');
+  state.chartInstance = new Chart(ctx, config);
+}
+
+function generateColors(count) {
+  const palette = [
+    '#6c8cff', '#f87171', '#4ade80', '#fbbf24', '#a78bfa',
+    '#fb923c', '#38bdf8', '#f472b6', '#34d399', '#c084fc',
+    '#facc15', '#2dd4bf', '#818cf8', '#fb7185', '#a3e635',
+    '#22d3ee', '#e879f9', '#86efac', '#fcd34d', '#93c5fd',
+  ];
+  const colors = [];
+  for (let i = 0; i < count; i++) {
+    colors.push(palette[i % palette.length]);
+  }
+  return colors;
+}
+
+// ====================================================================
+// EXPORT
+// ====================================================================
+function toggleExportMenu() {
+  const dd = document.getElementById('exportDropdown');
+  dd.classList.toggle('show');
+  // Close on click outside
+  setTimeout(() => {
+    function close(e) {
+      if (!document.getElementById('exportWrapper').contains(e.target)) {
+        dd.classList.remove('show');
+        document.removeEventListener('click', close);
+      }
+    }
+    document.addEventListener('click', close);
+  }, 0);
+}
+
+function getDataForExport() {
+  return state.filteredData.map(row => {
+    const clean = {};
+    state.columns.forEach(col => { clean[col] = row[col]; });
+    return clean;
+  });
+}
+
+function exportCSV() {
+  if (!state.filteredData.length) { showToast('No data to export', 'warning'); return; }
+  document.getElementById('exportDropdown').classList.remove('show');
+
+  const headers = state.columns.join(',');
+  const rows = state.filteredData.map(row =>
+    state.columns.map(col => {
+      let val = row[col];
+      if (val === null || val === undefined) val = '';
+      val = String(val).replace(/"/g, '""');
+      if (/[,"\n\r]/.test(val)) val = `"${val}"`;
+      return val;
+    }).join(',')
+  );
+
+  const csv = headers + '\n' + rows.join('\n');
+  downloadFile(csv, 'query_results.csv', 'text/csv');
+  showToast(`Exported ${state.filteredData.length} rows as CSV`, 'success');
+}
+
+function exportJSON() {
+  if (!state.filteredData.length) { showToast('No data to export', 'warning'); return; }
+  document.getElementById('exportDropdown').classList.remove('show');
+
+  const data = getDataForExport();
+  const json = JSON.stringify(data, null, 2);
+  downloadFile(json, 'query_results.json', 'application/json');
+  showToast(`Exported ${state.filteredData.length} rows as JSON`, 'success');
+}
+
+function exportHTML() {
+  if (!state.filteredData.length) { showToast('No data to export', 'warning'); return; }
+  document.getElementById('exportDropdown').classList.remove('show');
+
+  let html = `<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Query Results</title>
+<style>
+body{font-family:sans-serif;margin:20px;background:#f5f5f5}
+table{border-collapse:collapse;width:100%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.1);border-radius:8px;overflow:hidden}
+th{background:#6c8cff;color:#fff;padding:10px 14px;text-align:left;font-size:13px}
+td{padding:8px 14px;border-bottom:1px solid #eee;font-size:13px}
+tr:hover{background:#f8f9ff}
+.null{color:#aaa;font-style:italic}
+.num{text-align:right;font-family:monospace}
+h2{color:#333;margin-bottom:16px}
+.info{color:#666;font-size:13px;margin-bottom:12px}
+</style></head><body>
+<h2>Query Results</h2>
+<p class="info">${state.filteredData.length} rows exported on ${new Date().toLocaleString()}</p>
+<table><thead><tr>`;
+  state.columns.forEach(col => { html += `<th>${escapeHtml(col)}</th>`; });
+  html += '</tr></thead><tbody>';
+  state.filteredData.forEach(row => {
+    html += '<tr>';
+    state.columns.forEach(col => {
+      const val = row[col];
+      const isNull = val === null || val === undefined;
+      const isNum = typeof val === 'number';
+      html += `<td class="${isNull ? 'null' : ''} ${isNum ? 'num' : ''}">${escapeHtml(isNull ? 'NULL' : String(val))}</td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</tbody></table></body></html>';
+
+  downloadFile(html, 'query_results.html', 'text/html');
+  showToast(`Exported ${state.filteredData.length} rows as HTML`, 'success');
+}
+
+function downloadFile(content, filename, type) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+// ====================================================================
+// TEMPLATE MANAGEMENT
+// ====================================================================
+function loadTemplates() {
+  try {
+    const saved = localStorage.getItem('sql_templates');
+    if (saved) {
+      state.templates = JSON.parse(saved);
+      return;
+    }
+  } catch(e) {}
+  state.templates = [...defaultTemplates];
+  saveTemplates();
+}
+
+function saveTemplates() {
+  try {
+    localStorage.setItem('sql_templates', JSON.stringify(state.templates));
+  } catch(e) {}
+}
+
+function openSaveTemplateModal() {
+  const sql = editor.value.trim();
+  if (!sql) { showToast('No query to save', 'warning'); return; }
+  document.getElementById('templateSQL').value = sql;
+  document.getElementById('templateName').value = '';
+  document.getElementById('templateDesc').value = '';
+
+  // Auto-detect category
+  const sqlUpper = sql.toUpperCase();
+  if (sqlUpper.includes('INSERT')) document.getElementById('templateCategory').value = 'insert';
+  else if (sqlUpper.includes('UPDATE')) document.getElementById('templateCategory').value = 'update';
+  else if (sqlUpper.includes('DELETE')) document.getElementById('templateCategory').value = 'delete';
+  else if (sqlUpper.includes('JOIN')) document.getElementById('templateCategory').value = 'join';
+  else if (sqlUpper.includes('GROUP BY') || sqlUpper.includes('COUNT') || sqlUpper.includes('SUM')) document.getElementById('templateCategory').value = 'agg';
+  else document.getElementById('templateCategory').value = 'select';
+
+  document.getElementById('saveTemplateModal').classList.add('active');
+  document.getElementById('templateName').focus();
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('active');
+}
+
+function saveTemplate() {
+  const name = document.getElementById('templateName').value.trim();
+  const desc = document.getElementById('templateDesc').value.trim();
+  const category = document.getElementById('templateCategory').value;
+  const sql = document.getElementById('templateSQL').value.trim();
+
+  if (!name) { showToast('Template name is required', 'warning'); return; }
+
+  state.templates.push({
+    id: 't_' + Date.now(),
+    name,
+    desc: desc || 'Custom query template',
+    category,
+    sql,
+  });
+
+  saveTemplates();
+  closeModal('saveTemplateModal');
+  renderSidebar();
+  showToast(`Template "${name}" saved`, 'success');
+}
+
+function deleteTemplate(id) {
+  event.stopPropagation();
+  state.templates = state.templates.filter(t => t.id !== id);
+  saveTemplates();
+  renderSidebar();
+  showToast('Template deleted', 'info');
+}
+
+function loadTemplate(id) {
+  const tmpl = state.templates.find(t => t.id === id);
+  if (!tmpl) return;
+  editor.value = tmpl.sql;
+  updateLineNumbers();
+  renderSidebar();
+  showToast(`Loaded: ${tmpl.name}`, 'info');
+}
+
+function loadFromHistory(idx) {
+  const item = state.history[idx];
+  if (!item) return;
+
+  // Can't fully restore, but we can set a placeholder
+  editor.value = item.sql;
+  if (item.sql.length >= 200) {
+    editor.value += '...';
+  }
+  updateLineNumbers();
+  showToast('Loaded from history', 'info');
+}
+
+// ====================================================================
+// SIDEBAR
+// ====================================================================
+function renderSidebar() {
+  const content = document.getElementById('sidebarContent');
+  if (state.activeSidebarTab === 'templates') {
+    renderTemplates(content);
+  } else {
+    renderHistory(content);
+  }
+}
+
+function renderTemplates(container) {
+  let html = '';
+  state.templates.forEach(tmpl => {
+    const badgeClass = {
+      select: 'badge-select', insert: 'badge-insert', update: 'badge-update',
+      delete: 'badge-delete', join: 'badge-join', agg: 'badge-agg'
+    }[tmpl.category] || 'badge-select';
+
+    html += `<div class="template-card" onclick="loadTemplate('${tmpl.id}')">
+      <div class="template-card-header">
+        <div class="template-card-title">
+          ${escapeHtml(tmpl.name)}
+          <span class="template-badge ${badgeClass}">${tmpl.category.toUpperCase()}</span>
+        </div>
+        <div class="template-card-actions">
+          <button class="template-action-btn danger" onclick="deleteTemplate('${tmpl.id}')" title="Delete">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="template-card-desc">${escapeHtml(tmpl.desc)}</div>
+      <div class="template-card-sql">${escapeHtml(tmpl.sql.split('\n').join(' '))}</div>
+    </div>`;
+  });
+
+  if (!html) {
+    html = `<div class="empty-state" style="padding:30px">
+      <p>No templates</p>
+      <small>Click "Save as Template" to create one</small>
+    </div>`;
+  }
+  container.innerHTML = html;
+}
+
+function renderHistory(container) {
+  let html = '';
+  state.history.forEach((item, idx) => {
+    html += `<div class="history-item" onclick="loadFromHistory(${idx})">
+      <div class="history-item-sql">${escapeHtml(item.sql)}</div>
+      <div class="history-item-meta">
+        <span class="${item.status === 'success' ? 'success' : 'failed'}">&#9679; ${item.status}</span>
+        <span>${item.rows} rows</span>
+        <span>${item.time}</span>
+        <span>${item.timestamp}</span>
+      </div>
+    </div>`;
+  });
+
+  if (!html) {
+    html = `<div class="empty-state" style="padding:30px">
+      <p>No history</p>
+      <small>Executed queries will appear here</small>
+    </div>`;
+  }
+  container.innerHTML = html;
+}
+
+function switchSidebarTab(tab, btn) {
+  state.activeSidebarTab = tab;
+  document.querySelectorAll('.sidebar-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  renderSidebar();
+}
+
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('collapsed');
+}
+
+// ====================================================================
+// RESULT TABS
+// ====================================================================
+function switchResultTab(tab, btn) {
+  document.querySelectorAll('.result-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.result-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+
+  if (tab === 'chart' && state.queryResults && state.queryResults.length) {
+    updateChart();
+  }
+}
+
+// ====================================================================
+// MESSAGES
+// ====================================================================
+const messages = [];
+
+function addMessage(type, text) {
+  messages.push({ type, text, time: new Date().toLocaleTimeString() });
+  document.getElementById('messageCount').textContent = messages.length;
+  renderMessages();
+}
+
+function renderMessages() {
+  const panel = document.getElementById('messagesPanel');
+  if (!messages.length) return;
+
+  let html = '';
+  messages.forEach(msg => {
+    html += `<div class="message ${msg.type}">
+      <div class="message-time">${msg.time}</div>
+      ${escapeHtml(msg.text)}
+    </div>`;
+  });
+  panel.innerHTML = html;
+  panel.scrollTop = panel.scrollHeight;
+}
+
+// ====================================================================
+// TOAST
+// ====================================================================
+function showToast(message, type = 'info') {
+  const container = document.getElementById('toastContainer');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+
+  const icons = {
+    success: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+    error: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
+    warning: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+    info: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+  };
+
+  toast.innerHTML = `${icons[type] || icons.info} ${escapeHtml(message)}`;
+  container.appendChild(toast);
+
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateX(100%)';
+    toast.style.transition = '0.3s ease';
+    setTimeout(() => toast.remove(), 300);
+  }, 3000);
+}
+
+// ====================================================================
+// RESIZE HANDLE
+// ====================================================================
+(function initResize() {
+  const handle = document.getElementById('resizeHandle');
+  const editorPanel = document.getElementById('editorPanel');
+  let startY, startH;
+
+  handle.addEventListener('mousedown', (e) => {
+    startY = e.clientY;
+    startH = editorPanel.offsetHeight;
+    handle.classList.add('active');
+
+    function onMove(e) {
+      const diff = e.clientY - startY;
+      const newH = Math.max(120, Math.min(600, startH + diff));
+      editorPanel.style.height = newH + 'px';
+      editorPanel.style.flex = 'none';
+    }
+    function onUp() {
+      handle.classList.remove('active');
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    }
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+})();
+
+// ====================================================================
+// KEYBOARD SHORTCUTS
+// ====================================================================
+document.addEventListener('keydown', (e) => {
+  // Escape to close modals/dropdowns
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
+    document.querySelectorAll('.dropdown.show').forEach(d => d.classList.remove('show'));
+  }
+});
+
+// ====================================================================
+// UTILITIES
+// ====================================================================
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// ====================================================================
+// INIT
+// ====================================================================
+loadTemplates();
+renderSidebar();
+updateLineNumbers();
+
+// Set default query
+editor.value = defaultTemplates[0].sql;
+updateLineNumbers();
+</script>
+</body>
+</html>

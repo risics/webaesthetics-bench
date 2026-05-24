@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>服务器状态监控大屏</title>
+    <!-- 引入 ECharts -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <style>
+        :root {
+            --bg-dark: #020617;
+            --panel-bg: rgba(15, 23, 42, 0.7);
+            --border-color: #1e293b;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent: #38bdf8;
+            --accent-glow: rgba(56, 189, 248, 0.5);
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --purple: #a855f7;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background: radial-gradient(circle at 50% 50%, #0f172a 0%, var(--bg-dark) 100%);
+            color: var(--text-main);
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 顶部导航栏 */
+        header {
+            height: 70px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 40px;
+            background: linear-gradient(180deg, rgba(15, 23, 42, 0.9) 0%, rgba(15, 23, 42, 0) 100%);
+            border-bottom: 1px solid var(--border-color);
+            position: relative;
+        }
+
+        header::after {
+            content: '';
+            position: absolute;
+            bottom: -1px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 30%;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, var(--accent), transparent);
+            box-shadow: 0 0 10px var(--accent-glow);
+        }
+
+        .header-title {
+            font-size: 26px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            color: #fff;
+            text-shadow: 0 0 15px var(--accent-glow);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .header-title::before {
+            content: '●';
+            color: var(--accent);
+            font-size: 20px;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; text-shadow: 0 0 10px var(--accent); }
+            50% { opacity: 0.4; text-shadow: none; }
+            100% { opacity: 1; text-shadow: 0 0 10px var(--accent); }
+        }
+
+        .header-time {
+            font-size: 18px;
+            font-family: monospace;
+            color: var(--accent);
+        }
+
+        /* 主体布局 */
+        .container {
+            flex: 1;
+            display: flex;
+            padding: 20px;
+            gap: 20px;
+            height: calc(100vh - 70px);
+        }
+
+        .col {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            height: 100%;
+        }
+
+        .col-3 { flex: 3; }
+        .col-6 { flex: 6; }
+
+        /* 面板样式 */
+        .panel {
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            backdrop-filter: blur(10px);
+            box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.5);
+        }
+
+        /* 科技感边角 */
+        .panel::before, .panel::after {
+            content: '';
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            border-color: var(--accent);
+            border-style: solid;
+            transition: all 0.3s;
+        }
+        .panel::before { top: -1px; left: -1px; border-width: 2px 0 0 2px; border-top-left-radius: 8px; }
+        .panel::after { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; border-bottom-right-radius: 8px; }
+
+        .panel-h1 { flex: 1; }
+        .panel-h2 { flex: 2; }
+
+        .panel-title {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            color: #fff;
+        }
+
+        .panel-title::before {
+            content: '';
+            display: inline-block;
+            width: 4px;
+            height: 16px;
+            background: var(--accent);
+            margin-right: 10px;
+            border-radius: 2px;
+            box-shadow: 0 0 8px var(--accent-glow);
+        }
+
+        .panel-content {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* 服务器状态网格 */
+        .server-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            height: 100%;
+            overflow-y: auto;
+            padding-right: 5px;
+        }
+
+        .server-grid::-webkit-scrollbar { width: 4px; }
+        .server-grid::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 4px; }
+
+        .server-card {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 6px;
+            padding: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: all 0.3s;
+        }
+
+        .server-card:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: var(--accent-glow);
+        }
+
+        .server-info {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .server-name { font-size: 14px; font-weight: bold; }
+        .server-ip { font-size: 12px; color: var(--text-muted); font-family: monospace; }
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+        .status-online { background: var(--success); box-shadow: 0 0 10px var(--success); }
+        .status-warning { background: var(--warning); box-shadow: 0 0 10px var(--warning); }
+        .status-offline { background: var(--danger); box-shadow: 0 0 10px var(--danger); }
+
+        /* 告警列表 */
+        .alarm-wrapper {
+            height: 100%;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .alarm-list {
+            list-style: none;
+            position: absolute;
+            width: 100%;
+        }
+
+        .alarm-item {
+            display: flex;
+            align-items: center;
+            padding: 10px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            font-size: 13px;
+        }
+
+        .alarm-time {
+            color: var(--text-muted);
+            font-family: monospace;
+            width: 75px;
+            flex-shrink: 0;
+        }
+
+        .alarm-level {
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+            margin-right: 12px;
+            width: 75px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+
+        .level-crit { background: rgba(239, 68, 68, 0.15); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.3); }
+        .level-warn { background: rgba(245, 158, 11, 0.15); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.3); }
+        .level-info { background: rgba(56, 189, 248, 0.15); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.3); }
+
+        .alarm-msg {
+            flex: 1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            color: #cbd5e1;
+        }
+
+        /* 图表容器 */
+        .chart {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 统计数字 */
+        .stats-row {
+            display: flex;
+            justify-content: space-around;
+            margin-bottom: 15px;
+            padding: 10px;
+            background: rgba(0,0,0,0.2);
+            border-radius: 8px;
+        }
+        .stat-box {
+            text-align: center;
+        }
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: var(--accent);
+            font-family: monospace;
+            text-shadow: 0 0 10px var(--accent-glow);
+        }
+        .stat-label {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="header-title">服务器集群监控中心</div>
+        <div class="header-time" id="current-time">0000-00-00 00:00:00</div>
+    </header>
+
+    <div class="container">
+        <!-- 左侧列 -->
+        <div class="col col-3">
+            <div class="panel panel-h1">
+                <div class="panel-title">服务器实时状态</div>
+                <div class="panel-content">
+                    <div class="server-grid" id="server-grid">
+                        <!-- JS动态生成 -->
+                    </div>
+                </div>
+            </div>
+            <div class="panel panel-h1">
+                <div class="panel-title">系统告警信息</div>
+                <div class="panel-content">
+                    <div class="alarm-wrapper">
+                        <ul class="alarm-list" id="alarm-list">
+                            <!-- JS动态生成 -->
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 中间列 -->
+        <div class="col col-6">
+            <div class="panel" style="flex: 1;">
+                <div class="panel-title">服务响应时间热力图 (ms)</div>
+                <div class="stats-row">
+                    <div class="stat-box">
+                        <div class="stat-value" id="stat-req">12,543</div>
+                        <div class="stat-label">总请求数 (QPS)</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-value" id="stat-err" style="color: var(--warning)">23</div>
+                        <div class="stat-label">错误数 (EPS)</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-value" id="stat-avg" style="color: var(--success)">45ms</div>
+                        <div class="stat-label">平均响应时间</div>
+                    </div>
+                </div>
+                <div class="panel-content">
+                    <div id="heatmap-chart" class="chart"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右侧列 -->
+        <div class="col col-3">
+            <div class="panel panel-h1">
+                <div class="panel-title">集群 CPU 综合使用率</div>
+                <div class="panel-content">
+                    <div id="cpu-chart" class="chart"></div>
+                </div>
+            </div>
+            <div class="panel panel-h1">
+                <div class="panel-title">集群内存综合使用率</div>
+                <div class="panel-content">
+                    <div id="mem-chart" class="chart"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ----------------- 时间更新 -----------------
+        function updateTime() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            const time = now.toLocaleTimeString('zh-CN', { hour12: false });
+            document.getElementById('current-time').innerText = `${year}-${month}-${day} ${time}`;
+        }
+        setInterval(updateTime, 1000);
+        updateTime();
+
+        // ----------------- 服务器状态数据模拟 -----------------
+        const servers = [
+            { name: 'Web-Node-01', ip: '10.0.1.11', status: 'online' },
+            { name: 'Web-Node-02', ip: '10.0.1.12', status: 'online' },
+            { name: 'Web-Node-03', ip: '10.0.1.13', status: 'warning' },
+            { name: 'DB-Master', ip: '10.0.2.10', status: 'online' },
+            { name: 'DB-Slave-1', ip: '10.0.2.11', status: 'online' },
+            { name: 'Redis-Cache-1', ip: '10.0.3.5', status: 'online' },
+            { name: 'Redis-Cache-2', ip: '10.0.3.6', status: 'offline' },
+            { name: 'API-Gateway', ip: '10.0.1.5', status: 'online' }
+        ];
+
+        const serverGrid = document.getElementById('server-grid');
+        servers.forEach(srv => {
+            const card = document.createElement('div');
+            card.className = 'server-card';
+            card.innerHTML = `
+                <div class="server-info">
+                    <span class="server-name">${srv.name}</span>
+                    <span class="server-ip">${srv.ip}</span>
+                </div>
+                <div class="status-dot status-${srv.status}"></div>
+            `;
+            serverGrid.appendChild(card);
+        });
+
+        // 随机更新服务器状态模拟真实情况
+        setInterval(() => {
+            const dots = document.querySelectorAll('.status-dot');
+            const randomIdx = Math.floor(Math.random() * dots.length);
+            const r = Math.random();
+            dots[randomIdx].className = 'status-dot ' + (r > 0.9 ? 'status-warning' : (r > 0.98 ? 'status-offline' : 'status-online'));
+        }, 3000);
+
+
+        // ----------------- 告警列表滚动逻辑 -----------------
+        const alarms = [
+            { level: 'crit', msg: 'Redis-Cache-2 节点心跳超时，已离线' },
+            { level: 'warn', msg: 'Web-Node-03 CPU使用率超过 85%' },
+            { level: 'info', msg: 'DB-Master 正在进行全量备份' },
+            { level: 'warn', msg: 'API-Gateway 并发连接数达到阈值警告' },
+            { level: 'crit', msg: '存储节点 Disk-01 空间不足 5%' },
+            { level: 'info', msg: '系统计划任务 [日志清理] 执行完成' }
+        ];
+
+        const alarmList = document.getElementById('alarm-list');
+
+        function generateAlarmItem(alarm) {
+            const now = new Date();
+            const time = now.toLocaleTimeString('zh-CN', { hour12: false });
+            const li = document.createElement('li');
+            li.className = 'alarm-item';
+
+            let levelText = 'INFO';
+            if(alarm.level === 'warn') levelText = 'WARN';
+            if(alarm.level === 'crit') levelText = 'CRIT';
+
+            li.innerHTML = `
+                <span class="alarm-time">${time}</span>
+                <span class="alarm-level level-${alarm.level}">${levelText}</span>
+                <span class="alarm-msg" title="${alarm.msg}">${alarm.msg}</span>
+            `;
+            return li;
+        }
+
+        // 初始化告警列表
+        alarms.forEach(a => alarmList.appendChild(generateAlarmItem(a)));
+
+        // 无缝滚动动画
+        let alarmPos = 0;
+        setInterval(() => {
+            const firstItem = alarmList.children[0];
+            const itemHeight = firstItem.offsetHeight;
+
+            alarmList.style.transition = 'transform 0.5s ease-in-out';
+            alarmList.style.transform = `translateY(-${itemHeight}px)`;
+
+            setTimeout(() => {
+                alarmList.style.transition = 'none';
+                alarmList.style.transform = 'translateY(0)';
+                alarmList.appendChild(firstItem);
+
+                // 偶尔插入新告警
+                if(Math.random() > 0.7) {
+                    const randomAlarm = alarms[Math.floor(Math.random() * alarms.length)];
+                    alarmList.appendChild(generateAlarmItem(randomAlarm));
+                    // 保持列表长度在合理范围
+                    if(alarmList.children.length > 15) {
+                        alarmList.removeChild(alarmList.children[0]);
+                    }
+                }
+            }, 500);
+        }, 2500);
+
+        // ----------------- ECharts 初始化及配置 -----------------
+        const cpuChart = echarts.init(document.getElementById('cpu-chart'));
+        const memChart = echarts.init(document.getElementById('mem-chart'));
+        const heatmapChart = echarts.init(document.getElementById('heatmap-chart'));
+
+        // 公共图表配置
+        const commonOptions = {
+            backgroundColor: 'transparent',
+            tooltip: { trigger: 'axis', axisPointer: { type: 'cross', label: { backgroundColor: '#1e293b' } } },
+            grid: { top: 20, right: 10, bottom: 20, left: 35, containLabel: false },
+            xAxis: {
+                type: 'category',
+                boundaryGap: false,
+                data: [],
+                axisLine: { lineStyle: { color: '#1e293b' } },
+                axisLabel: { color: '#94a3b8', formatter: (val, idx) => idx % 5 === 0 ? val : '' }
+            },
+            yAxis: {
+                type: 'value',
+                max: 100,
+                splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)', type: 'dashed' } },
+                axisLabel: { color: '#94a3b8' }
+            }
+        };
+
+        // 数据初始化
+        let timeData = [];
+        let cpuData = [];
+        let memData = [];
+        const maxPoints = 60;
+
+        for(let i = maxPoints; i >= 0; i--) {
+            const d = new Date(Date.now() - i * 1000);
+            timeData.push(d.getSeconds() + 's');
+            cpuData.push(Math.round(Math.random() * 20 + 35)); // 35-55%
+            memData.push(Math.round(Math.random() * 10 + 65)); // 65-75%
+        }
+
+        // CPU 图表
+        cpuChart.setOption({
+            ...commonOptions,
+            color: ['#38bdf8'],
+            series: [{
+                name: 'CPU使用率(%)',
+                type: 'line',
+                smooth: true,
+                symbol: 'none',
+                areaStyle: {
+                    color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                        { offset: 0, color: 'rgba(56, 189, 248, 0.5)' },
+                        { offset: 1, color: 'rgba(56, 189, 248, 0.05)' }
+                    ])
+                },
+                lineStyle: { width: 2, shadowColor: 'rgba(56, 189, 248, 0.5)', shadowBlur: 10 },
+                data: cpuData
+            }]
+        });
+
+        // 内存图表
+        memChart.setOption({
+            ...commonOptions,
+            color: ['#a855f7'],
+            series: [{
+                name: '内存使用率(%)',
+                type: 'line',
+                smooth: true,
+                symbol: 'none',
+                areaStyle: {
+                    color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                        { offset: 0, color: 'rgba(168, 85, 247, 0.5)' },
+                        { offset: 1, color: 'rgba(168, 85, 247, 0.05)' }
+                    ])
+                },
+                lineStyle: { width: 2, shadowColor: 'rgba(168, 85, 247, 0.5)', shadowBlur: 10 },
+                data: memData
+            }]
+        });
+
+        // 热力图配置 (响应时间)
+        const services = ['Web-1', 'Web-2', 'Web-3', 'API-Gw', 'Auth', 'Payment', 'DB-Main', 'Redis'];
+        const heatTimes = [];
+        for (let i = 11; i >= 0; i--) {
+            const d = new Date(Date.now() - i * 60000);
+            heatTimes.push(d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'));
+        }
+
+        function generateHeatData() {
+            let data = [];
+            for (let i = 0; i < services.length; i++) {
+                for (let j = 0; j < heatTimes.length; j++) {
+                    let val = Math.random() * 40 + 10; // 正常 10-50ms
+                    // 模拟偶尔的延迟毛刺
+                    if (Math.random() > 0.95) val += Math.random() * 400 + 100;
+                    else if (i === 2 && j > 8) val += 150; // Web-3 节点持续偏高
+                    data.push([j, i, Math.round(val)]);
+                }
+            }
+            return data;
+        }
+
+        heatmapChart.setOption({
+            tooltip: {
+                position: 'top',
+                formatter: function (params) {
+                    return `${services[params.value[1]]} <br/>时间: ${heatTimes[params.value[0]]} <br/>响应: <b>${params.value[2]}ms</b>`;
+                }
+            },
+            grid: { top: 10, right: 10, bottom: 20, left: 60 },
+            xAxis: {
+                type: 'category',
+                data: heatTimes,
+                splitArea: { show: true, areaStyle: { color: ['rgba(255,255,255,0.02)', 'rgba(255,255,255,0.05)'] } },
+                axisLabel: { color: '#94a3b8' },
+                axisLine: { lineStyle: { color: '#1e293b' } }
+            },
+            yAxis: {
+                type: 'category',
+                data: services,
+                splitArea: { show: true },
+                axisLabel: { color: '#cbd5e1', fontWeight: 'bold' },
+                axisLine: { lineStyle: { color: '#1e293b' } }
+            },
+            visualMap: {
+                min: 0,
+                max: 300,
+                calculable: true,
+                orient: 'horizontal',
+                left: 'center',
+                bottom: -20, // 隐藏图例以节省空间
+                show: false,
+                inRange: {
+                    color: ['#10b981', '#fbbf24', '#ef4444'] // 绿 -> 黄 -> 红
+                }
+            },
+            series: [{
+                name: '响应时间',
+                type: 'heatmap',
+                data: generateHeatData(),
+                label: {
+                    show: true,
+                    color: '#fff',
+                    fontSize: 10,
+                    formatter: (p) => p.value[2] > 100 ? p.value[2] : '' // 只显示高的延迟数字
+                },
+                itemStyle: {
+                    borderColor: 'rgba(0,0,0,0.5)',
+                    borderWidth: 1,
+                    borderRadius: 2
+                },
+                emphasis: { itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0, 0, 0, 0.5)', borderColor: '#fff', borderWidth: 1 } }
+            }]
+        });
+
+        // 动态更新数据循环
+        setInterval(() => {
+            const now = new Date();
+
+            // 更新 CPU 和 内存
+            timeData.shift();
+            timeData.push(now.getSeconds() + 's');
+
+            cpuData.shift();
+            // 添加一点随机波动，整体趋势平缓
+            let nextCpu = cpuData[cpuData.length - 1] + (Math.random() * 10 - 5);
+            nextCpu = Math.max(10, Math.min(95, nextCpu));
+            cpuData.push(Math.round(nextCpu));
+
+            memData.shift();
+            let nextMem = memData[memData.length - 1] + (Math.random() * 4 - 2);
+            nextMem = Math.max(40, Math.min(95, nextMem));
+            memData.push(Math.round(nextMem));
+
+            cpuChart.setOption({
+                xAxis: { data: timeData },
+                series: [{ data: cpuData }]
+            });
+
+            memChart.setOption({
+                xAxis: { data: timeData },
+                series: [{ data: memData }]
+            });
+
+            // 更新顶部统计数字
+            document.getElementById('stat-req').innerText = (12000 + Math.floor(Math.random() * 1000)).toLocaleString();
+            document.getElementById('stat-err').innerText = Math.floor(Math.random() * 50);
+            document.getElementById('stat-avg').innerText = Math.floor(Math.random() * 20 + 30) + 'ms';
+
+        }, 1000);
+
+        // 每分钟更新一次热力图
+        setInterval(() => {
+            heatTimes.shift();
+            const d = new Date();
+            heatTimes.push(d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'));
+
+            heatmapChart.setOption({
+                xAxis: { data: heatTimes },
+                series: [{ data: generateHeatData() }]
+            });
+        }, 60000);
+
+        // 窗口缩放自适应
+        window.addEventListener('resize', () => {
+            cpuChart.resize();
+            memChart.resize();
+            heatmapChart.resize();
+        });
+
+    </script>
+</body>
+</html>

@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Code Snippet Manager</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Highlight.js for Syntax Highlighting -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/highlight.js/11.8.0/styles/atom-one-dark.min.css">
+    <script src="https://cdn.bootcdn.net/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+
+    <style>
+        /* Custom scrollbar for webkit browsers */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+
+        /* Specific scrollbar for dark code blocks */
+        pre::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        pre::-webkit-scrollbar-thumb {
+            background: #475569;
+        }
+        pre::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        /* Highlight JS override */
+        .hljs {
+            background: transparent !important;
+            padding: 0 !important;
+        }
+        
+        [v-cloak] {
+            display: none;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased h-screen flex flex-col overflow-hidden">
+    <div id="app" class="h-full flex flex-col" v-cloak>
+        
+        <!-- Header -->
+        <header class="bg-white border-b border-slate-200 shadow-sm z-10">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="bg-indigo-600 text-white p-2 rounded-lg">
+                        <i class="fas fa-code"></i>
+                    </div>
+                    <h1 class="font-bold text-xl text-slate-800">SnippetManager</h1>
+                </div>
+
+                <div class="flex-1 max-w-xl px-8">
+                    <div class="relative">
+                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                            <i class="fas fa-search text-slate-400"></i>
+                        </div>
+                        <input type="text" v-model="searchQuery" placeholder="Search snippets by title or code..." 
+                            class="block w-full pl-10 pr-3 py-2 border border-slate-300 rounded-lg leading-5 bg-slate-50 placeholder-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm transition-colors">
+                        <button v-if="searchQuery" @click="searchQuery = ''" class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <button @click="openModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg font-medium shadow-sm transition-colors flex items-center gap-2 text-sm">
+                        <i class="fas fa-plus"></i>
+                        <span>Add Snippet</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <div class="flex-1 flex overflow-hidden max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            
+            <!-- Sidebar / Filters -->
+            <aside class="w-64 flex-shrink-0 flex flex-col gap-6 mr-8 overflow-y-auto hidden md:flex">
+                <div>
+                    <h3 class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Languages</h3>
+                    <ul class="space-y-1">
+                        <li v-for="lang in activeLanguages" :key="lang">
+                            <button @click="selectedLanguage = lang" 
+                                :class="selectedLanguage === lang ? 'bg-indigo-50 text-indigo-700 font-medium' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'"
+                                class="w-full text-left px-3 py-2 rounded-md text-sm transition-colors flex items-center justify-between">
+                                <span class="capitalize">{{ lang === 'All' ? 'All Snippets' : lang }}</span>
+                                <span v-if="lang === 'All'" class="bg-slate-100 text-slate-600 py-0.5 px-2 rounded-full text-xs">{{ snippets.length }}</span>
+                                <span v-else class="bg-slate-100 text-slate-600 py-0.5 px-2 rounded-full text-xs">{{ snippets.filter(s => s.language === lang).length }}</span>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+            </aside>
+
+            <!-- Snippets Grid -->
+            <main class="flex-1 overflow-y-auto pr-2 pb-12">
+                <div v-if="filteredSnippets.length === 0" class="flex flex-col items-center justify-center h-full text-slate-500">
+                    <div class="bg-slate-100 p-6 rounded-full mb-4">
+                        <i class="fas fa-code text-4xl text-slate-300"></i>
+                    </div>
+                    <h2 class="text-lg font-medium text-slate-700 mb-1">No snippets found</h2>
+                    <p class="text-sm">Try adjusting your search or filters, or add a new snippet.</p>
+                </div>
+
+                <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+                    <!-- Snippet Card -->
+                    <div v-for="snippet in filteredSnippets" :key="snippet.id" class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col hover:shadow-md transition-shadow">
+                        <div class="p-4 border-b border-slate-100 flex justify-between items-start bg-slate-50/50">
+                            <div>
+                                <h3 class="font-semibold text-slate-800 text-lg line-clamp-1" :title="snippet.title">{{ snippet.title }}</h3>
+                                <span class="inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 capitalize">
+                                    {{ snippet.language }}
+                                </span>
+                            </div>
+                            <div class="flex gap-1 ml-4">
+                                <button @click="editSnippet(snippet)" class="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Edit">
+                                    <i class="fas fa-edit"></i>
+                                </button>
+                                <button @click="deleteSnippet(snippet.id)" class="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="relative group p-4 bg-[#282c34]">
+                            <button @click="copyCode(snippet.id, snippet.code)" 
+                                class="absolute top-4 right-4 p-2 bg-slate-700/80 hover:bg-slate-600 text-slate-200 rounded-md opacity-0 group-hover:opacity-100 transition-all z-10 shadow-sm"
+                                :class="{'!opacity-100 !bg-green-600 text-white': copiedId === snippet.id}"
+                                title="Copy code">
+                                <i class="fas" :class="copiedId === snippet.id ? 'fa-check' : 'fa-copy'"></i>
+                            </button>
+                            <pre class="overflow-auto max-h-80 text-sm font-mono leading-relaxed"><code :class="'language-' + snippet.language" v-highlight="snippet.code"></code></pre>
+                        </div>
+                        
+                        <div v-if="snippet.description" class="p-4 text-sm text-slate-600 bg-white border-t border-slate-100">
+                            {{ snippet.description }}
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+
+        <!-- Add/Edit Modal -->
+        <div v-if="isModalOpen" class="fixed inset-0 z-50 overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+            <div class="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:p-0">
+                
+                <!-- Background overlay -->
+                <div class="fixed inset-0 bg-slate-900 bg-opacity-75 transition-opacity" @click="closeModal"></div>
+
+                <div class="inline-block align-bottom bg-white rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-3xl w-full">
+                    <form @submit.prevent="saveSnippet" class="flex flex-col">
+                        <div class="bg-white px-6 pt-6 pb-4 border-b border-slate-100 flex justify-between items-center">
+                            <h3 class="text-xl font-semibold leading-6 text-slate-900" id="modal-title">
+                                {{ editingId ? 'Edit Snippet' : 'Add New Snippet' }}
+                            </h3>
+                            <button type="button" @click="closeModal" class="text-slate-400 hover:text-slate-500 focus:outline-none">
+                                <i class="fas fa-times text-lg"></i>
+                            </button>
+                        </div>
+                        
+                        <div class="px-6 py-4 space-y-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                <div class="sm:col-span-2">
+                                    <label for="title" class="block text-sm font-medium text-slate-700 mb-1">Title <span class="text-red-500">*</span></label>
+                                    <input type="text" id="title" v-model="form.title" required placeholder="e.g., Axios Fetch Helper"
+                                        class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                                </div>
+                                <div>
+                                    <label for="language" class="block text-sm font-medium text-slate-700 mb-1">Language</label>
+                                    <select id="language" v-model="form.language"
+                                        class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm capitalize bg-white">
+                                        <option v-for="lang in availableLanguages" :key="lang" :value="lang">{{ lang }}</option>
+                                    </select>
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <label for="description" class="block text-sm font-medium text-slate-700 mb-1">Description (Optional)</label>
+                                <input type="text" id="description" v-model="form.description" placeholder="Brief description of what this snippet does"
+                                    class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                            </div>
+
+                            <div>
+                                <div class="flex justify-between items-center mb-1">
+                                    <label for="code" class="block text-sm font-medium text-slate-700">Code <span class="text-red-500">*</span></label>
+                                    <span class="text-xs text-slate-500">Supports syntax highlighting</span>
+                                </div>
+                                <textarea id="code" v-model="form.code" required rows="10" placeholder="Paste your code here..."
+                                    class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm font-mono bg-slate-50"></textarea>
+                            </div>
+                        </div>
+                        
+                        <div class="bg-slate-50 px-6 py-4 flex flex-row-reverse rounded-b-xl border-t border-slate-200 gap-3">
+                            <button type="submit" class="w-full inline-flex justify-center rounded-lg border border-transparent shadow-sm px-4 py-2 bg-indigo-600 text-base font-medium text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 sm:w-auto sm:text-sm transition-colors">
+                                {{ editingId ? 'Save Changes' : 'Add Snippet' }}
+                            </button>
+                            <button type="button" @click="closeModal" class="w-full inline-flex justify-center rounded-lg border border-slate-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 sm:w-auto sm:text-sm transition-colors">
+                                Cancel
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted } = Vue;
+
+        const app = createApp({
+            setup() {
+                // Initial Sample Data
+                const defaultSnippets = [
+                    {
+                        id: 1,
+                        title: 'Fetch API Wrapper',
+                        language: 'javascript',
+                        description: 'A simple wrapper around the Fetch API with error handling.',
+                        code: 'async function fetchApi(url, options = {}) {\n  try {\n    const response = await fetch(url, {\n      ...options,\n      headers: {\n        "Content-Type": "application/json",\n        ...options.headers,\n      }\n    });\n    \n    if (!response.ok) {\n      throw new Error(`HTTP error! status: ${response.status}`);\n    }\n    \n    return await response.json();\n  } catch (error) {\n    console.error("Fetch API Error:", error);\n    throw error;\n  }\n}'
+                    },
+                    {
+                        id: 2,
+                        title: 'Center a Div',
+                        language: 'css',
+                        description: 'The modern way to perfectly center an element using Flexbox.',
+                        code: '.container {\n  display: flex;\n  justify-content: center;\n  align-items: center;\n  min-height: 100vh;\n}\n\n.item {\n  /* Your styles here */\n}'
+                    },
+                    {
+                        id: 3,
+                        title: 'FastAPI Hello World',
+                        language: 'python',
+                        description: 'Basic setup for a FastAPI server.',
+                        code: 'from fastapi import FastAPI\n\napp = FastAPI()\n\n@app.get("/")\ndef read_root():\n    return {"Hello": "World"}\n\n@app.get("/items/{item_id}")\ndef read_item(item_id: int, q: str = None):\n    return {"item_id": item_id, "q": q}'
+                    }
+                ];
+
+                const snippets = ref([]);
+                
+                // Load snippets from LocalStorage or use defaults
+                onMounted(() => {
+                    const saved = localStorage.getItem('snippet_manager_data');
+                    if (saved) {
+                        try {
+                            snippets.value = JSON.parse(saved);
+                        } catch (e) {
+                            snippets.value = defaultSnippets;
+                        }
+                    } else {
+                        snippets.value = defaultSnippets;
+                        saveToStorage();
+                    }
+                });
+
+                const saveToStorage = () => {
+                    localStorage.setItem('snippet_manager_data', JSON.stringify(snippets.value));
+                };
+
+                // State
+                const searchQuery = ref('');
+                const selectedLanguage = ref('All');
+                const isModalOpen = ref(false);
+                const editingId = ref(null);
+                const copiedId = ref(null);
+                
+                const form = ref({
+                    title: '',
+                    language: 'javascript',
+                    description: '',
+                    code: ''
+                });
+
+                // Predefined common languages
+                const availableLanguages = [
+                    'javascript', 'typescript', 'python', 'html', 'css', 
+                    'java', 'cpp', 'csharp', 'go', 'rust', 'php', 'ruby', 
+                    'swift', 'kotlin', 'bash', 'json', 'sql', 'yaml', 'markdown'
+                ].sort();
+
+                // Computed: Get languages currently used in snippets + 'All'
+                const activeLanguages = computed(() => {
+                    const langs = new Set(snippets.value.map(s => s.language));
+                    return ['All', ...Array.from(langs).sort()];
+                });
+
+                // Computed: Filter snippets based on search and language
+                const filteredSnippets = computed(() => {
+                    return snippets.value.filter(snippet => {
+                        const searchLower = searchQuery.value.toLowerCase();
+                        const matchesSearch = 
+                            snippet.title.toLowerCase().includes(searchLower) || 
+                            snippet.code.toLowerCase().includes(searchLower) ||
+                            (snippet.description && snippet.description.toLowerCase().includes(searchLower));
+                            
+                        const matchesLang = selectedLanguage.value === 'All' || snippet.language === selectedLanguage.value;
+                        
+                        return matchesSearch && matchesLang;
+                    }).sort((a, b) => b.id - a.id); // Sort by newest first
+                });
+
+                // Methods
+                const openModal = () => {
+                    editingId.value = null;
+                    form.value = { title: '', language: 'javascript', description: '', code: '' };
+                    isModalOpen.value = true;
+                };
+
+                const editSnippet = (snippet) => {
+                    editingId.value = snippet.id;
+                    form.value = { ...snippet };
+                    isModalOpen.value = true;
+                };
+
+                const closeModal = () => {
+                    isModalOpen.value = false;
+                };
+
+                const saveSnippet = () => {
+                    if (!form.value.title.trim() || !form.value.code.trim()) return;
+
+                    if (editingId.value) {
+                        // Update
+                        const index = snippets.value.findIndex(s => s.id === editingId.value);
+                        if (index !== -1) {
+                            snippets.value[index] = { ...form.value, id: editingId.value };
+                        }
+                    } else {
+                        // Create
+                        snippets.value.push({
+                            ...form.value,
+                            id: Date.now() // Simple unique ID
+                        });
+                    }
+                    
+                    saveToStorage();
+                    closeModal();
+                    
+                    // Reset selected language if new language isn't visible
+                    if (selectedLanguage.value !== 'All' && selectedLanguage.value !== form.value.language) {
+                        selectedLanguage.value = 'All';
+                    }
+                };
+
+                const deleteSnippet = (id) => {
+                    if (confirm('Are you sure you want to delete this snippet?')) {
+                        snippets.value = snippets.value.filter(s => s.id !== id);
+                        saveToStorage();
+                        
+                        // Handle case where deleting the last snippet of a language
+                        if (selectedLanguage.value !== 'All') {
+                            const stillHasLanguage = snippets.value.some(s => s.language === selectedLanguage.value);
+                            if (!stillHasLanguage) {
+                                selectedLanguage.value = 'All';
+                            }
+                        }
+                    }
+                };
+
+                const copyCode = async (id, code) => {
+                    try {
+                        await navigator.clipboard.writeText(code);
+                        copiedId.value = id;
+                        setTimeout(() => { 
+                            if (copiedId.value === id) copiedId.value = null; 
+                        }, 2000);
+                    } catch (err) {
+                        console.error('Failed to copy text: ', err);
+                        alert('Failed to copy to clipboard.');
+                    }
+                };
+
+                return {
+                    snippets,
+                    searchQuery,
+                    selectedLanguage,
+                    isModalOpen,
+                    editingId,
+                    copiedId,
+                    form,
+                    availableLanguages,
+                    activeLanguages,
+                    filteredSnippets,
+                    openModal,
+                    editSnippet,
+                    closeModal,
+                    saveSnippet,
+                    deleteSnippet,
+                    copyCode
+                };
+            }
+        });
+
+        // Custom Vue directive for Highlight.js
+        app.directive('highlight', {
+            mounted(el, binding) {
+                el.textContent = binding.value;
+                hljs.highlightElement(el);
+            },
+            updated(el, binding) {
+                // Only re-highlight if the value changed
+                if (el.textContent !== binding.value) {
+                    el.textContent = binding.value;
+                    delete el.dataset.highlighted;
+                    hljs.highlightElement(el);
+                }
+            }
+        });
+
+        app.mount('#app');
+    </script>
+</body>
+</html>

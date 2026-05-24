@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>API Testing Workbench</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        .tab-active { border-bottom: 2px solid #3b82f6; color: #3b82f6; }
+        .sidebar-item:hover { background-color: #f3f4f6; }
+        .sidebar-item.active { background-color: #e5e7eb; font-weight: bold; }
+        
+        /* Custom scrollbar for better appearance */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #a8a8a8; }
+    </style>
+</head>
+<body class="bg-gray-50 h-screen overflow-hidden flex flex-col" id="app">
+    <!-- Navbar -->
+    <header class="bg-gray-800 text-white p-3 flex justify-between items-center shadow-md z-10">
+        <div class="flex items-center gap-2">
+            <i class="fa-solid fa-rocket text-blue-400 text-xl"></i>
+            <h1 class="text-lg font-bold">API Forge</h1>
+        </div>
+        <div class="flex gap-4 text-sm items-center">
+            <div class="bg-gray-700 px-3 py-1 rounded border border-gray-600 flex items-center gap-2 cursor-pointer">
+                <span class="text-gray-300">Environment:</span>
+                <select v-model="activeEnv" class="bg-transparent outline-none font-semibold">
+                    <option value="none">No Environment</option>
+                    <option v-for="env in environments" :key="env.id" :value="env.id">{{ env.name }}</option>
+                </select>
+            </div>
+            <button class="hover:text-blue-300"><i class="fa-solid fa-gear"></i> Settings</button>
+        </div>
+    </header>
+
+    <div class="flex flex-1 overflow-hidden">
+        <!-- Left Sidebar -->
+        <aside class="w-64 bg-white border-r border-gray-200 flex flex-col flex-shrink-0">
+            <div class="flex border-b border-gray-200 text-sm">
+                <button 
+                    v-for="tab in sidebarTabs" 
+                    :key="tab.id"
+                    @click="activeSidebarTab = tab.id"
+                    class="flex-1 py-2 text-center hover:bg-gray-50 text-gray-600"
+                    :class="{'border-b-2 border-blue-500 text-blue-600 font-medium': activeSidebarTab === tab.id}"
+                >
+                    <i :class="tab.icon" class="mr-1"></i>
+                    {{ tab.name }}
+                </button>
+            </div>
+            
+            <div class="flex-1 overflow-y-auto p-2">
+                <!-- Collections Tab -->
+                <div v-if="activeSidebarTab === 'collections'">
+                    <div class="flex justify-between items-center mb-2 px-2 text-gray-500 text-xs font-semibold uppercase">
+                        <span>My Collections</span>
+                        <button class="hover:text-blue-500"><i class="fa-solid fa-plus"></i></button>
+                    </div>
+                    <div v-for="collection in collections" :key="collection.id" class="mb-1">
+                        <div class="flex items-center px-2 py-1.5 cursor-pointer sidebar-item rounded text-sm text-gray-700">
+                            <i class="fa-solid fa-folder text-yellow-400 mr-2"></i>
+                            {{ collection.name }}
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- History Tab -->
+                <div v-if="activeSidebarTab === 'history'">
+                    <div class="flex justify-between items-center mb-2 px-2 text-gray-500 text-xs font-semibold uppercase">
+                        <span>Recent Requests</span>
+                        <button class="hover:text-red-500" @click="clearHistory"><i class="fa-solid fa-trash"></i></button>
+                    </div>
+                    <div v-for="item in history" :key="item.id" 
+                         class="px-2 py-2 cursor-pointer sidebar-item rounded text-sm border-b border-gray-100 last:border-0"
+                         @click="loadHistoryItem(item)">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span :class="getMethodColor(item.method)" class="font-bold text-xs w-10">{{ item.method }}</span>
+                            <span class="text-gray-800 truncate" :title="item.url">{{ item.url || 'New Request' }}</span>
+                        </div>
+                        <div class="text-xs text-gray-400 flex justify-between">
+                            <span>{{ formatDate(item.timestamp) }}</span>
+                            <span v-if="item.status" :class="getStatusColor(item.status)">{{ item.status }}</span>
+                        </div>
+                    </div>
+                    <div v-if="history.length === 0" class="text-center text-gray-400 text-sm py-4">
+                        No history yet
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="flex-1 flex flex-col bg-white overflow-hidden min-w-0">
+            <!-- Request Builder -->
+            <div class="flex-1 flex flex-col min-h-[300px] border-b border-gray-200">
+                <!-- URL Bar -->
+                <div class="p-4 bg-gray-50 border-b border-gray-200 flex gap-2">
+                    <select v-model="request.method" class="bg-gray-100 border border-gray-300 rounded px-3 py-2 font-bold focus:outline-none focus:border-blue-500" :class="getMethodColor(request.method)">
+                        <option v-for="m in methods" :key="m" :value="m">{{ m }}</option>
+                    </select>
+                    <input type="text" v-model="request.url" placeholder="Enter request URL (e.g. https://api.example.com/data)" 
+                           class="flex-1 border border-gray-300 rounded px-4 py-2 focus:outline-none focus:border-blue-500 font-mono text-sm"
+                           @keyup.enter="sendRequest">
+                    <button @click="sendRequest" :disabled="loading" 
+                            class="bg-blue-600 hover:bg-blue-700 text-white font-medium px-6 py-2 rounded transition-colors flex items-center gap-2 disabled:opacity-50">
+                        <i v-if="loading" class="fa-solid fa-circle-notch fa-spin"></i>
+                        <i v-else class="fa-solid fa-paper-plane"></i>
+                        Send
+                    </button>
+                    <button class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-4 py-2 rounded" title="Save Request">
+                        <i class="fa-regular fa-floppy-disk"></i>
+                    </button>
+                </div>
+                
+                <!-- Request Tabs -->
+                <div class="flex border-b border-gray-200 px-4 pt-2 bg-gray-50 text-sm">
+                    <button v-for="tab in requestTabs" :key="tab.id"
+                            @click="activeReqTab = tab.id"
+                            class="px-4 py-2 text-gray-600 font-medium"
+                            :class="{'tab-active': activeReqTab === tab.id}">
+                        {{ tab.name }}
+                        <span v-if="getTabBadge(tab.id)" class="ml-1 bg-gray-200 text-gray-600 rounded-full px-1.5 py-0.5 text-xs">
+                            {{ getTabBadge(tab.id) }}
+                        </span>
+                    </button>
+                </div>
+                
+                <!-- Request Tab Content -->
+                <div class="flex-1 overflow-y-auto p-4 bg-white">
+                    <!-- Params/Headers Tab -->
+                    <div v-if="activeReqTab === 'params' || activeReqTab === 'headers'">
+                        <div class="grid grid-cols-[1fr_1fr_auto] gap-2 mb-2 font-medium text-gray-500 text-sm px-1">
+                            <div>Key</div>
+                            <div>Value</div>
+                            <div class="w-8"></div>
+                        </div>
+                        <div v-for="(item, index) in getActiveKVPairs()" :key="index" class="grid grid-cols-[1fr_1fr_auto] gap-2 mb-2 items-center">
+                            <input type="text" v-model="item.key" placeholder="Key" 
+                                   class="border border-gray-300 rounded px-3 py-1.5 text-sm font-mono focus:outline-none focus:border-blue-500"
+                                   @input="checkAddEmptyRow(getActiveKVPairs())">
+                            <input type="text" v-model="item.value" placeholder="Value" 
+                                   class="border border-gray-300 rounded px-3 py-1.5 text-sm font-mono focus:outline-none focus:border-blue-500"
+                                   @input="checkAddEmptyRow(getActiveKVPairs())">
+                            <button @click="removeKVRow(getActiveKVPairs(), index)" 
+                                    class="text-gray-400 hover:text-red-500 w-8 h-8 flex items-center justify-center rounded"
+                                    :disabled="index === getActiveKVPairs().length - 1 && !item.key && !item.value">
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <!-- Body Tab -->
+                    <div v-if="activeReqTab === 'body'" class="h-full flex flex-col">
+                        <div class="mb-2 flex items-center gap-4 text-sm">
+                            <label class="flex items-center gap-1 cursor-pointer">
+                                <input type="radio" v-model="request.bodyType" value="none"> None
+                            </label>
+                            <label class="flex items-center gap-1 cursor-pointer">
+                                <input type="radio" v-model="request.bodyType" value="json"> JSON
+                            </label>
+                            <label class="flex items-center gap-1 cursor-pointer">
+                                <input type="radio" v-model="request.bodyType" value="form"> Form Data
+                            </label>
+                            <label class="flex items-center gap-1 cursor-pointer">
+                                <input type="radio" v-model="request.bodyType" value="raw"> Raw
+                            </label>
+                        </div>
+                        
+                        <div v-if="request.bodyType === 'json' || request.bodyType === 'raw'" class="flex-1 border border-gray-300 rounded overflow-hidden flex flex-col">
+                            <textarea v-model="request.body" 
+                                      class="w-full flex-1 p-3 font-mono text-sm resize-none focus:outline-none"
+                                      placeholder='{"key": "value"}'></textarea>
+                            <div class="bg-gray-100 px-2 py-1 text-xs text-gray-500 flex justify-between border-t border-gray-300">
+                                <span>Press Ctrl+Enter to format</span>
+                                <button class="hover:text-blue-500" @click="formatBody">Format JSON</button>
+                            </div>
+                        </div>
+                        
+                        <div v-if="request.bodyType === 'none'" class="flex-1 flex items-center justify-center text-gray-400">
+                            This request does not have a body
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Response Section -->
+            <div class="flex-1 flex flex-col bg-gray-50 min-h-[250px]">
+                <!-- Response Header -->
+                <div class="flex justify-between items-center p-2 px-4 border-b border-gray-200 bg-white">
+                    <div class="flex gap-4 text-sm items-center">
+                        <span class="font-semibold text-gray-700">Response</span>
+                        <div v-if="response.status" class="flex gap-4 font-mono">
+                            <span :class="getStatusColor(response.status)" class="font-bold">
+                                {{ response.status }} {{ response.statusText }}
+                            </span>
+                            <span class="text-blue-600"><i class="fa-solid fa-clock mr-1"></i>{{ response.time }} ms</span>
+                            <span class="text-purple-600"><i class="fa-solid fa-weight-hanging mr-1"></i>{{ response.size }}</span>
+                        </div>
+                        <div v-else-if="loading" class="text-gray-500 italic">Sending request...</div>
+                        <div v-else class="text-gray-400 italic">Enter the URL and click Send to get a response</div>
+                    </div>
+                    
+                    <div v-if="response.status" class="flex gap-2">
+                        <button class="text-gray-500 hover:text-gray-700 px-2 py-1 rounded border border-gray-300 text-sm">
+                            <i class="fa-regular fa-copy"></i> Copy
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Response Tabs -->
+                <div class="flex border-b border-gray-200 px-4 bg-white text-sm">
+                    <button v-for="tab in responseTabs" :key="tab.id"
+                            @click="activeResTab = tab.id"
+                            class="px-4 py-2 text-gray-600 font-medium"
+                            :class="{'tab-active': activeResTab === tab.id}"
+                            :disabled="!response.status">
+                        {{ tab.name }}
+                        <span v-if="tab.id === 'headers' && response.headers" class="ml-1 bg-gray-200 text-gray-600 rounded-full px-1.5 py-0.5 text-xs">
+                            {{ Object.keys(response.headers).length }}
+                        </span>
+                    </button>
+                </div>
+
+                <!-- Response Body -->
+                <div class="flex-1 overflow-auto bg-white p-4 relative">
+                    <div v-if="loading" class="absolute inset-0 flex items-center justify-center bg-white bg-opacity-80 z-10">
+                        <div class="flex flex-col items-center">
+                            <i class="fa-solid fa-circle-notch fa-spin text-4xl text-blue-500 mb-4"></i>
+                            <p class="text-gray-500">Waiting for response...</p>
+                        </div>
+                    </div>
+                    
+                    <div v-else-if="!response.status && !response.error" class="h-full flex items-center justify-center text-gray-300">
+                        <i class="fa-solid fa-satellite-dish text-6xl opacity-50 mb-4"></i>
+                    </div>
+
+                    <div v-else-if="response.error" class="text-red-500 p-4 border border-red-200 bg-red-50 rounded font-mono text-sm whitespace-pre-wrap">
+                        Error: {{ response.error }}
+                    </div>
+
+                    <div v-else class="h-full flex flex-col">
+                        <div v-if="activeResTab === 'body'" class="flex-1 font-mono text-sm overflow-auto">
+                            <pre class="bg-gray-50 p-4 rounded border border-gray-200 overflow-x-auto m-0"><code v-html="highlightedJson"></code></pre>
+                        </div>
+                        
+                        <div v-if="activeResTab === 'headers'" class="flex-1">
+                            <table class="w-full text-left border-collapse text-sm">
+                                <thead>
+                                    <tr class="bg-gray-100">
+                                        <th class="border border-gray-200 px-3 py-2 font-semibold">Key</th>
+                                        <th class="border border-gray-200 px-3 py-2 font-semibold">Value</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="(val, key) in response.headers" :key="key" class="hover:bg-gray-50">
+                                        <td class="border border-gray-200 px-3 py-1 font-mono text-gray-600">{{ key }}</td>
+                                        <td class="border border-gray-200 px-3 py-1 font-mono break-all">{{ val }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                // Initial State
+                const activeSidebarTab = ref('collections');
+                const sidebarTabs = [
+                    { id: 'collections', name: 'Collections', icon: 'fa-regular fa-folder' },
+                    { id: 'history', name: 'History', icon: 'fa-solid fa-clock-rotate-left' }
+                ];
+
+                const activeReqTab = ref('params');
+                const requestTabs = [
+                    { id: 'params', name: 'Params' },
+                    { id: 'headers', name: 'Headers' },
+                    { id: 'body', name: 'Body' },
+                    { id: 'auth', name: 'Auth' }
+                ];
+
+                const activeResTab = ref('body');
+                const responseTabs = [
+                    { id: 'body', name: 'Body' },
+                    { id: 'headers', name: 'Headers' }
+                ];
+
+                const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'];
+                
+                const activeEnv = ref('none');
+                const environments = ref([
+                    { id: 'local', name: 'Local (localhost:3000)' },
+                    { id: 'staging', name: 'Staging' },
+                    { id: 'prod', name: 'Production' }
+                ]);
+
+                // Request State
+                const request = ref({
+                    method: 'GET',
+                    url: 'https://jsonplaceholder.typicode.com/posts/1',
+                    params: [{ key: '', value: '' }],
+                    headers: [{ key: 'Accept', value: 'application/json' }, { key: '', value: '' }],
+                    bodyType: 'none',
+                    body: ''
+                });
+
+                // Response State
+                const response = ref({
+                    status: null,
+                    statusText: '',
+                    time: 0,
+                    size: '0 B',
+                    headers: {},
+                    data: null,
+                    rawData: '',
+                    error: null
+                });
+
+                const loading = ref(false);
+
+                // Mock Data
+                const collections = ref([
+                    { id: 1, name: 'User API' },
+                    { id: 2, name: 'Product Catalog' },
+                    { id: 3, name: 'Authentication' }
+                ]);
+
+                const history = ref([
+                    { id: 1, method: 'GET', url: 'https://jsonplaceholder.typicode.com/users', timestamp: new Date(Date.now() - 3600000), status: 200 },
+                    { id: 2, method: 'POST', url: 'https://api.example.com/login', timestamp: new Date(Date.now() - 7200000), status: 401 },
+                ]);
+
+                // Helper Methods
+                const getMethodColor = (method) => {
+                    const colors = {
+                        'GET': 'text-green-600',
+                        'POST': 'text-yellow-600',
+                        'PUT': 'text-blue-600',
+                        'PATCH': 'text-purple-600',
+                        'DELETE': 'text-red-600',
+                        'OPTIONS': 'text-gray-600'
+                    };
+                    return colors[method] || 'text-gray-800';
+                };
+
+                const getStatusColor = (status) => {
+                    if (!status) return '';
+                    if (status < 300) return 'text-green-600';
+                    if (status < 400) return 'text-blue-600';
+                    if (status < 500) return 'text-yellow-600';
+                    return 'text-red-600';
+                };
+
+                const getActiveKVPairs = () => {
+                    return activeReqTab.value === 'params' ? request.value.params : request.value.headers;
+                };
+
+                const checkAddEmptyRow = (arr) => {
+                    const last = arr[arr.length - 1];
+                    if (last.key || last.value) {
+                        arr.push({ key: '', value: '' });
+                    }
+                    
+                    // Update URL with params if we are editing params
+                    if (activeReqTab.value === 'params') {
+                        updateUrlFromParams();
+                    }
+                };
+
+                const removeKVRow = (arr, index) => {
+                    if (arr.length > 1) {
+                        arr.splice(index, 1);
+                        if (activeReqTab.value === 'params') {
+                            updateUrlFromParams();
+                        }
+                    } else {
+                        arr[0].key = '';
+                        arr[0].value = '';
+                        if (activeReqTab.value === 'params') {
+                            updateUrlFromParams();
+                        }
+                    }
+                };
+
+                const getTabBadge = (tabId) => {
+                    if (tabId === 'params') {
+                        const count = request.value.params.filter(p => p.key).length;
+                        return count > 0 ? count : null;
+                    }
+                    if (tabId === 'headers') {
+                        const count = request.value.headers.filter(p => p.key).length;
+                        return count > 0 ? count : null;
+                    }
+                    return null;
+                };
+
+                const formatDate = (date) => {
+                    return new Intl.DateTimeFormat('en-US', { 
+                        hour: '2-digit', minute: '2-digit', second: '2-digit' 
+                    }).format(new Date(date));
+                };
+
+                const formatSize = (bytes) => {
+                    if (bytes === 0) return '0 B';
+                    const k = 1024;
+                    const sizes = ['B', 'KB', 'MB', 'GB'];
+                    const i = Math.floor(Math.log(bytes) / Math.log(k));
+                    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+                };
+
+                const updateUrlFromParams = () => {
+                    try {
+                        // Extract base URL without query string
+                        const urlObj = new URL(request.value.url.startsWith('http') ? request.value.url : `http://${request.value.url}`);
+                        let baseUrl = `${urlObj.protocol}//${urlObj.host}${urlObj.pathname}`;
+                        
+                        const validParams = request.value.params.filter(p => p.key);
+                        if (validParams.length > 0) {
+                            const queryStr = validParams.map(p => `${encodeURIComponent(p.key)}=${encodeURIComponent(p.value)}`).join('&');
+                            request.value.url = `${baseUrl}?${queryStr}`;
+                        } else {
+                            request.value.url = baseUrl;
+                        }
+                    } catch (e) {
+                        // Ignore invalid URLs while typing
+                    }
+                };
+
+                // Request sending logic
+                const sendRequest = async () => {
+                    if (!request.value.url) return;
+                    
+                    loading.value = true;
+                    response.value = { status: null, error: null, data: null, headers: {} };
+                    activeResTab.value = 'body';
+
+                    let url = request.value.url;
+                    if (!url.startsWith('http')) {
+                        url = 'https://' + url;
+                        request.value.url = url;
+                    }
+
+                    const startTime = performance.now();
+                    
+                    try {
+                        // Build headers
+                        const headersObj = {};
+                        request.value.headers.forEach(h => {
+                            if (h.key) headersObj[h.key] = h.value;
+                        });
+
+                        // Build Fetch Options
+                        const options = {
+                            method: request.value.method,
+                            headers: headersObj
+                        };
+
+                        if (['POST', 'PUT', 'PATCH'].includes(request.value.method) && request.value.bodyType !== 'none') {
+                            if (request.value.bodyType === 'json') {
+                                options.headers['Content-Type'] = 'application/json';
+                                options.body = request.value.body;
+                            } else {
+                                options.body = request.value.body;
+                            }
+                        }
+
+                        // Due to CORS, many requests will fail in a browser environment.
+                        // We will try anyway, but we should handle it gracefully.
+                        const res = await fetch(url, options);
+                        
+                        const endTime = performance.now();
+                        response.value.time = Math.round(endTime - startTime);
+                        response.value.status = res.status;
+                        response.value.statusText = res.statusText;
+                        
+                        // Extract headers
+                        const resHeaders = {};
+                        res.headers.forEach((value, key) => {
+                            resHeaders[key] = value;
+                        });
+                        response.value.headers = resHeaders;
+
+                        // Get body as text first to calculate size
+                        const text = await res.text();
+                        const blob = new Blob([text]);
+                        response.value.size = formatSize(blob.size);
+                        response.value.rawData = text;
+
+                        try {
+                            response.value.data = JSON.parse(text);
+                        } catch (e) {
+                            response.value.data = text;
+                        }
+
+                        // Add to history
+                        addToHistory(request.value.method, url, res.status);
+
+                    } catch (error) {
+                        const endTime = performance.now();
+                        response.value.time = Math.round(endTime - startTime);
+                        response.value.error = error.message + '\n\nNote: This might be a CORS error since requests are sent directly from the browser.';
+                        
+                        addToHistory(request.value.method, url, 0);
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+
+                const addToHistory = (method, url, status) => {
+                    history.value.unshift({
+                        id: Date.now(),
+                        method,
+                        url,
+                        status,
+                        timestamp: new Date()
+                    });
+                    // Keep only last 50
+                    if (history.value.length > 50) {
+                        history.value.pop();
+                    }
+                };
+
+                const clearHistory = () => {
+                    history.value = [];
+                };
+
+                const loadHistoryItem = (item) => {
+                    request.value.method = item.method;
+                    request.value.url = item.url;
+                };
+
+                const formatBody = () => {
+                    if (!request.value.body) return;
+                    try {
+                        const parsed = JSON.parse(request.value.body);
+                        request.value.body = JSON.stringify(parsed, null, 2);
+                    } catch (e) {
+                        // ignore if invalid JSON
+                    }
+                };
+
+                // Simple JSON highlighter
+                const highlightedJson = computed(() => {
+                    if (!response.value.rawData) return '';
+                    if (typeof response.value.data !== 'object') {
+                        // Escape HTML
+                        return response.value.rawData
+                            .replace(/&/g, "&amp;")
+                            .replace(/</g, "&lt;")
+                            .replace(/>/g, "&gt;");
+                    }
+
+                    const jsonStr = JSON.stringify(response.value.data, null, 2);
+                    return jsonStr.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                        .replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, function (match) {
+                            let cls = 'text-blue-600'; // number
+                            if (/^"/.test(match)) {
+                                if (/:$/.test(match)) {
+                                    cls = 'text-purple-600 font-semibold'; // key
+                                } else {
+                                    cls = 'text-green-600'; // string
+                                }
+                            } else if (/true|false/.test(match)) {
+                                cls = 'text-yellow-600'; // boolean
+                            } else if (/null/.test(match)) {
+                                cls = 'text-gray-500 italic'; // null
+                            }
+                            return '<span class="' + cls + '">' + match + '</span>';
+                        });
+                });
+
+                return {
+                    sidebarTabs, activeSidebarTab, activeReqTab, requestTabs, activeResTab, responseTabs,
+                    methods, environments, activeEnv,
+                    request, response, loading, collections, history,
+                    getMethodColor, getStatusColor, getActiveKVPairs, checkAddEmptyRow, removeKVRow,
+                    getTabBadge, formatDate, sendRequest, formatBody, highlightedJson, clearHistory, loadHistoryItem
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

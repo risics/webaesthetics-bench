@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventory Management System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Tree view styles */
+        .tree-node {
+            transition: all 0.2s ease;
+        }
+        .tree-node:hover {
+            background-color: #f1f5f9;
+        }
+        .tree-node.active {
+            background-color: #dbeafe;
+            color: #1e40af;
+        }
+        .tree-children {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.3s ease;
+        }
+        .tree-children.expanded {
+            max-height: 1000px;
+        }
+
+        /* Inventory input styles */
+        .inventory-input {
+            transition: all 0.2s ease;
+        }
+        .inventory-input:focus {
+            outline: none;
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        }
+
+        /* Toast notification */
+        .toast {
+            transform: translateX(400px);
+            transition: transform 0.3s ease;
+        }
+        .toast.show {
+            transform: translateX(0);
+        }
+
+        /* Loading spinner */
+        .spinner {
+            border: 3px solid #f3f4f6;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Checkbox custom style */
+        .custom-checkbox {
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border: 2px solid #d1d5db;
+            border-radius: 4px;
+            cursor: pointer;
+            position: relative;
+            transition: all 0.2s ease;
+        }
+        .custom-checkbox:checked {
+            background-color: #3b82f6;
+            border-color: #3b82f6;
+        }
+        .custom-checkbox:checked::after {
+            content: '\2713';
+            position: absolute;
+            color: white;
+            font-size: 12px;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        /* Pulse animation for updates */
+        @keyframes pulse-green {
+            0%, 100% { background-color: transparent; }
+            50% { background-color: #dcfce7; }
+        }
+        .update-success {
+            animation: pulse-green 0.5s ease;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+    <div class="flex h-screen overflow-hidden">
+        <!-- Sidebar - Category Tree -->
+        <aside class="w-64 bg-white border-r border-gray-200 flex flex-col">
+            <div class="p-4 border-b border-gray-200">
+                <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
+                    <i class="fas fa-boxes text-blue-600"></i>
+                    Inventory Pro
+                </h1>
+            </div>
+
+            <div class="p-4 border-b border-gray-200">
+                <h2 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">Categories</h2>
+                <div id="categoryTree" class="space-y-1">
+                    <!-- Categories will be rendered here -->
+                </div>
+            </div>
+
+            <div class="p-4 mt-auto border-t border-gray-200">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center">
+                        <i class="fas fa-user text-blue-600"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm font-medium">Admin User</p>
+                        <p class="text-xs text-gray-500">admin@inventory.com</p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="flex-1 flex flex-col overflow-hidden">
+            <!-- Header -->
+            <header class="bg-white border-b border-gray-200 px-6 py-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-2xl font-bold text-gray-800">Products</h2>
+                        <p class="text-sm text-gray-500 mt-1">Manage your inventory efficiently</p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <button onclick="exportData()" class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">
+                            <i class="fas fa-download mr-2"></i>Export
+                        </button>
+                        <button onclick="openAddProductModal()" class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors">
+                            <i class="fas fa-plus mr-2"></i>Add Product
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Filters & Search -->
+            <div class="bg-white border-b border-gray-200 px-6 py-4">
+                <div class="flex flex-wrap items-center gap-4">
+                    <!-- Search -->
+                    <div class="flex-1 min-w-[200px]">
+                        <div class="relative">
+                            <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
+                            <input type="text" id="searchInput" placeholder="Search products by name, SKU..."
+                                class="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                    </div>
+
+                    <!-- Status Filter -->
+                    <div class="relative">
+                        <select id="statusFilter" class="appearance-none bg-white border border-gray-300 rounded-lg px-4 py-2 pr-10 focus:ring-2 focus:ring-blue-500 focus:border-transparent cursor-pointer">
+                            <option value="">All Status</option>
+                            <option value="active">Active</option>
+                            <option value="inactive">Inactive</option>
+                            <option value="out_of_stock">Out of Stock</option>
+                            <option value="low_stock">Low Stock</option>
+                        </select>
+                        <i class="fas fa-chevron-down absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 pointer-events-none"></i>
+                    </div>
+
+                    <!-- Stock Filter -->
+                    <div class="relative">
+                        <select id="stockFilter" class="appearance-none bg-white border border-gray-300 rounded-lg px-4 py-2 pr-10 focus:ring-2 focus:ring-blue-500 focus:border-transparent cursor-pointer">
+                            <option value="">All Stock</option>
+                            <option value="in_stock">In Stock</option>
+                            <option value="low">Low Stock (&lt; 10)</option>
+                            <option value="out">Out of Stock</option>
+                        </select>
+                        <i class="fas fa-chevron-down absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 pointer-events-none"></i>
+                    </div>
+
+                    <!-- Date Range -->
+                    <div class="flex items-center gap-2">
+                        <input type="date" id="dateFrom" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500">
+                        <span class="text-gray-400">to</span>
+                        <input type="date" id="dateTo" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500">
+                    </div>
+
+                    <!-- Reset Filters -->
+                    <button onclick="resetFilters()" class="text-sm text-blue-600 hover:text-blue-800 font-medium">
+                        <i class="fas fa-undo mr-1"></i>Reset
+                    </button>
+                </div>
+
+                <!-- Active Filters -->
+                <div id="activeFilters" class="flex flex-wrap gap-2 mt-3 hidden">
+                    <!-- Active filter tags will be rendered here -->
+                </div>
+            </div>
+
+            <!-- Batch Operations Bar -->
+            <div id="batchBar" class="bg-blue-50 border-b border-blue-200 px-6 py-3 hidden">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-4">
+                        <span class="text-sm font-medium text-blue-800">
+                            <span id="selectedCount">0</span> items selected
+                        </span>
+                        <div class="h-4 w-px bg-blue-300"></div>
+                        <button onclick="batchActivate()" class="text-sm text-blue-700 hover:text-blue-900 font-medium">
+                            <i class="fas fa-check-circle mr-1"></i>Activate
+                        </button>
+                        <button onclick="batchDeactivate()" class="text-sm text-blue-700 hover:text-blue-900 font-medium">
+                            <i class="fas fa-pause-circle mr-1"></i>Deactivate
+                        </button>
+                        <button onclick="batchDelete()" class="text-sm text-red-600 hover:text-red-800 font-medium">
+                            <i class="fas fa-trash mr-1"></i>Delete
+                        </button>
+                    </div>
+                    <button onclick="clearSelection()" class="text-sm text-blue-700 hover:text-blue-900">
+                        <i class="fas fa-times mr-1"></i>Clear selection
+                    </button>
+                </div>
+            </div>
+
+            <!-- Product Table -->
+            <div class="flex-1 overflow-auto bg-white">
+                <table class="w-full">
+                    <thead class="bg-gray-50 border-b border-gray-200 sticky top-0">
+                        <tr>
+                            <th class="w-12 px-6 py-3 text-left">
+                                <input type="checkbox" id="selectAll" class="custom-checkbox" onchange="toggleSelectAll()">
+                            </th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-700" onclick="sortBy('name')">
+                                Product <i class="fas fa-sort ml-1"></i>
+                            </th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-700" onclick="sortBy('sku')">
+                                SKU <i class="fas fa-sort ml-1"></i>
+                            </th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                                Category
+                            </th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-700" onclick="sortBy('price')">
+                                Price <i class="fas fa-sort ml-1"></i>
+                            </th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-700" onclick="sortBy('stock')">
+                                Stock <i class="fas fa-sort ml-1"></i>
+                            </th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                                Status
+                            </th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-700" onclick="sortBy('updated')">
+                                Updated <i class="fas fa-sort ml-1"></i>
+                            </th>
+                            <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                                Actions
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody id="productTableBody" class="divide-y divide-gray-200">
+                        <!-- Products will be rendered here -->
+                    </tbody>
+                </table>
+
+                <!-- Empty State -->
+                <div id="emptyState" class="hidden flex flex-col items-center justify-center py-16">
+                    <div class="w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mb-4">
+                        <i class="fas fa-box-open text-4xl text-gray-400"></i>
+                    </div>
+                    <h3 class="text-lg font-medium text-gray-900 mb-2">No products found</h3>
+                    <p class="text-gray-500 text-center max-w-md">Try adjusting your search or filters to find what you're looking for.</p>
+                    <button onclick="resetFilters()" class="mt-4 px-4 py-2 text-sm font-medium text-blue-600 hover:text-blue-800">
+                        Clear all filters
+                    </button>
+                </div>
+            </div>
+
+            <!-- Pagination -->
+            <div class="bg-white border-t border-gray-200 px-6 py-4">
+                <div class="flex items-center justify-between">
+                    <div class="text-sm text-gray-500">
+                        Showing <span id="showingFrom" class="font-medium">1</span> to <span id="showingTo" class="font-medium">10</span> of <span id="totalItems" class="font-medium">0</span> results
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <select id="pageSize" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:ring-2 focus:ring-blue-500" onchange="changePageSize()">
+                            <option value="10">10 per page</option>
+                            <option value="25">25 per page</option>
+                            <option value="50">50 per page</option>
+                            <option value="100">100 per page</option>
+                        </select>
+                        <div id="pagination" class="flex items-center gap-1">
+                            <!-- Pagination buttons will be rendered here -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2"></div>
+
+    <!-- Delete Confirmation Modal -->
+    <div id="deleteModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+        <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4">
+            <div class="flex items-center gap-3 mb-4">
+                <div class="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center">
+                    <i class="fas fa-exclamation-triangle text-red-600 text-xl"></i>
+                </div>
+                <div>
+                    <h3 class="text-lg font-semibold text-gray-900">Delete Products</h3>
+                    <p class="text-sm text-gray-500">Are you sure you want to delete <span id="deleteCount">0</span> product(s)?</p>
+                </div>
+            </div>
+            <p class="text-sm text-gray-600 mb-6">This action cannot be undone. The products will be permanently removed from your inventory.</p>
+            <div class="flex justify-end gap-3">
+                <button onclick="closeDeleteModal()" class="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">
+                    Cancel
+                </button>
+                <button onclick="confirmDelete()" class="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors">
+                    Delete
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Data
+        const categories = [
+            { id: 'all', name: 'All Products', parentId: null },
+            { id: 'electronics', name: 'Electronics', parentId: null },
+            { id: 'phones', name: 'Smartphones', parentId: 'electronics' },
+            { id: 'laptops', name: 'Laptops', parentId: 'electronics' },
+            { id: 'accessories', name: 'Accessories', parentId: 'electronics' },
+            { id: 'clothing', name: 'Clothing', parentId: null },
+            { id: 'mens', name: 'Men\'s', parentId: 'clothing' },
+            { id: 'womens', name: 'Women\'s', parentId: 'clothing' },
+            { id: 'kids', name: 'Kids', parentId: 'clothing' },
+            { id: 'home', name: 'Home & Garden', parentId: null },
+            { id: 'furniture', name: 'Furniture', parentId: 'home' },
+            { id: 'decor', name: 'Decor', parentId: 'home' },
+            { id: 'kitchen', name: 'Kitchen', parentId: 'home' },
+            { id: 'sports', name: 'Sports & Outdoors', parentId: null },
+            { id: 'fitness', name: 'Fitness', parentId: 'sports' },
+            { id: 'outdoor', name: 'Outdoor', parentId: 'sports' }
+        ];
+
+        // Generate sample products
+        const generateProducts = () => {
+            const products = [];
+            const categoryIds = categories.filter(c => c.id !== 'all').map(c => c.id);
+            const statuses = ['active', 'active', 'active', 'inactive', 'out_of_stock', 'low_stock'];
+            const productNames = [
+                'Wireless Earbuds Pro', 'Smart Watch Series 5', 'Laptop Stand Adjustable', 'USB-C Hub 7-in-1',
+                'Mechanical Keyboard RGB', 'Gaming Mouse Wireless', 'Monitor 27" 4K', 'Webcam HD 1080p',
+                'Bluetooth Speaker Mini', 'Power Bank 20000mAh', 'Phone Case Premium', 'Screen Protector Glass',
+                'Cotton T-Shirt', 'Denim Jeans Classic', 'Running Shoes Sport', 'Winter Jacket Warm',
+                'Yoga Mat Non-slip', 'Dumbbells Set 20kg', 'Tent 4-Person', 'Sleeping Bag Compact',
+                'Coffee Maker Auto', 'Blender Pro', 'Desk Lamp LED', 'Bookshelf Modern',
+                'Sofa 3-Seater', 'Dining Table Oak', 'Wall Art Canvas', 'Plant Pot Ceramic'
+            ];
+
+            for (let i = 1; i <= 100; i++) {
+                const categoryId = categoryIds[Math.floor(Math.random() * categoryIds.length)];
+                const status = statuses[Math.floor(Math.random() * statuses.length)];
+                let stock = Math.floor(Math.random() * 100);
+
+                if (status === 'out_of_stock') stock = 0;
+                else if (status === 'low_stock') stock = Math.floor(Math.random() * 10);
+                else if (status === 'active') stock = Math.max(10, stock);
+
+                products.push({
+                    id: i,
+                    name: productNames[Math.floor(Math.random() * productNames.length)] + ' ' + i,
+                    sku: 'SKU-' + String(i).padStart(5, '0'),
+                    categoryId: categoryId,
+                    price: Math.floor(Math.random() * 500) + 10 + 0.99,
+                    stock: stock,
+                    status: status,
+                    updated: new Date(Date.now() - Math.floor(Math.random() * 30) * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+                });
+            }
+            return products;
+        };
+
+        let allProducts = generateProducts();
+        let filteredProducts = [...allProducts];
+        let selectedProducts = new Set();
+        let currentPage = 1;
+        let pageSize = 10;
+        let sortField = 'id';
+        let sortDirection = 'asc';
+        let selectedCategory = 'all';
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            renderCategoryTree();
+            applyFilters();
+            setupEventListeners();
+        });
+
+        // Setup event listeners
+        function setupEventListeners() {
+            document.getElementById('searchInput').addEventListener('input', debounce(applyFilters, 300));
+            document.getElementById('statusFilter').addEventListener('change', applyFilters);
+            document.getElementById('stockFilter').addEventListener('change', applyFilters);
+            document.getElementById('dateFrom').addEventListener('change', applyFilters);
+            document.getElementById('dateTo').addEventListener('change', applyFilters);
+        }
+
+        // Debounce function
+        function debounce(func, wait) {
+            let timeout;
+            return function executedFunction(...args) {
+                const later = () => {
+                    clearTimeout(timeout);
+                    func(...args);
+                };
+                clearTimeout(timeout);
+                timeout = setTimeout(later, wait);
+            };
+        }
+
+        // Render Category Tree
+        function renderCategoryTree() {
+            const container = document.getElementById('categoryTree');
+            container.innerHTML = '';
+
+            // Add "All Products" option
+            const allNode = document.createElement('div');
+            allNode.className = `tree-node cursor-pointer rounded-lg px-3 py-2 text-sm ${selectedCategory === 'all' ? 'active font-medium' : 'text-gray-700'}`;
+            allNode.innerHTML = `
+                <div class="flex items-center gap-2">
+                    <i class="fas fa-th-large text-gray-400 w-4"></i>
+                    <span>All Products</span>
+                    <span class="ml-auto text-xs text-gray-400">${allProducts.length}</span>
+                </div>
+            `;
+            allNode.onclick = () => selectCategory('all');
+            container.appendChild(allNode);
+
+            // Build tree structure
+            const rootCategories = categories.filter(c => c.parentId === null && c.id !== 'all');
+
+            rootCategories.forEach(category => {
+                const node = createTreeNode(category);
+                container.appendChild(node);
+            });
+        }
+
+        function createTreeNode(category, level = 0) {
+            const children = categories.filter(c => c.parentId === category.id);
+            const hasChildren = children.length > 0;
+            const productCount = allProducts.filter(p => {
+                if (p.categoryId === category.id) return true;
+                const childIds = getAllChildCategoryIds(category.id);
+                return childIds.includes(p.categoryId);
+            }).length;
+
+            const node = document.createElement('div');
+            node.className = 'tree-item';
+
+            const indent = level * 16;
+            const isExpanded = level < 1; // Expand first level by default
+            const isActive = selectedCategory === category.id;
+
+            node.innerHTML = `
+                <div class="tree-node cursor-pointer rounded-lg px-3 py-2 text-sm ${isActive ? 'active font-medium' : 'text-gray-700'}"
+                     style="padding-left: ${12 + indent}px"
+                     onclick="selectCategory('${category.id}')">
+                    <div class="flex items-center gap-2">
+                        ${hasChildren ? `
+                            <i class="fas fa-chevron-right text-xs text-gray-400 transition-transform ${isExpanded ? 'rotate-90' : ''}"
+                               onclick="event.stopPropagation(); toggleTreeNode(this)"></i>
+                        ` : '<span class="w-3"></span>'}
+                        <i class="fas fa-folder${isExpanded ? '-open' : ''} text-gray-400 w-4"></i>
+                        <span>${category.name}</span>
+                        <span class="ml-auto text-xs text-gray-400">${productCount}</span>
+                    </div>
+                </div>
+                ${hasChildren ? `
+                    <div class="tree-children ${isExpanded ? 'expanded' : ''}">
+                        ${children.map(child => createTreeNode(child, level + 1).outerHTML).join('')}
+                    </div>
+                ` : ''}
+            `;
+
+            return node;
+        }
+
+        function getAllChildCategoryIds(parentId) {
+            const result = [];
+            const children = categories.filter(c => c.parentId === parentId);
+            children.forEach(child => {
+                result.push(child.id);
+                result.push(...getAllChildCategoryIds(child.id));
+            });
+            return result;
+        }
+
+        function toggleTreeNode(icon) {
+            const children = icon.closest('.tree-node').nextElementSibling;
+            if (children) {
+                children.classList.toggle('expanded');
+                icon.classList.toggle('rotate-90');
+                icon.closest('.tree-node').querySelector('.fa-folder, .fa-folder-open').classList.toggle('fa-folder');
+                icon.closest('.tree-node').querySelector('.fa-folder, .fa-folder-open').classList.toggle('fa-folder-open');
+            }
+        }
+
+        function selectCategory(categoryId) {
+            selectedCategory = categoryId;
+            renderCategoryTree();
+            applyFilters();
+        }
+
+        // Apply all filters
+        function applyFilters() {
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+            const statusFilter = document.getElementById('statusFilter').value;
+            const stockFilter = document.getElementById('stockFilter').value;
+            const dateFrom = document.getElementById('dateFrom').value;
+            const dateTo = document.getElementById('dateTo').value;
+
+            filteredProducts = allProducts.filter(product => {
+                // Category filter
+                if (selectedCategory !== 'all') {
+                    const categoryIds = [selectedCategory, ...getAllChildCategoryIds(selectedCategory)];
+                    if (!categoryIds.includes(product.categoryId)) return false;
+                }
+
+                // Search filter
+                if (searchTerm && !product.name.toLowerCase().includes(searchTerm) && !product.sku.toLowerCase().includes(searchTerm)) {
+                    return false;
+                }
+
+                // Status filter
+                if (statusFilter && product.status !== statusFilter) return false;
+
+                // Stock filter
+                if (stockFilter) {
+                    if (stockFilter === 'in_stock' && product.stock === 0) return false;
+                    if (stockFilter === 'low' && product.stock >= 10) return false;
+                    if (stockFilter === 'out' && product.stock !== 0) return false;
+                }
+
+                // Date filter
+                if (dateFrom && product.updated < dateFrom) return false;
+                if (dateTo && product.updated > dateTo) return false;
+
+                return true;
+            });
+
+            // Apply sorting
+            sortProducts();
+
+            // Reset to first page
+            currentPage = 1;
+
+            // Update UI
+            renderProducts();
+            renderPagination();
+            updateActiveFilters();
+        }
+
+        function sortProducts() {
+            filteredProducts.sort((a, b) => {
+                let valA = a[sortField];
+                let valB = b[sortField];
+
+                if (typeof valA === 'string') {
+                    valA = valA.toLowerCase();
+                    valB = valB.toLowerCase();
+                }
+
+                if (valA < valB) return sortDirection === 'asc' ? -1 : 1;
+                if (valA > valB) return sortDirection === 'asc' ? 1 : -1;
+                return 0;
+            });
+        }
+
+        function sortBy(field) {
+            if (sortField === field) {
+                sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+            } else {
+                sortField = field;
+                sortDirection = 'asc';
+            }
+            sortProducts();
+            renderProducts();
+        }
+
+        function updateActiveFilters() {
+            const container = document.getElementById('activeFilters');
+            const filters = [];
+
+            if (selectedCategory !== 'all') {
+                const category = categories.find(c => c.id === selectedCategory);
+                filters.push({ label: category.name, type: 'category' });
+            }
+
+            const statusFilter = document.getElementById('statusFilter').value;
+            if (statusFilter) {
+                const statusLabels = {
+                    active: 'Active',
+                    inactive: 'Inactive',
+                    out_of_stock: 'Out of Stock',
+                    low_stock: 'Low Stock'
+                };
+                filters.push({ label: statusLabels[statusFilter], type: 'status' });
+            }
+
+            const stockFilter = document.getElementById('stockFilter').value;
+            if (stockFilter) {
+                const stockLabels = {
+                    in_stock: 'In Stock',
+                    low: 'Low Stock',
+                    out: 'Out of Stock'
+                };
+                filters.push({ label: stockLabels[stockFilter], type: 'stock' });
+            }
+
+            if (filters.length > 0) {
+                container.innerHTML = filters.map(f => `
+                    <span class="inline-flex items-center gap-1 px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded-full">
+                        ${f.label}
+                        <button onclick="removeFilter('${f.type}')" class="hover:text-blue-900">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </span>
+                `).join('');
+                container.classList.remove('hidden');
+            } else {
+                container.classList.add('hidden');
+            }
+        }
+
+        function removeFilter(type) {
+            if (type === 'category') selectCategory('all');
+            if (type === 'status') {
+                document.getElementById('statusFilter').value = '';
+                applyFilters();
+            }
+            if (type === 'stock') {
+                document.getElementById('stockFilter').value = '';
+                applyFilters();
+            }
+        }
+
+        function resetFilters() {
+            document.getElementById('searchInput').value = '';
+            document.getElementById('statusFilter').value = '';
+            document.getElementById('stockFilter').value = '';
+            document.getElementById('dateFrom').value = '';
+            document.getElementById('dateTo').value = '';
+            selectCategory('all');
+        }
+
+        // Render Products Table
+        function renderProducts() {
+            const tbody = document.getElementById('productTableBody');
+            const emptyState = document.getElementById('emptyState');
+
+            if (filteredProducts.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+
+            const start = (currentPage - 1) * pageSize;
+            const end = Math.min(start + pageSize, filteredProducts.length);
+            const pageProducts = filteredProducts.slice(start, end);
+
+            tbody.innerHTML = pageProducts.map(product => {
+                const category = categories.find(c => c.id === product.categoryId);
+                const isSelected = selectedProducts.has(product.id);
+
+                const statusColors = {
+                    active: 'bg-green-100 text-green-800',
+                    inactive: 'bg-gray-100 text-gray-800',
+                    out_of_stock: 'bg-red-100 text-red-800',
+                    low_stock: 'bg-yellow-100 text-yellow-800'
+                };
+
+                const statusLabels = {
+                    active: 'Active',
+                    inactive: 'Inactive',
+                    out_of_stock: 'Out of Stock',
+                    low_stock: 'Low Stock'
+                };
+
+                const stockClass = product.stock === 0 ? 'text-red-600' :
+                                  product.stock < 10 ? 'text-yellow-600' : 'text-green-600';
+
+                return `
+                    <tr class="hover:bg-gray-50 ${isSelected ? 'bg-blue-50' : ''}" id="row-${product.id}">
+                        <td class="px-6 py-4">
+                            <input type="checkbox" class="custom-checkbox"
+                                ${isSelected ? 'checked' : ''}
+                                onchange="toggleProductSelection(${product.id})">
+                        </td>
+                        <td class="px-6 py-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 bg-gray-200 rounded-lg flex items-center justify-center text-gray-400">
+                                    <i class="fas fa-box"></i>
+                                </div>
+                                <div>
+                                    <p class="font-medium text-gray-900">${product.name}</p>
+                                    <p class="text-xs text-gray-500">ID: ${product.id}</p>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="px-6 py-4 text-sm text-gray-600">${product.sku}</td>
+                        <td class="px-6 py-4 text-sm text-gray-600">${category ? category.name : '-'}</td>
+                        <td class="px-6 py-4 text-sm font-medium text-gray-900">$${product.price.toFixed(2)}</td>
+                        <td class="px-6 py-4">
+                            <div class="flex items-center gap-2">
+                                <button onclick="updateStock(${product.id}, -1)"
+                                    class="w-6 h-6 rounded bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-600 transition-colors">
+                                    <i class="fas fa-minus text-xs"></i>
+                                </button>
+                                <input type="number" value="${product.stock}"
+                                    class="inventory-input w-16 px-2 py-1 text-center text-sm border border-gray-300 rounded ${stockClass}"
+                                    onchange="setStock(${product.id}, this.value)"
+                                    onblur="updateStockFromInput(${product.id}, this.value)">
+                                <button onclick="updateStock(${product.id}, 1)"
+                                    class="w-6 h-6 rounded bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-600 transition-colors">
+                                    <i class="fas fa-plus text-xs"></i>
+                                </button>
+                            </div>
+                        </td>
+                        <td class="px-6 py-4">
+                            <span class="inline-flex px-2 py-1 text-xs font-semibold rounded-full ${statusColors[product.status]}">
+                                ${statusLabels[product.status]}
+                            </span>
+                        </td>
+                        <td class="px-6 py-4 text-sm text-gray-600">${product.updated}</td>
+                        <td class="px-6 py-4">
+                            <div class="flex items-center gap-2">
+                                <button onclick="editProduct(${product.id})" class="p-1.5 text-blue-600 hover:bg-blue-50 rounded transition-colors" title="Edit">
+                                    <i class="fas fa-edit"></i>
+                                </button>
+                                <button onclick="toggleStatus(${product.id})" class="p-1.5 text-gray-600 hover:bg-gray-100 rounded transition-colors" title="Toggle Status">
+                                    <i class="fas fa-power-off"></i>
+                                </button>
+                                <button onclick="deleteProduct(${product.id})" class="p-1.5 text-red-600 hover:bg-red-50 rounded transition-colors" title="Delete">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            // Update showing info
+            document.getElementById('showingFrom').textContent = filteredProducts.length > 0 ? start + 1 : 0;
+            document.getElementById('showingTo').textContent = end;
+            document.getElementById('totalItems').textContent = filteredProducts.length;
+        }
+
+        // Pagination
+        function renderPagination() {
+            const container = document.getElementById('pagination');
+            const totalPages = Math.ceil(filteredProducts.length / pageSize);
+
+            if (totalPages <= 1) {
+                container.innerHTML = '';
+                return;
+            }
+
+            let html = '';
+
+            // Previous button
+            html += `
+                <button onclick="goToPage(${currentPage - 1})"
+                    class="w-8 h-8 flex items-center justify-center rounded-lg border border-gray-300 hover:bg-gray-50 ${currentPage === 1 ? 'opacity-50 cursor-not-allowed' : ''}"
+                    ${currentPage === 1 ? 'disabled' : ''}>
+                    <i class="fas fa-chevron-left text-xs"></i>
+                </button>
+            `;
+
+            // Page numbers
+            const maxVisible = 5;
+            let startPage = Math.max(1, currentPage - Math.floor(maxVisible / 2));
+            let endPage = Math.min(totalPages, startPage + maxVisible - 1);
+
+            if (endPage - startPage < maxVisible - 1) {
+                startPage = Math.max(1, endPage - maxVisible + 1);
+            }
+
+            if (startPage > 1) {
+                html += `<button onclick="goToPage(1)" class="w-8 h-8 rounded-lg border border-gray-300 hover:bg-gray-50 text-sm">1</button>`;
+                if (startPage > 2) html += `<span class="px-2 text-gray-400">...</span>`;
+            }
+
+            for (let i = startPage; i <= endPage; i++) {
+                html += `
+                    <button onclick="goToPage(${i})"
+                        class="w-8 h-8 rounded-lg text-sm ${i === currentPage ? 'bg-blue-600 text-white' : 'border border-gray-300 hover:bg-gray-50'}">
+                        ${i}
+                    </button>
+                `;
+            }
+
+            if (endPage < totalPages) {
+                if (endPage < totalPages - 1) html += `<span class="px-2 text-gray-400">...</span>`;
+                html += `<button onclick="goToPage(${totalPages})" class="w-8 h-8 rounded-lg border border-gray-300 hover:bg-gray-50 text-sm">${totalPages}</button>`;
+            }
+
+            // Next button
+            html += `
+                <button onclick="goToPage(${currentPage + 1})"
+                    class="w-8 h-8 flex items-center justify-center rounded-lg border border-gray-300 hover:bg-gray-50 ${currentPage === totalPages ? 'opacity-50 cursor-not-allowed' : ''}"
+                    ${currentPage === totalPages ? 'disabled' : ''}>
+                    <i class="fas fa-chevron-right text-xs"></i>
+                </button>
+            `;
+
+            container.innerHTML = html;
+        }
+
+        function goToPage(page) {
+            const totalPages = Math.ceil(filteredProducts.length / pageSize);
+            if (page < 1 || page > totalPages) return;
+            currentPage = page;
+            renderProducts();
+            renderPagination();
+        }
+
+        function changePageSize() {
+            pageSize = parseInt(document.getElementById('pageSize').value);
+            currentPage = 1;
+            renderProducts();
+            renderPagination();
+        }
+
+        // Stock Management
+        function updateStock(productId, delta) {
+            const product = allProducts.find(p => p.id === productId);
+            if (product) {
+                const newStock = Math.max(0, product.stock + delta);
+                setStock(productId, newStock);
+            }
+        }
+
+        function setStock(productId, value) {
+            const product = allProducts.find(p => p.id === productId);
+            if (product) {
+                const newStock = parseInt(value) || 0;
+                if (newStock !== product.stock) {
+                    product.stock = newStock;
+
+                    // Update status based on stock
+                    if (newStock === 0) product.status = 'out_of_stock';
+                    else if (newStock < 10) product.status = 'low_stock';
+                    else if (product.status === 'out_of_stock' || product.status === 'low_stock') {
+                        product.status = 'active';
+                    }
+
+                    product.updated = new Date().toISOString().split('T')[0];
+
+                    // Visual feedback
+                    const row = document.getElementById(`row-${productId}`);
+                    if (row) {
+                        row.classList.add('update-success');
+                        setTimeout(() => row.classList.remove('update-success'), 500);
+                    }
+
+                    renderProducts();
+                    showToast(`Stock updated for ${product.name}`, 'success');
+                }
+            }
+        }
+
+        function updateStockFromInput(productId, value) {
+            setStock(productId, value);
+        }
+
+        // Selection Management
+        function toggleSelectAll() {
+            const checkbox = document.getElementById('selectAll');
+            const start = (currentPage - 1) * pageSize;
+            const end = Math.min(start + pageSize, filteredProducts.length);
+            const pageProductIds = filteredProducts.slice(start, end).map(p => p.id);
+
+            if (checkbox.checked) {
+                pageProductIds.forEach(id => selectedProducts.add(id));
+            } else {
+                pageProductIds.forEach(id => selectedProducts.delete(id));
+            }
+
+            updateSelectionUI();
+        }
+
+        function toggleProductSelection(productId) {
+            if (selectedProducts.has(productId)) {
+                selectedProducts.delete(productId);
+            } else {
+                selectedProducts.add(productId);
+            }
+            updateSelectionUI();
+        }
+
+        function updateSelectionUI() {
+            const count = selectedProducts.size;
+            document.getElementById('selectedCount').textContent = count;
+
+            const batchBar = document.getElementById('batchBar');
+            if (count > 0) {
+                batchBar.classList.remove('hidden');
+            } else {
+                batchBar.classList.add('hidden');
+            }
+
+            // Update row styles
+            document.querySelectorAll('tbody tr').forEach(row => {
+                const productId = parseInt(row.id.replace('row-', ''));
+                if (selectedProducts.has(productId)) {
+                    row.classList.add('bg-blue-50');
+                    row.querySelector('input[type="checkbox"]').checked = true;
+                } else {
+                    row.classList.remove('bg-blue-50');
+                    row.querySelector('input[type="checkbox"]').checked = false;
+                }
+            });
+
+            // Update select all checkbox
+            const start = (currentPage - 1) * pageSize;
+            const end = Math.min(start + pageSize, filteredProducts.length);
+            const pageProducts = filteredProducts.slice(start, end);
+            const allSelected = pageProducts.length > 0 && pageProducts.every(p => selectedProducts.has(p.id));
+            document.getElementById('selectAll').checked = allSelected;
+        }
+
+        function clearSelection() {
+            selectedProducts.clear();
+            document.getElementById('selectAll').checked = false;
+            updateSelectionUI();
+        }
+
+        // Batch Operations
+        function batchActivate() {
+            const ids = Array.from(selectedProducts);
+            ids.forEach(id => {
+                const product = allProducts.find(p => p.id === id);
+                if (product && product.stock > 0) {
+                    product.status = 'active';
+                    product.updated = new Date().toISOString().split('T')[0];
+                }
+            });
+            showToast(`${ids.length} products activated`, 'success');
+            applyFilters();
+            clearSelection();
+        }
+
+        function batchDeactivate() {
+            const ids = Array.from(selectedProducts);
+            ids.forEach(id => {
+                const product = allProducts.find(p => p.id === id);
+                if (product) {
+                    product.status = 'inactive';
+                    product.updated = new Date().toISOString().split('T')[0];
+                }
+            });
+            showToast(`${ids.length} products deactivated`, 'success');
+            applyFilters();
+            clearSelection();
+        }
+
+        function batchDelete() {
+            document.getElementById('deleteCount').textContent = selectedProducts.size;
+            document.getElementById('deleteModal').classList.remove('hidden');
+        }
+
+        function confirmDelete() {
+            const ids = Array.from(selectedProducts);
+            allProducts = allProducts.filter(p => !ids.includes(p.id));
+            showToast(`${ids.length} products deleted`, 'success');
+            closeDeleteModal();
+            applyFilters();
+            clearSelection();
+            renderCategoryTree();
+        }
+
+        function closeDeleteModal() {
+            document.getElementById('deleteModal').classList.add('hidden');
+        }
+
+        // Individual Actions
+        function editProduct(productId) {
+            const product = allProducts.find(p => p.id === productId);
+            showToast(`Edit product: ${product.name}`, 'info');
+        }
+
+        function toggleStatus(productId) {
+            const product = allProducts.find(p => p.id === productId);
+            if (product) {
+                const newStatus = product.status === 'active' ? 'inactive' : 'active';
+                product.status = newStatus;
+                product.updated = new Date().toISOString().split('T')[0];
+                renderProducts();
+                showToast(`${product.name} is now ${newStatus}`, 'success');
+            }
+        }
+
+        function deleteProduct(productId) {
+            selectedProducts.clear();
+            selectedProducts.add(productId);
+            batchDelete();
+        }
+
+        function openAddProductModal() {
+            showToast('Add Product modal would open here', 'info');
+        }
+
+        function exportData() {
+            const csvContent = [
+                ['ID', 'Name', 'SKU', 'Category', 'Price', 'Stock', 'Status', 'Updated'].join(','),
+                ...filteredProducts.map(p => {
+                    const category = categories.find(c => c.id === p.categoryId);
+                    return [p.id, `"${p.name}"`, p.sku, category ? category.name : '', p.price, p.stock, p.status, p.updated].join(',');
+                })
+            ].join('\n');
+
+            const blob = new Blob([csvContent], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'inventory_export.csv';
+            a.click();
+            URL.revokeObjectURL(url);
+
+            showToast('Data exported successfully', 'success');
+        }
+
+        // Toast Notifications
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+
+            const colors = {
+                success: 'bg-green-500',
+                error: 'bg-red-500',
+                warning: 'bg-yellow-500',
+                info: 'bg-blue-500'
+            };
+
+            const icons = {
+                success: 'fa-check-circle',
+                error: 'fa-exclamation-circle',
+                warning: 'fa-exclamation-triangle',
+                info: 'fa-info-circle'
+            };
+
+            toast.className = `toast flex items-center gap-3 ${colors[type]} text-white px-4 py-3 rounded-lg shadow-lg min-w-[300px]`;
+            toast.innerHTML = `
+                <i class="fas ${icons[type]}"></i>
+                <span class="font-medium">${message}</span>
+            `;
+
+            container.appendChild(toast);
+
+            // Trigger animation
+            setTimeout(() => toast.classList.add('show'), 10);
+
+            // Remove after 3 seconds
+            setTimeout(() => {
+                toast.classList.remove('show');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // Close modals on outside click
+        document.getElementById('deleteModal').addEventListener('click', (e) => {
+            if (e.target === document.getElementById('deleteModal')) {
+                closeDeleteModal();
+            }
+        });
+    </script>
+</body>
+</html>

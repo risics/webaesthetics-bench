@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>图片批量压缩工具</title>
+  <script src="https://cdn.bootcdn.net/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #21253a;
+      --border: #2e3250;
+      --accent: #6c63ff;
+      --accent2: #48cfad;
+      --danger: #ff6b6b;
+      --text: #e8eaf6;
+      --text-muted: #8890b0;
+      --radius: 12px;
+      --shadow: 0 4px 24px rgba(0,0,0,.45);
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 18px 32px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      box-shadow: 0 2px 12px rgba(0,0,0,.3);
+    }
+    header svg { flex-shrink: 0; }
+    header h1 { font-size: 1.3rem; font-weight: 700; letter-spacing: .5px; }
+    header span { font-size: .8rem; color: var(--text-muted); margin-top: 2px; }
+    .hdr-right { margin-left: auto; display: flex; gap: 10px; }
+
+    /* ── Layout ── */
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      grid-template-rows: auto 1fr;
+      gap: 0;
+      height: calc(100vh - 65px);
+      overflow: hidden;
+    }
+
+    /* ── Sidebar ── */
+    aside {
+      grid-row: 1 / 3;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      overflow-y: auto;
+    }
+    .sidebar-section {
+      padding: 20px 20px 0;
+    }
+    .sidebar-section:last-child { padding-bottom: 20px; }
+    .sidebar-label {
+      font-size: .7rem;
+      font-weight: 700;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 18px 0;
+    }
+
+    /* ── Drop Zone ── */
+    #dropzone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 28px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: all .2s;
+      background: var(--surface2);
+      position: relative;
+    }
+    #dropzone:hover, #dropzone.drag-over {
+      border-color: var(--accent);
+      background: rgba(108,99,255,.08);
+    }
+    #dropzone input[type=file] {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+    }
+    #dropzone .dz-icon { font-size: 2.2rem; margin-bottom: 8px; }
+    #dropzone p { font-size: .82rem; color: var(--text-muted); line-height: 1.5; }
+    #dropzone strong { color: var(--accent); }
+
+    /* ── Controls ── */
+    .ctrl-row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    .ctrl-row label {
+      font-size: .78rem;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .ctrl-row label span { color: var(--accent); font-weight: 600; font-size: .82rem; }
+    input[type=range] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 4px;
+      background: var(--border);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px; height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      cursor: pointer;
+      box-shadow: 0 0 6px rgba(108,99,255,.6);
+    }
+    select {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: .82rem;
+      outline: none;
+      cursor: pointer;
+    }
+    select:focus { border-color: var(--accent); }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .toggle-row label { font-size: .82rem; color: var(--text-muted); }
+    .toggle {
+      position: relative;
+      width: 40px; height: 22px;
+    }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .toggle .slider {
+      position: absolute; inset: 0;
+      background: var(--border);
+      border-radius: 22px;
+      cursor: pointer;
+      transition: .2s;
+    }
+    .toggle .slider::before {
+      content: '';
+      position: absolute;
+      width: 16px; height: 16px;
+      left: 3px; top: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: .2s;
+    }
+    .toggle input:checked + .slider { background: var(--accent); }
+    .toggle input:checked + .slider::before { transform: translateX(18px); }
+
+    .size-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .size-inputs input[type=number] {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: .82rem;
+      outline: none;
+      width: 100%;
+    }
+    .size-inputs input[type=number]:focus { border-color: var(--accent); }
+    .size-inputs input[type=number]::placeholder { color: var(--text-muted); }
+
+    /* ── Buttons ── */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: .82rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: all .18s;
+      white-space: nowrap;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: #7b74ff; transform: translateY(-1px); box-shadow: 0 4px 16px rgba(108,99,255,.5); }
+    .btn-primary:disabled { background: #3a3a5a; color: var(--text-muted); cursor: not-allowed; transform: none; box-shadow: none; }
+    .btn-success {
+      background: var(--accent2);
+      color: #0f1117;
+    }
+    .btn-success:hover { background: #5adbb7; transform: translateY(-1px); }
+    .btn-success:disabled { background: #2a4a40; color: var(--text-muted); cursor: not-allowed; transform: none; }
+    .btn-danger {
+      background: transparent;
+      color: var(--danger);
+      border: 1px solid var(--danger);
+    }
+    .btn-danger:hover { background: rgba(255,107,107,.1); }
+    .btn-ghost {
+      background: var(--surface2);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { color: var(--text); border-color: var(--text-muted); }
+    .btn-full { width: 100%; }
+    .action-btns { display: flex; flex-direction: column; gap: 8px; padding: 0 20px 20px; }
+
+    /* ── Stats bar ── */
+    #stats-bar {
+      padding: 12px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 24px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .stat-item { display: flex; flex-direction: column; }
+    .stat-item .val { font-size: 1.1rem; font-weight: 700; color: var(--accent2); }
+    .stat-item .lbl { font-size: .7rem; color: var(--text-muted); margin-top: 1px; }
+    .stat-item.savings .val { color: #ffd166; }
+    #progress-bar-wrap {
+      flex: 1;
+      min-width: 150px;
+      background: var(--border);
+      border-radius: 6px;
+      height: 6px;
+      overflow: hidden;
+    }
+    #progress-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      border-radius: 6px;
+      width: 0%;
+      transition: width .3s ease;
+    }
+    #progress-label { font-size: .75rem; color: var(--text-muted); min-width: 48px; text-align: right; }
+
+    /* ── Content area ── */
+    #content-area {
+      overflow-y: auto;
+      padding: 20px 24px;
+      background: var(--bg);
+    }
+
+    /* ── Empty state ── */
+    #empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: var(--text-muted);
+      text-align: center;
+      gap: 14px;
+    }
+    #empty-state .big-icon { font-size: 4rem; opacity: .3; }
+    #empty-state h2 { font-size: 1.1rem; font-weight: 600; opacity: .6; }
+    #empty-state p { font-size: .82rem; opacity: .45; }
+
+    /* ── Image grid ── */
+    #image-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 16px;
+    }
+
+    /* ── Image Card ── */
+    .img-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      transition: transform .18s, box-shadow .18s;
+    }
+    .img-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+    .img-card .preview-wrap {
+      position: relative;
+      height: 180px;
+      background: #111;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .img-card .preview-wrap img {
+      width: 100%; height: 100%; object-fit: contain;
+    }
+    .img-card .compare-wrap {
+      position: absolute; inset: 0;
+      display: flex;
+    }
+    .img-card .compare-wrap .half {
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+    }
+    .img-card .compare-wrap .half img {
+      position: absolute; top: 0; left: 0;
+      width: 200%; height: 100%;
+      object-fit: contain;
+    }
+    .img-card .compare-wrap .half.right img { left: -100%; }
+    .compare-divider {
+      position: absolute;
+      left: 50%; top: 0; bottom: 0;
+      width: 2px;
+      background: rgba(255,255,255,.7);
+      transform: translateX(-50%);
+      z-index: 2;
+    }
+    .compare-label {
+      position: absolute;
+      bottom: 6px;
+      font-size: .65rem;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      letter-spacing: .5px;
+      z-index: 3;
+    }
+    .compare-label.orig { left: 4px; background: rgba(0,0,0,.6); color: #fff; }
+    .compare-label.comp { right: 4px; background: rgba(108,99,255,.8); color: #fff; }
+
+    .card-status {
+      position: absolute;
+      top: 8px; right: 8px;
+      width: 26px; height: 26px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: .9rem;
+      z-index: 4;
+    }
+    .card-status.done { background: var(--accent2); }
+    .card-status.error { background: var(--danger); }
+    .card-status.pending { background: rgba(0,0,0,.5); }
+    .card-status.processing {
+      background: var(--accent);
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .img-card .card-info {
+      padding: 12px 14px;
+    }
+    .img-card .filename {
+      font-size: .8rem;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin-bottom: 8px;
+    }
+    .img-card .size-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: .75rem;
+      color: var(--text-muted);
+    }
+    .size-badge {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .size-tag {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: .72rem;
+    }
+    .size-tag.after { border-color: var(--accent2); color: var(--accent2); }
+    .saving-pct {
+      font-size: .75rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 5px;
+    }
+    .saving-pct.good { background: rgba(72,207,173,.15); color: var(--accent2); }
+    .saving-pct.ok { background: rgba(255,209,102,.15); color: #ffd166; }
+    .saving-pct.bad { background: rgba(255,107,107,.15); color: var(--danger); }
+    .img-card .card-actions {
+      display: flex;
+      gap: 6px;
+      padding: 0 14px 12px;
+    }
+    .btn-xs {
+      padding: 5px 10px;
+      font-size: .72rem;
+      border-radius: 6px;
+    }
+
+    /* ── Lightbox ── */
+    #lightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.85);
+      z-index: 9999;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(4px);
+    }
+    #lightbox.open { display: flex; }
+    #lightbox .lb-inner {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      max-width: 92vw;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      overflow: auto;
+    }
+    #lightbox h3 { font-size: 1rem; }
+    .lb-compare {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .lb-compare .side {
+      flex: 1;
+      min-width: 200px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .lb-compare .side img {
+      width: 100%;
+      max-height: 55vh;
+      object-fit: contain;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .lb-label { font-size: .75rem; color: var(--text-muted); text-align: center; }
+    #lb-close {
+      align-self: flex-end;
+      margin-top: -8px;
+    }
+
+    /* ── Tooltip ── */
+    [data-tip] { position: relative; }
+    [data-tip]::after {
+      content: attr(data-tip);
+      position: absolute;
+      bottom: calc(100% + 6px);
+      left: 50%;
+      transform: translateX(-50%);
+      background: #111;
+      color: var(--text);
+      font-size: .72rem;
+      padding: 4px 8px;
+      border-radius: 6px;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity .15s;
+      z-index: 100;
+      border: 1px solid var(--border);
+    }
+    [data-tip]:hover::after { opacity: 1; }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+    /* ── Toast ── */
+    #toast-container {
+      position: fixed;
+      bottom: 24px; right: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 9998;
+    }
+    .toast {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent2);
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: .82rem;
+      box-shadow: var(--shadow);
+      animation: slideIn .2s ease;
+      max-width: 280px;
+    }
+    .toast.error { border-left-color: var(--danger); }
+    @keyframes slideIn {
+      from { transform: translateX(30px); opacity: 0; }
+      to   { transform: translateX(0);    opacity: 1; }
+    }
+
+    @media (max-width: 700px) {
+      main { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; }
+      aside { grid-row: auto; max-height: 380px; }
+      #stats-bar { gap: 14px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── HEADER ── -->
+<header>
+  <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+    <rect width="32" height="32" rx="8" fill="#6c63ff" opacity=".15"/>
+    <path d="M6 22l7-9 5 6 3-4 5 7H6z" fill="#6c63ff"/>
+    <circle cx="21" cy="11" r="3" fill="#48cfad"/>
+    <path d="M2 26h28" stroke="#6c63ff" stroke-width="1.5" stroke-linecap="round"/>
+  </svg>
+  <div>
+    <h1>图片批量压缩</h1>
+    <span>Image Batch Compressor</span>
+  </div>
+  <div class="hdr-right">
+    <button class="btn btn-danger btn-xs" id="clear-all-btn" style="display:none">清空全部</button>
+  </div>
+</header>
+
+<!-- ── MAIN ── -->
+<main>
+
+  <!-- SIDEBAR -->
+  <aside>
+    <div class="sidebar-section">
+      <div class="sidebar-label">上传图片</div>
+      <div id="dropzone">
+        <input type="file" id="file-input" accept="image/*" multiple />
+        <div class="dz-icon">🖼️</div>
+        <p><strong>点击选择</strong>或拖拽图片到此处</p>
+        <p style="margin-top:4px;font-size:.72rem;">支持 JPG · PNG · WebP · GIF · BMP</p>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="divider"></div>
+      <div class="sidebar-label">压缩参数</div>
+
+      <div class="ctrl-row">
+        <label>压缩质量 <span id="quality-val">75%</span></label>
+        <input type="range" id="quality" min="1" max="100" value="75" />
+      </div>
+
+      <div class="ctrl-row">
+        <label>最大宽度（px）</label>
+        <input type="number" id="max-width" placeholder="不限制（如 1920）" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:7px 10px;border-radius:8px;font-size:.82rem;outline:none;width:100%;" />
+      </div>
+
+      <div class="ctrl-row">
+        <label>输出格式</label>
+        <select id="output-format">
+          <option value="same">与原图相同</option>
+          <option value="image/jpeg">JPEG</option>
+          <option value="image/png">PNG</option>
+          <option value="image/webp">WebP</option>
+        </select>
+      </div>
+
+      <div class="toggle-row">
+        <label>保持宽高比</label>
+        <label class="toggle"><input type="checkbox" id="keep-ratio" checked /><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row">
+        <label>仅缩小不放大</label>
+        <label class="toggle"><input type="checkbox" id="no-upscale" checked /><span class="slider"></span></label>
+      </div>
+    </div>
+
+    <div class="sidebar-section" style="padding-bottom:0;">
+      <div class="divider"></div>
+      <div class="sidebar-label">最大文件尺寸（限制）</div>
+      <div class="size-inputs">
+        <input type="number" id="max-size-kb" placeholder="KB 限制" min="1" />
+        <input type="number" id="max-size-kb2" placeholder="（留空不限）" disabled style="background:var(--surface2);border:1px solid var(--border);color:var(--text-muted);padding:7px 10px;border-radius:8px;font-size:.82rem;" />
+      </div>
+    </div>
+
+    <div class="action-btns">
+      <div class="divider"></div>
+      <button class="btn btn-primary btn-full" id="compress-btn" disabled>
+        ⚡ 开始压缩
+      </button>
+      <button class="btn btn-success btn-full" id="download-btn" disabled>
+        📦 打包下载 ZIP
+      </button>
+    </div>
+  </aside>
+
+  <!-- STATS BAR -->
+  <div id="stats-bar">
+    <div class="stat-item">
+      <span class="val" id="stat-total">0</span>
+      <span class="lbl">图片总数</span>
+    </div>
+    <div class="stat-item">
+      <span class="val" id="stat-done">0</span>
+      <span class="lbl">已压缩</span>
+    </div>
+    <div class="stat-item">
+      <span class="val" id="stat-orig">—</span>
+      <span class="lbl">原始大小</span>
+    </div>
+    <div class="stat-item">
+      <span class="val" id="stat-comp">—</span>
+      <span class="lbl">压缩后</span>
+    </div>
+    <div class="stat-item savings">
+      <span class="val" id="stat-save">—</span>
+      <span class="lbl">节省空间</span>
+    </div>
+    <div id="progress-bar-wrap">
+      <div id="progress-bar"></div>
+    </div>
+    <span id="progress-label">0%</span>
+  </div>
+
+  <!-- CONTENT -->
+  <div id="content-area">
+    <div id="empty-state">
+      <div class="big-icon">📂</div>
+      <h2>还没有图片</h2>
+      <p>从左侧上传图片，然后点击"开始压缩"</p>
+    </div>
+    <div id="image-grid" style="display:none"></div>
+  </div>
+
+</main>
+
+<!-- ── LIGHTBOX ── -->
+<div id="lightbox">
+  <div class="lb-inner">
+    <button class="btn btn-ghost btn-xs" id="lb-close" onclick="closeLightbox()">✕ 关闭</button>
+    <h3 id="lb-title">对比预览</h3>
+    <div class="lb-compare">
+      <div class="side">
+        <img id="lb-orig" src="" alt="原图" />
+        <div class="lb-label">
+          原图 · <span id="lb-orig-size">—</span>
+        </div>
+      </div>
+      <div class="side">
+        <img id="lb-comp" src="" alt="压缩后" />
+        <div class="lb-label">
+          压缩后 · <span id="lb-comp-size">—</span> ·
+          <span id="lb-saving" style="color:var(--accent2);">—</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── TOAST ── -->
+<div id="toast-container"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ── State ──────────────────────────────────────────
+  let items = []; // { id, file, origURL, compBlob, compURL, status, origSize, compSize, ext }
+  let nextId = 0;
+
+  // ── DOM refs ───────────────────────────────────────
+  const dropzone      = document.getElementById('dropzone');
+  const fileInput     = document.getElementById('file-input');
+  const qualitySlider = document.getElementById('quality');
+  const qualityVal    = document.getElementById('quality-val');
+  const maxWidthInput = document.getElementById('max-width');
+  const formatSelect  = document.getElementById('output-format');
+  const keepRatio     = document.getElementById('keep-ratio');
+  const noUpscale     = document.getElementById('no-upscale');
+  const maxSizeKb     = document.getElementById('max-size-kb');
+  const compressBtn   = document.getElementById('compress-btn');
+  const downloadBtn   = document.getElementById('download-btn');
+  const clearBtn      = document.getElementById('clear-all-btn');
+  const emptyState    = document.getElementById('empty-state');
+  const imageGrid     = document.getElementById('image-grid');
+  const progressBar   = document.getElementById('progress-bar');
+  const progressLabel = document.getElementById('progress-label');
+  const statTotal     = document.getElementById('stat-total');
+  const statDone      = document.getElementById('stat-done');
+  const statOrig      = document.getElementById('stat-orig');
+  const statComp      = document.getElementById('stat-comp');
+  const statSave      = document.getElementById('stat-save');
+
+  // ── Helpers ────────────────────────────────────────
+  const fmtSize = bytes => {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1048576).toFixed(2) + ' MB';
+  };
+
+  const pct = (a, b) => b === 0 ? 0 : Math.round((1 - a / b) * 100);
+
+  function toast(msg, isError = false) {
+    const el = document.createElement('div');
+    el.className = 'toast' + (isError ? ' error' : '');
+    el.textContent = msg;
+    document.getElementById('toast-container').appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+  }
+
+  function getExt(mime) {
+    const map = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/bmp': 'bmp' };
+    return map[mime] || 'jpg';
+  }
+
+  function origMime(file) {
+    return file.type || 'image/jpeg';
+  }
+
+  function targetMime(file) {
+    const fmt = formatSelect.value;
+    if (fmt === 'same') return origMime(file);
+    return fmt;
+  }
+
+  // ── File handling ──────────────────────────────────
+  function addFiles(files) {
+    const arr = [...files].filter(f => f.type.startsWith('image/'));
+    if (!arr.length) { toast('没有有效的图片文件', true); return; }
+    arr.forEach(file => {
+      const id = nextId++;
+      const origURL = URL.createObjectURL(file);
+      items.push({ id, file, origURL, compBlob: null, compURL: null, status: 'pending', origSize: file.size, compSize: null });
+      renderCard(id);
+    });
+    updateUI();
+    toast(`已添加 ${arr.length} 张图片`);
+  }
+
+  // ── Drag & Drop ────────────────────────────────────
+  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag-over'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag-over'));
+  dropzone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropzone.classList.remove('drag-over');
+    addFiles(e.dataTransfer.files);
+  });
+  fileInput.addEventListener('change', () => { addFiles(fileInput.files); fileInput.value = ''; });
+
+  // ── Quality slider ─────────────────────────────────
+  qualitySlider.addEventListener('input', () => {
+    qualityVal.textContent = qualitySlider.value + '%';
+  });
+
+  // ── Compress one image ─────────────────────────────
+  async function compressOne(item) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const quality = parseInt(qualitySlider.value) / 100;
+          const maxW = parseInt(maxWidthInput.value) || Infinity;
+          const mime = targetMime(item.file);
+          const noUp = noUpscale.checked;
+
+          let { naturalWidth: w, naturalHeight: h } = img;
+
+          if (maxW < w) {
+            const ratio = maxW / w;
+            w = maxW;
+            h = keepRatio.checked ? Math.round(h * ratio) : h;
+          } else if (noUp) {
+            // do not upscale
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width  = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+
+          // If max size KB constraint, iterate quality down
+          const maxBytes = (parseInt(maxSizeKb.value) || 0) * 1024;
+
+          function tryExport(q) {
+            canvas.toBlob(blob => {
+              if (!blob) { reject(new Error('Canvas toBlob failed')); return; }
+              if (maxBytes > 0 && blob.size > maxBytes && q > 0.05) {
+                tryExport(Math.max(0.05, q - 0.08));
+              } else {
+                resolve(blob);
+              }
+            }, mime, q);
+          }
+
+          tryExport(quality);
+        } catch(e) { reject(e); }
+      };
+      img.onerror = () => reject(new Error('Image load failed'));
+      img.src = item.origURL;
+    });
+  }
+
+  // ── Compress all ───────────────────────────────────
+  compressBtn.addEventListener('click', async () => {
+    const pending = items.filter(it => it.status === 'pending' || it.status === 'error');
+    if (!pending.length) {
+      // re-compress all
+      items.forEach(it => { it.status = 'pending'; it.compBlob = null; it.compURL = null; it.compSize = null; });
+      pending.push(...items);
+    }
+
+    compressBtn.disabled = true;
+    downloadBtn.disabled = true;
+
+    let done = 0;
+    for (const item of pending) {
+      item.status = 'processing';
+      updateCardStatus(item.id);
+      try {
+        const blob = await compressOne(item);
+        item.compBlob = blob;
+        item.compSize = blob.size;
+        if (item.compURL) URL.revokeObjectURL(item.compURL);
+        item.compURL = URL.createObjectURL(blob);
+        item.status = 'done';
+      } catch(e) {
+        item.status = 'error';
+        toast(`压缩失败: ${item.file.name}`, true);
+      }
+      done++;
+      const total = pending.length;
+      const p = Math.round(done / total * 100);
+      progressBar.style.width = p + '%';
+      progressLabel.textContent = p + '%';
+      updateCardStatus(item.id);
+      updateStats();
+    }
+
+    compressBtn.disabled = false;
+    const anyDone = items.some(it => it.status === 'done');
+    downloadBtn.disabled = !anyDone;
+    toast('压缩完成 ✅');
+  });
+
+  // ── Download ZIP ───────────────────────────────────
+  downloadBtn.addEventListener('click', async () => {
+    const done = items.filter(it => it.status === 'done' && it.compBlob);
+    if (!done.length) return;
+    downloadBtn.disabled = true;
+    downloadBtn.textContent = '⏳ 打包中…';
+    try {
+      const zip = new JSZip();
+      done.forEach(item => {
+        const mime = targetMime(item.file);
+        const ext  = getExt(mime);
+        const baseName = item.file.name.replace(/\.[^.]+$/, '');
+        zip.file(`compressed/${baseName}_compressed.${ext}`, item.compBlob);
+      });
+      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 1 } });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `compressed_images_${Date.now()}.zip`;
+      a.click();
+      toast('ZIP 下载已开始 📦');
+    } catch(e) {
+      toast('打包失败: ' + e.message, true);
+    }
+    downloadBtn.disabled = false;
+    downloadBtn.textContent = '📦 打包下载 ZIP';
+  });
+
+  // ── Clear all ──────────────────────────────────────
+  clearBtn.addEventListener('click', () => {
+    if (!confirm('确认清空所有图片？')) return;
+    items.forEach(it => {
+      URL.revokeObjectURL(it.origURL);
+      if (it.compURL) URL.revokeObjectURL(it.compURL);
+    });
+    items = [];
+    imageGrid.innerHTML = '';
+    updateUI();
+    progressBar.style.width = '0%';
+    progressLabel.textContent = '0%';
+    toast('已清空');
+  });
+
+  // ── Render card ────────────────────────────────────
+  function renderCard(id) {
+    const item = items.find(i => i.id === id);
+    if (!item) return;
+
+    const card = document.createElement('div');
+    card.className = 'img-card';
+    card.id = 'card-' + id;
+    card.innerHTML = `
+      <div class="preview-wrap" onclick="openLightbox(${id})">
+        <img src="${item.origURL}" alt="${item.file.name}" loading="lazy" />
+        <div class="card-status pending" id="status-${id}">⏳</div>
+      </div>
+      <div class="card-info">
+        <div class="filename" title="${item.file.name}">${item.file.name}</div>
+        <div class="size-row" id="sizerow-${id}">
+          <div class="size-badge">
+            <span class="size-tag">${fmtSize(item.origSize)}</span>
+          </div>
+          <span style="color:var(--text-muted);font-size:.7rem;">待压缩</span>
+        </div>
+      </div>
+      <div class="card-actions">
+        <button class="btn btn-ghost btn-xs" onclick="openLightbox(${id})">🔍 对比</button>
+        <button class="btn btn-ghost btn-xs" onclick="downloadSingle(${id})">⬇ 下载</button>
+        <button class="btn btn-danger btn-xs" style="margin-left:auto;" onclick="removeCard(${id})">✕</button>
+      </div>
+    `;
+    imageGrid.appendChild(card);
+    emptyState.style.display = 'none';
+    imageGrid.style.display = 'grid';
+  }
+
+  function updateCardStatus(id) {
+    const item = items.find(i => i.id === id);
+    if (!item) return;
+
+    const statusEl = document.getElementById('status-' + id);
+    const sizeRow  = document.getElementById('sizerow-' + id);
+    const previewWrap = document.querySelector(`#card-${id} .preview-wrap`);
+
+    if (!statusEl) return;
+
+    // status badge
+    statusEl.className = 'card-status ' + item.status;
+    const icons = { pending: '⏳', processing: '⚙', done: '✓', error: '✗' };
+    statusEl.textContent = icons[item.status] || '?';
+
+    // preview: show compare if done
+    if (item.status === 'done' && item.compURL) {
+      previewWrap.innerHTML = `
+        <div class="compare-wrap">
+          <div class="half left">
+            <img src="${item.origURL}" alt="原图" />
+            <span class="compare-label orig">原图</span>
+          </div>
+          <div class="half right">
+            <img src="${item.compURL}" alt="压缩后" />
+            <span class="compare-label comp">压缩</span>
+          </div>
+          <div class="compare-divider"></div>
+        </div>
+        <div class="card-status done" id="status-${id}">✓</div>
+      `;
+    }
+
+    // size row
+    if (item.status === 'done' && item.compSize != null) {
+      const savings = pct(item.compSize, item.origSize);
+      const cls = savings >= 20 ? 'good' : savings >= 5 ? 'ok' : 'bad';
+      sizeRow.innerHTML = `
+        <div class="size-badge">
+          <span class="size-tag">${fmtSize(item.origSize)}</span>
+          <span style="color:var(--text-muted);">→</span>
+          <span class="size-tag after">${fmtSize(item.compSize)}</span>
+        </div>
+        <span class="saving-pct ${cls}">-${savings}%</span>
+      `;
+    } else if (item.status === 'error') {
+      sizeRow.innerHTML = `<span style="color:var(--danger);font-size:.75rem;">压缩失败</span>`;
+    } else if (item.status === 'processing') {
+      sizeRow.innerHTML = `<span style="color:var(--accent);font-size:.75rem;">处理中…</span>`;
+    }
+  }
+
+  // ── Remove single card ─────────────────────────────
+  window.removeCard = function(id) {
+    const idx = items.findIndex(i => i.id === id);
+    if (idx === -1) return;
+    const item = items[idx];
+    URL.revokeObjectURL(item.origURL);
+    if (item.compURL) URL.revokeObjectURL(item.compURL);
+    items.splice(idx, 1);
+    document.getElementById('card-' + id)?.remove();
+    updateUI();
+  };
+
+  // ── Download single ────────────────────────────────
+  window.downloadSingle = function(id) {
+    const item = items.find(i => i.id === id);
+    if (!item || !item.compURL) { toast('请先压缩该图片', true); return; }
+    const mime = targetMime(item.file);
+    const ext  = getExt(mime);
+    const baseName = item.file.name.replace(/\.[^.]+$/, '');
+    const a = document.createElement('a');
+    a.href = item.compURL;
+    a.download = `${baseName}_compressed.${ext}`;
+    a.click();
+  };
+
+  // ── Lightbox ───────────────────────────────────────
+  window.openLightbox = function(id) {
+    const item = items.find(i => i.id === id);
+    if (!item) return;
+    document.getElementById('lb-title').textContent = item.file.name;
+    document.getElementById('lb-orig').src = item.origURL;
+    document.getElementById('lb-orig-size').textContent = fmtSize(item.origSize);
+    if (item.compURL) {
+      document.getElementById('lb-comp').src = item.compURL;
+      document.getElementById('lb-comp-size').textContent = fmtSize(item.compSize);
+      const savings = pct(item.compSize, item.origSize);
+      document.getElementById('lb-saving').textContent = '-' + savings + '%';
+    } else {
+      document.getElementById('lb-comp').src = item.origURL;
+      document.getElementById('lb-comp-size').textContent = '—';
+      document.getElementById('lb-saving').textContent = '未压缩';
+    }
+    document.getElementById('lightbox').classList.add('open');
+  };
+
+  window.closeLightbox = function() {
+    document.getElementById('lightbox').classList.remove('open');
+  };
+
+  document.getElementById('lightbox').addEventListener('click', e => {
+    if (e.target === document.getElementById('lightbox')) closeLightbox();
+  });
+
+  // ── Update stats ───────────────────────────────────
+  function updateStats() {
+    const total = items.length;
+    const done  = items.filter(i => i.status === 'done').length;
+    const origTotal = items.reduce((s, i) => s + i.origSize, 0);
+    const compTotal = items.filter(i => i.compSize != null).reduce((s, i) => s + i.compSize, 0);
+    const doneItems = items.filter(i => i.compSize != null);
+    const origDone  = doneItems.reduce((s, i) => s + i.origSize, 0);
+    const saved = origDone - compTotal;
+    const savePct = origDone > 0 ? Math.round(saved / origDone * 100) : 0;
+
+    statTotal.textContent = total;
+    statDone.textContent  = done;
+    statOrig.textContent  = total ? fmtSize(origTotal) : '—';
+    statComp.textContent  = done  ? fmtSize(compTotal) : '—';
+    statSave.textContent  = done  ? fmtSize(saved) + ` (${savePct}%)` : '—';
+  }
+
+  function updateUI() {
+    const total = items.length;
+    const anyDone = items.some(it => it.status === 'done');
+    compressBtn.disabled = total === 0;
+    downloadBtn.disabled = !anyDone;
+    clearBtn.style.display = total > 0 ? 'inline-flex' : 'none';
+    if (total === 0) {
+      emptyState.style.display = 'flex';
+      imageGrid.style.display = 'none';
+    } else {
+      emptyState.style.display = 'none';
+      imageGrid.style.display = 'grid';
+    }
+    updateStats();
+  }
+
+  // ── Init ───────────────────────────────────────────
+  updateUI();
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pipe Puzzle</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#0a0e17;--surface:#131a2b;--card:#1a2340;
+    --border:#2a3558;--text:#e2e8f0;--muted:#64748b;
+    --accent:#38bdf8;--accent-glow:rgba(56,189,248,.25);
+    --success:#22c55e;--success-glow:rgba(34,197,94,.3);
+    --warning:#f59e0b;--danger:#ef4444;
+    --pipe-fill:#38bdf8;--pipe-empty:#2a3558;
+    --cell:64px;--radius:8px;
+  }
+  @media(max-width:600px){:root{--cell:48px;--radius:6px}}
+  @media(max-width:380px){:root{--cell:40px;--radius:5px}}
+  body{
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+    background:var(--bg);color:var(--text);
+    min-height:100vh;display:flex;flex-direction:column;align-items:center;
+    overflow-x:hidden;
+  }
+  /* ── Animated background ── */
+  body::before{
+    content:'';position:fixed;inset:0;z-index:-1;
+    background:
+      radial-gradient(ellipse 80% 60% at 20% 10%,rgba(56,189,248,.07),transparent),
+      radial-gradient(ellipse 60% 50% at 80% 90%,rgba(139,92,246,.06),transparent),
+      var(--bg);
+  }
+
+  /* ── Header ── */
+  header{
+    width:100%;max-width:640px;padding:20px 16px 8px;
+    display:flex;flex-direction:column;align-items:center;gap:6px;
+  }
+  header h1{
+    font-size:1.8rem;font-weight:800;letter-spacing:.04em;
+    background:linear-gradient(135deg,var(--accent),#a78bfa);
+    -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+    background-clip:text;
+  }
+  header p{font-size:.85rem;color:var(--muted);margin-bottom:4px}
+
+  /* ── Stats bar ── */
+  .stats{
+    display:flex;gap:10px;flex-wrap:wrap;justify-content:center;
+    width:100%;max-width:640px;padding:0 16px 6px;
+  }
+  .stat{
+    background:var(--surface);border:1px solid var(--border);
+    border-radius:var(--radius);padding:6px 14px;
+    display:flex;flex-direction:column;align-items:center;min-width:72px;
+  }
+  .stat-label{font-size:.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+  .stat-value{font-size:1.15rem;font-weight:700;color:var(--text)}
+
+  /* ── Board ── */
+  .board-wrapper{
+    position:relative;padding:8px;margin:8px 0;
+    background:var(--surface);border:1px solid var(--border);
+    border-radius:calc(var(--radius) + 4px);
+    box-shadow:0 8px 32px rgba(0,0,0,.4);
+  }
+  .board{
+    display:grid;gap:2px;
+  }
+
+  /* ── Cells ── */
+  .cell{
+    width:var(--cell);height:var(--cell);
+    background:var(--card);border-radius:var(--radius);
+    cursor:pointer;position:relative;overflow:hidden;
+    transition:transform .15s ease,box-shadow .15s ease;
+    will-change:transform;
+  }
+  .cell:hover{transform:scale(1.08);z-index:2;box-shadow:0 0 14px var(--accent-glow)}
+  .cell.connected{box-shadow:inset 0 0 12px var(--success-glow),0 0 8px var(--success-glow)}
+  .cell.chain-rotating{animation:chainPulse .4s ease}
+  .cell.just-rotated{animation:rotatePop .3s ease}
+
+  @keyframes rotatePop{
+    0%{transform:scale(1)} 50%{transform:scale(1.15);box-shadow:0 0 18px var(--accent-glow)} 100%{transform:scale(1)}
+  }
+  @keyframes chainPulse{
+    0%{box-shadow:0 0 0 var(--accent-glow)}
+    50%{box-shadow:0 0 20px var(--accent-glow);background:#1e2f55}
+    100%{box-shadow:0 0 0 var(--accent-glow)}
+  }
+
+  /* ── SVG inside cells ── */
+  .cell svg{width:100%;height:100%;display:block;transition:transform var(--rotate-speed,.25s) ease}
+  .cell svg .pipe-bg{stroke:var(--pipe-empty);fill:none;stroke-width:6;stroke-linecap:round}
+  .cell svg .pipe-fill{stroke:var(--pipe-fill);fill:none;stroke-width:6;stroke-linecap:round;opacity:0;transition:opacity .15s}
+  .cell.connected svg .pipe-fill{opacity:1;filter:drop-shadow(0 0 4px var(--accent))}
+
+  /* ── Controls ── */
+  .controls{
+    display:flex;gap:8px;flex-wrap:wrap;justify-content:center;
+    width:100%;max-width:640px;padding:10px 16px;
+  }
+  .btn{
+    background:var(--surface);border:1px solid var(--border);
+    border-radius:var(--radius);padding:8px 18px;
+    color:var(--text);font-size:.85rem;font-weight:600;
+    cursor:pointer;transition:all .15s ease;
+    display:flex;align-items:center;gap:6px;
+  }
+  .btn:hover{background:var(--card);border-color:var(--accent);box-shadow:0 0 10px var(--accent-glow)}
+  .btn:active{transform:scale(.96)}
+  .btn.accent{background:linear-gradient(135deg,#2563eb,#7c3aed);border-color:transparent}
+  .btn.accent:hover{box-shadow:0 0 16px rgba(99,102,241,.4)}
+  .btn.success{background:var(--success);border-color:transparent;color:#052e16}
+  .btn.success:hover{box-shadow:0 0 16px var(--success-glow)}
+
+  /* ── Speed toggle ── */
+  .speed-group{display:flex;gap:0}
+  .speed-btn{
+    padding:8px 10px;font-size:.85rem;font-weight:600;
+    cursor:pointer;border:1px solid var(--border);background:var(--surface);
+    color:var(--muted);transition:all .15s;
+  }
+  .speed-btn:first-child{border-radius:var(--radius) 0 0 var(--radius)}
+  .speed-btn:last-child{border-radius:0 var(--radius) var(--radius) 0}
+  .speed-btn:not(:first-child){margin-left:-1px}
+  .speed-btn.active{background:var(--accent);color:#0a0e17;border-color:var(--accent);z-index:1;position:relative}
+
+  /* ── Progress bar ── */
+  .progress-wrap{
+    width:100%;max-width:640px;padding:0 16px 8px;
+  }
+  .progress-bar{
+    width:100%;height:8px;background:var(--surface);
+    border-radius:4px;overflow:hidden;border:1px solid var(--border);
+  }
+  .progress-fill{
+    height:100%;width:0%;
+    background:linear-gradient(90deg,var(--accent),var(--success));
+    border-radius:4px;transition:width .4s ease;
+  }
+
+  /* ── Modal / Overlay ── */
+  .overlay{
+    position:fixed;inset:0;background:rgba(0,0,0,.7);
+    display:none;align-items:center;justify-content:center;z-index:100;
+    backdrop-filter:blur(4px);
+  }
+  .overlay.show{display:flex}
+  .modal{
+    background:var(--surface);border:1px solid var(--border);
+    border-radius:16px;padding:32px 28px;max-width:380px;width:90%;
+    text-align:center;box-shadow:0 16px 48px rgba(0,0,0,.5);
+    animation:modalIn .3s ease;
+  }
+  @keyframes modalIn{from{opacity:0;transform:scale(.9) translateY(20px)}to{opacity:1;transform:scale(1) translateY(0)}}
+  .modal h2{font-size:1.4rem;margin-bottom:8px;background:linear-gradient(135deg,var(--success),var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+  .modal p{color:var(--muted);margin-bottom:16px;font-size:.9rem;line-height:1.5}
+  .modal .big-score{font-size:2.2rem;font-weight:800;color:var(--accent);margin:8px 0 16px}
+  .modal .btn{margin:6px auto;justify-content:center}
+
+  /* ── Toast ── */
+  .toast{
+    position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);
+    background:var(--surface);border:1px solid var(--border);
+    border-radius:var(--radius);padding:10px 20px;
+    font-size:.85rem;color:var(--text);
+    box-shadow:0 8px 24px rgba(0,0,0,.4);
+    transition:transform .3s ease;z-index:200;white-space:nowrap;
+  }
+  .toast.show{transform:translateX(-50%) translateY(0)}
+
+  /* ── Confetti canvas ── */
+  #confetti{position:fixed;inset:0;z-index:150;pointer-events:none}
+
+  footer{padding:20px;color:var(--muted);font-size:.7rem;text-align:center}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Pipe Puzzle</h1>
+  <p>Click pipes to rotate &middot; Connect source to drain &middot; Chain reactions!</p>
+</header>
+
+<div class="stats">
+  <div class="stat"><span class="stat-label">Score</span><span class="stat-value" id="score">0</span></div>
+  <div class="stat"><span class="stat-label">Moves</span><span class="stat-value" id="moves">0</span></div>
+  <div class="stat"><span class="stat-label">Level</span><span class="stat-value" id="level">1</span></div>
+  <div class="stat"><span class="stat-label">Time</span><span class="stat-value" id="timer">0:00</span></div>
+  <div class="stat"><span class="stat-label">Connected</span><span class="stat-value" id="connected">0%</span></div>
+</div>
+
+<div class="progress-wrap">
+  <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+</div>
+
+<div class="board-wrapper">
+  <div class="board" id="board"></div>
+</div>
+
+<div class="controls">
+  <button class="btn accent" onclick="newGame()">&#x21bb; New Game</button>
+  <div class="speed-group">
+    <button class="speed-btn" data-speed="slow" onclick="setSpeed('slow')">Slow</button>
+    <button class="speed-btn active" data-speed="normal" onclick="setSpeed('normal')">Normal</button>
+    <button class="speed-btn" data-speed="fast" onclick="setSpeed('fast')">Fast</button>
+  </div>
+  <button class="btn" onclick="showHint()">&#x1f4a1; Hint</button>
+  <button class="btn" onclick="shareResult()">&#x1f517; Share</button>
+</div>
+
+<div class="overlay" id="winOverlay">
+  <div class="modal">
+    <h2>Level Complete!</h2>
+    <p>All pipes are connected.</p>
+    <div class="big-score" id="winScore">0</div>
+    <button class="btn success" onclick="nextLevel()">&#x25b6; Next Level</button>
+    <button class="btn" onclick="shareResult()">&#x1f517; Share Score</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<canvas id="confetti"></canvas>
+
+<footer>Pipe Puzzle &mdash; a logic game</footer>
+
+<script>
+(function(){
+"use strict";
+
+/* ═══════════════════════════════════════════
+   CONFIG & STATE
+   ═══════════════════════════════════════════ */
+const SPEEDS = { slow: 500, normal: 250, fast: 100 };
+let currentSpeed = "normal";
+
+const PIPE_DEFS = {
+  end:    { openings: [0,0,0,1], label:"end" },    // S: connects south
+  corner: { openings: [1,1,0,0], label:"corner" },  // N,E
+  tee:    { openings: [1,1,1,0], label:"tee" },      // N,E,S
+  straight:{ openings: [1,0,1,0], label:"straight" }, // N,S
+  cross:  { openings: [1,1,1,1], label:"cross" },    // all
+};
+// Directions: 0=North(up), 1=East(right), 2=South(down), 3=West(left)
+const DX = [0,1,0,-1];
+const DY = [-1,0,1,0];
+const OPP = [2,3,0,1];
+
+let grid = [], gridSize = 5, level = 1;
+let score = 0, moves = 0, timerSec = 0, timerInterval = null;
+let isAnimating = false;
+let hintCell = null, hintTimeout = null;
+
+/* ═══════════════════════════════════════════
+   HELPERS
+   ═══════════════════════════════════════════ */
+const $ = id => document.getElementById(id);
+const delay = ms => new Promise(r => setTimeout(r, ms));
+
+function getOpenings(type, rotation) {
+  let o = [...PIPE_DEFS[type].openings];
+  for (let i = 0; i < rotation; i++) o = [o[3], o[0], o[1], o[2]];
+  return o;
+}
+
+function showToast(msg, duration=2000) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._tid);
+  t._tid = setTimeout(() => t.classList.remove("show"), duration);
+}
+
+/* ═══════════════════════════════════════════
+   LEVEL GENERATION
+   ═══════════════════════════════════════════ */
+function generatePuzzle(size) {
+  // Create a random spanning tree via randomized DFS
+  const visited = Array.from({length:size}, ()=> Array(size).fill(false));
+  const connections = Array.from({length:size}, ()=> Array.from({length:size}, ()=>[false,false,false,false]));
+
+  function dfs(r, c) {
+    visited[r][c] = true;
+    const dirs = [0,1,2,3].sort(()=>Math.random()-0.5);
+    for (const d of dirs) {
+      const nr = r+DY[d], nc = c+DX[d];
+      if (nr>=0 && nr<size && nc>=0 && nc<size && !visited[nr][nc]) {
+        connections[r][c][d] = true;
+        connections[nr][nc][OPP[d]] = true;
+        dfs(nr, nc);
+      }
+    }
+  }
+  dfs(0, 0);
+
+  // Convert connections to pipe types + correct rotation
+  grid = [];
+  for (let r=0; r<size; r++) {
+    grid[r] = [];
+    for (let c=0; c<size; c++) {
+      const cn = connections[r][c];
+      const count = cn.filter(Boolean).length;
+      let type, rotation;
+      if (count === 1) {
+        type = "end";
+        rotation = cn.indexOf(true);               // 0=N,1=E,2=S,3=W
+      } else if (count === 2) {
+        const idx = [];
+        cn.forEach((v,i)=>{ if(v) idx.push(i) });
+        if ((idx[0]+2)%4 === idx[1]) { type="straight"; rotation=idx[0]%2; }
+        else {
+          type = "corner";
+          // corner openings by default are [N,E], i.e. rotation 0
+          // find rotation such that openings match idx
+          for (let rot=0; rot<4; rot++) {
+            const o = getOpenings("corner", rot);
+            if (o[idx[0]] && o[idx[1]]) { rotation=rot; break; }
+          }
+        }
+      } else if (count === 3) {
+        type = "tee";
+        const idx = cn.indexOf(false); // the closed direction
+        // default tee openings [N,E,S] -> closed=3(W). rotation shifts
+        rotation = (idx+1)%4;
+      } else {
+        type = "cross";
+        rotation = 0;
+      }
+      // Store correct rotation, then randomize for puzzle
+      grid[r][c] = { type, correctRotation: rotation, rotation: 0, el: null };
+    }
+  }
+
+  // Randomize rotations (ensure not already solved)
+  let solved = true;
+  while (solved) {
+    for (let r=0;r<size;r++) for(let c=0;c<size;c++){
+      grid[r][c].rotation = Math.floor(Math.random()*4);
+    }
+    solved = checkWin();
+  }
+}
+
+/* ═══════════════════════════════════════════
+   SVG RENDERING
+   ═══════════════════════════════════════════ */
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function pipePaths(type) {
+  // Each path defined for rotation=0; we rotate the SVG group
+  const h = "M 8,32 H 56";   // horizontal
+  const v = "M 32,8 V 56";   // vertical
+  switch(type) {
+    case "end": return [v];                              // south
+    case "corner": return [v, h];                        // N + E
+    case "straight": return [v];                         // N + S
+    case "cross": return [v, h];
+    case "tee": return [v, h];                           // N + E + S
+    default: return [v, h];
+  }
+}
+
+function createCellSVG(type) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 64 64");
+
+  const paths = pipePaths(type);
+  paths.forEach(d => {
+    // Background pipe
+    const bg = document.createElementNS(SVG_NS, "path");
+    bg.setAttribute("d", d); bg.classList.add("pipe-bg");
+    svg.appendChild(bg);
+    // Fill pipe
+    const fg = document.createElementNS(SVG_NS, "path");
+    fg.setAttribute("d", d); fg.classList.add("pipe-fill");
+    svg.appendChild(fg);
+  });
+
+  // Small center dot
+  const dot = document.createElementNS(SVG_NS, "circle");
+  dot.setAttribute("cx","32"); dot.setAttribute("cy","32"); dot.setAttribute("r","3");
+  dot.classList.add("pipe-bg");
+  svg.appendChild(dot);
+  const dotFg = document.createElementNS(SVG_NS, "circle");
+  dotFg.setAttribute("cx","32"); dotFg.setAttribute("cy","32"); dotFg.setAttribute("r","3");
+  dotFg.classList.add("pipe-fill");
+  svg.appendChild(dotFg);
+
+  return svg;
+}
+
+/* ═══════════════════════════════════════════
+   CONNECTION CHECKING (flood fill from source)
+   ═══════════════════════════════════════════ */
+function computeConnected() {
+  const size = gridSize;
+  const conn = Array.from({length:size}, ()=> Array(size).fill(false));
+  const queue = [{r:0, c:0}];
+  conn[0][0] = true;
+
+  while (queue.length) {
+    const {r,c} = queue.shift();
+    const openings = getOpenings(grid[r][c].type, grid[r][c].rotation);
+    for (let d=0; d<4; d++) {
+      if (!openings[d]) continue;
+      const nr = r+DY[d], nc = c+DX[d];
+      if (nr<0||nr>=size||nc<0||nc>=size||conn[nr][nc]) continue;
+      const neighborOpenings = getOpenings(grid[nr][nc].type, grid[nr][nc].rotation);
+      if (neighborOpenings[OPP[d]]) {
+        conn[nr][nc] = true;
+        queue.push({r:nr, c:nc});
+      }
+    }
+  }
+  return conn;
+}
+
+function checkWin() {
+  const conn = computeConnected();
+  for (let r=0;r<gridSize;r++) for(let c=0;c<gridSize;c++) if(!conn[r][c]) return false;
+  return true;
+}
+
+/* ═══════════════════════════════════════════
+   CHAIN PROPAGATION
+   ═══════════════════════════════════════════ */
+function findChain(r, c) {
+  // BFS: find all cells that will rotate together (connected to (r,c) via matching openings)
+  const visited = new Set();
+  visited.add(`${r},${c}`);
+  const queue = [{r, c}];
+  const chain = [{r, c}];
+
+  while (queue.length) {
+    const cur = queue.shift();
+    const openings = getOpenings(grid[cur.r][cur.c].type, grid[cur.r][cur.c].rotation);
+    for (let d=0; d<4; d++) {
+      if (!openings[d]) continue;
+      const nr = cur.r+DY[d], nc = cur.c+DX[d];
+      const key = `${nr},${nc}`;
+      if (nr<0||nr>=gridSize||nc<0||nc>=gridSize||visited.has(key)) continue;
+      const nOpen = getOpenings(grid[nr][nc].type, grid[nr][nc].rotation);
+      if (nOpen[OPP[d]]) {
+        visited.add(key);
+        queue.push({r:nr, c:nc});
+        chain.push({r:nr, c:nc});
+      }
+    }
+  }
+  return chain;
+}
+
+/* ═══════════════════════════════════════════
+   CLICK HANDLER
+   ═══════════════════════════════════════════ */
+async function handleClick(r, c) {
+  if (isAnimating) return;
+  // Clear hint
+  clearHint();
+  isAnimating = true;
+  moves++;
+  $("moves").textContent = moves;
+
+  // Find chain
+  const chain = findChain(r, c);
+  const speed = SPEEDS[currentSpeed];
+
+  // Rotate all in chain
+  chain.forEach(({r: cr, c: cc}, i) => {
+    const cell = grid[cr][cc];
+    cell.rotation = (cell.rotation + 1) % 4;
+    if (cell.el) {
+      cell.el.querySelector("svg").style.setProperty("--rotate-speed", speed+"ms");
+      cell.el.querySelector("svg").style.transform = `rotate(${cell.rotation * 90}deg)`;
+    }
+    // Stagger chain animation
+    if (i > 0 && cell.el) {
+      setTimeout(()=> cell.el.classList.add("chain-rotating"), i * (speed * 0.4));
+      setTimeout(()=> cell.el.classList.remove("chain-rotating"), i * (speed * 0.4) + speed * 0.8);
+    } else if (cell.el) {
+      cell.el.classList.add("just-rotated");
+      setTimeout(()=> cell.el.classList.remove("just-rotated"), 300);
+    }
+  });
+
+  // Score for chain length
+  const chainBonus = chain.length > 1 ? chain.length * 5 : 0;
+  score += 10 + chainBonus;
+  if (chain.length > 1) {
+    showToast(`Chain x${chain.length}! +${10 + chainBonus} pts`);
+  }
+
+  await delay(speed + 50);
+
+  updateConnections();
+  $("score").textContent = score;
+
+  // Check win
+  if (checkWin()) {
+    await delay(300);
+    const timeBonus = Math.max(0, 300 - timerSec) * 2;
+    const moveBonus = Math.max(0, (gridSize * gridSize * 3 - moves)) * 5;
+    score += timeBonus + moveBonus + level * 100;
+    $("score").textContent = score;
+    clearInterval(timerInterval);
+    isAnimating = false;
+    showWinModal();
+    return;
+  }
+
+  isAnimating = false;
+}
+window._handleClick = handleClick;
+
+/* ═══════════════════════════════════════════
+   UPDATE VISUAL CONNECTIONS
+   ═══════════════════════════════════════════ */
+function updateConnections() {
+  const conn = computeConnected();
+  let totalConnected = 0;
+  for (let r=0;r<gridSize;r++) {
+    for (let c=0;c<gridSize;c++) {
+      if (conn[r][c]) totalConnected++;
+      if (grid[r][c].el) {
+        grid[r][c].el.classList.toggle("connected", conn[r][c]);
+      }
+    }
+  }
+  const pct = Math.round((totalConnected / (gridSize * gridSize)) * 100);
+  $("connected").textContent = pct + "%";
+  $("progressFill").style.width = pct + "%";
+}
+
+/* ═══════════════════════════════════════════
+   RENDER BOARD
+   ═══════════════════════════════════════════ */
+function renderBoard() {
+  const board = $("board");
+  board.innerHTML = "";
+  board.style.gridTemplateColumns = `repeat(${gridSize}, var(--cell))`;
+
+  for (let r=0; r<gridSize; r++) {
+    for (let c=0; c<gridSize; c++) {
+      const cell = document.createElement("div");
+      cell.classList.add("cell");
+
+      const svg = createCellSVG(grid[r][c].type);
+      svg.style.transform = `rotate(${grid[r][c].rotation * 90}deg)`;
+      svg.style.setProperty("--rotate-speed", SPEEDS[currentSpeed]+"ms");
+      cell.appendChild(svg);
+
+      const rr = r, cc = c;
+      cell.addEventListener("click", () => _handleClick(rr, cc));
+
+      board.appendChild(cell);
+      grid[r][c].el = cell;
+    }
+  }
+  updateConnections();
+}
+
+/* ═══════════════════════════════════════════
+   TIMER
+   ═══════════════════════════════════════════ */
+function startTimer() {
+  clearInterval(timerInterval);
+  timerSec = 0;
+  $("timer").textContent = "0:00";
+  timerInterval = setInterval(() => {
+    timerSec++;
+    const m = Math.floor(timerSec/60);
+    const s = timerSec % 60;
+    $("timer").textContent = `${m}:${s.toString().padStart(2,"0")}`;
+  }, 1000);
+}
+
+/* ═══════════════════════════════════════════
+   WIN MODAL & CONFETTI
+   ═══════════════════════════════════════════ */
+function showWinModal() {
+  $("winScore").textContent = score;
+  $("winOverlay").classList.add("show");
+  launchConfetti();
+}
+
+window.nextLevel = function() {
+  $("winOverlay").classList.remove("show");
+  level++;
+  $("level").textContent = level;
+  gridSize = Math.min(9, 4 + level);
+  moves = 0; $("moves").textContent = 0;
+  generatePuzzle(gridSize);
+  renderBoard();
+  startTimer();
+  showToast(`Level ${level} - ${gridSize}x${gridSize} grid`);
+};
+
+window.newGame = function() {
+  $("winOverlay").classList.remove("show");
+  level = 1; score = 0; moves = 0;
+  $("level").textContent = 1;
+  $("score").textContent = 0;
+  $("moves").textContent = 0;
+  gridSize = 5;
+  generatePuzzle(gridSize);
+  renderBoard();
+  startTimer();
+  showToast("New game started!");
+};
+
+/* ═══════════════════════════════════════════
+   SPEED TOGGLE
+   ═══════════════════════════════════════════ */
+window.setSpeed = function(speed) {
+  currentSpeed = speed;
+  document.querySelectorAll(".speed-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.speed === speed);
+  });
+  // Update existing cells
+  const dur = SPEEDS[speed] + "ms";
+  for (let r=0;r<gridSize;r++) for(let c=0;c<gridSize;c++){
+    if(grid[r][c].el){
+      grid[r][c].el.querySelector("svg").style.setProperty("--rotate-speed", dur);
+    }
+  }
+  showToast(`Speed: ${speed}`);
+};
+
+/* ═══════════════════════════════════════════
+   HINT
+   ═══════════════════════════════════════════ */
+function clearHint() {
+  if (hintCell && hintCell.el) {
+    hintCell.el.style.outline = "";
+    hintCell.el.style.outlineOffset = "";
+  }
+  hintCell = null;
+  clearTimeout(hintTimeout);
+}
+
+window.showHint = function() {
+  clearHint();
+  // Find a cell not in correct rotation
+  for (let r=0;r<gridSize;r++) {
+    for (let c=0;c<gridSize;c++) {
+      if (grid[r][c].rotation !== grid[r][c].correctRotation) {
+        hintCell = grid[r][c];
+        hintCell.el.style.outline = "2px solid var(--warning)";
+        hintCell.el.style.outlineOffset = "2px";
+        // Pulse effect
+        let blinks = 0;
+        const blinkInterval = setInterval(() => {
+          hintCell.el.style.outline = blinks % 2 === 0 ? "2px solid transparent" : "2px solid var(--warning)";
+          blinks++;
+          if (blinks > 10) { clearInterval(blinkInterval); }
+        }, 300);
+        hintTimeout = setTimeout(() => {
+          clearInterval(blinkInterval);
+          clearHint();
+        }, 4000);
+        showToast("Hint: highlighted pipe needs to turn");
+        score = Math.max(0, score - 25);
+        $("score").textContent = score;
+        return;
+      }
+    }
+  }
+  showToast("All pipes look correct already!");
+  clearHint();
+};
+
+/* ═══════════════════════════════════════════
+   SHARE
+   ═══════════════════════════════════════════ */
+window.shareResult = function() {
+  const conn = computeConnected();
+  let totalConnected = 0;
+  for (let r=0;r<gridSize;r++) for(let c=0;c<gridSize;c++) if(conn[r][c]) totalConnected++;
+  const pct = Math.round((totalConnected/(gridSize*gridSize))*100);
+  const mins = Math.floor(timerSec/60);
+  const secs = timerSec%60;
+  const text = [
+    `🔧 Pipe Puzzle`,
+    `Level ${level} | ${gridSize}x${gridSize}`,
+    `Score: ${score} | Moves: ${moves} | Time: ${mins}:${secs.toString().padStart(2,"0")}`,
+    `Connected: ${pct}%`,
+    `Can you do better?`,
+  ].join("\n");
+
+  if (navigator.share) {
+    navigator.share({ title: "Pipe Puzzle Score", text }).catch(()=>{});
+  } else {
+    navigator.clipboard.writeText(text).then(() => {
+      showToast("Score copied to clipboard!");
+    }).catch(() => {
+      // Fallback: create temp input
+      const ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta);
+      ta.select(); document.execCommand("copy");
+      document.body.removeChild(ta);
+      showToast("Score copied to clipboard!");
+    });
+  }
+};
+
+/* ═══════════════════════════════════════════
+   CONFETTI
+   ═══════════════════════════════════════════ */
+function launchConfetti() {
+  const canvas = $("confetti");
+  const ctx = canvas.getContext("2d");
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  const colors = ["#38bdf8","#22c55e","#f59e0b","#ef4444","#a78bfa","#ec4899","#facc15"];
+  const particles = [];
+
+  for (let i=0; i<150; i++) {
+    particles.push({
+      x: Math.random()*canvas.width,
+      y: Math.random()*canvas.height - canvas.height,
+      w: Math.random()*8+4,
+      h: Math.random()*6+3,
+      color: colors[Math.floor(Math.random()*colors.length)],
+      vy: Math.random()*3+2,
+      vx: (Math.random()-0.5)*2,
+      rot: Math.random()*360,
+      vr: (Math.random()-0.5)*8,
+      opacity: 1,
+    });
+  }
+
+  let frame = 0;
+  function animate() {
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    let alive = false;
+    particles.forEach(p => {
+      if (p.opacity <= 0) return;
+      alive = true;
+      p.y += p.vy;
+      p.x += p.vx;
+      p.rot += p.vr;
+      if (frame > 60) p.opacity -= 0.01;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.opacity);
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot * Math.PI/180);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.w/2, -p.h/2, p.w, p.h);
+      ctx.restore();
+    });
+    frame++;
+    if (alive && frame < 200) requestAnimationFrame(animate);
+    else ctx.clearRect(0,0,canvas.width,canvas.height);
+  }
+  animate();
+}
+
+/* ═══════════════════════════════════════════
+   INIT
+   ═══════════════════════════════════════════ */
+window.addEventListener("resize", () => {
+  const canvas = $("confetti");
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+});
+
+generatePuzzle(gridSize);
+renderBoard();
+startTimer();
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LogiTrack Pro - Route Tracking</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'neon-blue': '#00f3ff',
+                        'neon-green': '#0aff00',
+                        'neon-orange': '#ff9d00',
+                        'neon-red': '#ff0055',
+                        'dark-bg': '#0a0f1e',
+                        'panel-bg': '#111827',
+                        'panel-border': '#1f2937'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap');
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0a0f1e;
+            color: #e5e7eb;
+            overflow: hidden;
+        }
+
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1f2937;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #4b5563;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #6b7280;
+        }
+
+        /* Animations */
+        @keyframes pulse-glow {
+            0%, 100% { box-shadow: 0 0 5px currentColor, 0 0 10px currentColor; }
+            50% { box-shadow: 0 0 15px currentColor, 0 0 25px currentColor; }
+        }
+
+        @keyframes slide-in {
+            from { transform: translateX(-100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        @keyframes fade-in {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes scan-line {
+            0% { top: 0; }
+            100% { top: 100%; }
+        }
+
+        @keyframes route-pulse {
+            0%, 100% { stroke-opacity: 0.6; }
+            50% { stroke-opacity: 1; }
+        }
+
+        @keyframes truck-move {
+            0% { offset-distance: 0%; }
+            100% { offset-distance: 100%; }
+        }
+
+        .animate-slide-in {
+            animation: slide-in 0.3s ease-out;
+        }
+
+        .animate-fade-in {
+            animation: fade-in 0.2s ease-out;
+        }
+
+        /* Status indicators */
+        .status-in-transit {
+            color: #00f3ff;
+            animation: pulse-glow 2s ease-in-out infinite;
+        }
+
+        .status-delivered {
+            color: #0aff00;
+        }
+
+        .status-delayed {
+            color: #ff0055;
+            animation: pulse-glow 1.5s ease-in-out infinite;
+        }
+
+        .status-pending {
+            color: #ff9d00;
+        }
+
+        /* Glass effect */
+        .glass-panel {
+            background: rgba(17, 24, 39, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(75, 85, 99, 0.3);
+        }
+
+        /* Route line styles */
+        .route-line {
+            fill: none;
+            stroke-width: 3;
+            stroke-linecap: round;
+            transition: all 0.3s ease;
+        }
+
+        .route-line.in-transit {
+            stroke: #00f3ff;
+            stroke-dasharray: 8 4;
+            animation: dash 20s linear infinite;
+        }
+
+        .route-line.delivered {
+            stroke: #0aff00;
+        }
+
+        .route-line.delayed {
+            stroke: #ff0055;
+            stroke-dasharray: 5 5;
+            animation: dash 10s linear infinite;
+        }
+
+        @keyframes dash {
+            to { stroke-dashoffset: -100; }
+        }
+
+        /* Map marker styles */
+        .map-marker {
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .map-marker:hover {
+            transform: scale(1.2);
+        }
+
+        .map-marker.active {
+            filter: drop-shadow(0 0 10px currentColor);
+        }
+
+        /* Timeline styles */
+        .timeline-item {
+            position: relative;
+            padding-left: 24px;
+        }
+
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 8px;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: currentColor;
+        }
+
+        .timeline-item::after {
+            content: '';
+            position: absolute;
+            left: 4px;
+            top: 20px;
+            width: 2px;
+            height: calc(100% - 12px);
+            background: #374151;
+        }
+
+        .timeline-item:last-child::after {
+            display: none;
+        }
+
+        /* Map container */
+        #map-container {
+            position: relative;
+            overflow: hidden;
+            background: linear-gradient(135deg, #0a1628 0%, #0f172a 100%);
+        }
+
+        /* Grid overlay */
+        .grid-overlay {
+            position: absolute;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(0, 243, 255, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 243, 255, 0.03) 1px, transparent 1px);
+            background-size: 50px 50px;
+            pointer-events: none;
+        }
+
+        /* Vehicle marker */
+        .vehicle-marker {
+            filter: drop-shadow(0 0 8px currentColor);
+            transition: all 0.5s ease;
+        }
+
+        /* Scan effect */
+        .scan-effect {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, #00f3ff, transparent);
+            animation: scan-line 3s linear infinite;
+            pointer-events: none;
+            opacity: 0.5;
+        }
+
+        /* Button effects */
+        .btn-glow {
+            transition: all 0.2s ease;
+        }
+
+        .btn-glow:hover {
+            box-shadow: 0 0 15px currentColor;
+        }
+
+        /* Custom checkbox */
+        .custom-checkbox {
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border: 2px solid #4b5563;
+            border-radius: 4px;
+            cursor: pointer;
+            position: relative;
+            transition: all 0.2s;
+        }
+
+        .custom-checkbox:checked {
+            background: #00f3ff;
+            border-color: #00f3ff;
+        }
+
+        .custom-checkbox:checked::after {
+            content: '✓';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #0a0f1e;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        /* Waybill card */
+        .waybill-card {
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+
+        .waybill-card:hover {
+            background: rgba(55, 65, 81, 0.5);
+            transform: translateX(4px);
+        }
+
+        .waybill-card.active {
+            background: rgba(0, 243, 255, 0.1);
+            border-left: 3px solid #00f3ff;
+        }
+
+        /* Tooltip */
+        .map-tooltip {
+            position: absolute;
+            background: rgba(17, 24, 39, 0.95);
+            border: 1px solid #374151;
+            border-radius: 6px;
+            padding: 8px 12px;
+            font-size: 12px;
+            pointer-events: none;
+            z-index: 1000;
+            white-space: nowrap;
+        }
+
+        /* Loading shimmer */
+        @keyframes shimmer {
+            0% { background-position: -200% 0; }
+            100% { background-position: 200% 0; }
+        }
+
+        .shimmer {
+            background: linear-gradient(90deg, #1f2937 25%, #374151 50%, #1f2937 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.5s infinite;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col">
+    <!-- Header -->
+    <header class="h-16 glass-panel flex items-center justify-between px-6 z-50">
+        <div class="flex items-center gap-4">
+            <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-neon-blue to-blue-600 flex items-center justify-center">
+                <i class="fas fa-truck-fast text-white text-lg"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold text-white">LogiTrack <span class="text-neon-blue">Pro</span></h1>
+                <p class="text-xs text-gray-400">Route Tracking System v2.4</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-6">
+            <!-- Quick stats -->
+            <div class="flex gap-6 text-sm">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-neon-blue animate-pulse"></span>
+                    <span class="text-gray-400">In Transit:</span>
+                    <span class="font-semibold text-white mono" id="stat-in-transit">0</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-neon-green"></span>
+                    <span class="text-gray-400">Delivered:</span>
+                    <span class="font-semibold text-white mono" id="stat-delivered">0</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-neon-red animate-pulse"></span>
+                    <span class="text-gray-400">Delayed:</span>
+                    <span class="font-semibold text-white mono" id="stat-delayed">0</span>
+                </div>
+            </div>
+
+            <!-- Actions -->
+            <div class="flex items-center gap-3">
+                <button onclick="refreshData()" class="btn-glow px-4 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-sm flex items-center gap-2 transition-colors">
+                    <i class="fas fa-sync-alt" id="refresh-icon"></i>
+                    <span>Refresh</span>
+                </button>
+                <button onclick="simulateRoute()" class="btn-glow px-4 py-2 rounded-lg bg-gradient-to-r from-neon-blue to-blue-600 text-white text-sm font-medium flex items-center gap-2">
+                    <i class="fas fa-play"></i>
+                    <span>Simulate</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="flex-1 flex overflow-hidden">
+        <!-- Left Panel - Waybill List -->
+        <aside class="w-96 glass-panel border-r border-panel-border flex flex-col">
+            <!-- Search & Filters -->
+            <div class="p-4 border-b border-panel-border">
+                <div class="relative mb-4">
+                    <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-500"></i>
+                    <input
+                        type="text"
+                        id="search-input"
+                        placeholder="Search waybill, route, or location..."
+                        class="w-full pl-10 pr-4 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-sm focus:outline-none focus:border-neon-blue focus:ring-1 focus:ring-neon-blue transition-all"
+                        oninput="filterWaybills()"
+                    >
+                </div>
+
+                <div class="flex items-center justify-between">
+                    <span class="text-xs text-gray-400 uppercase tracking-wider font-semibold">Filters</span>
+                    <button onclick="clearFilters()" class="text-xs text-neon-blue hover:underline">Clear all</button>
+                </div>
+
+                <div class="flex flex-wrap gap-2 mt-2">
+                    <label class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-800 border border-gray-700 cursor-pointer hover:border-neon-blue transition-colors">
+                        <input type="checkbox" class="custom-checkbox" value="in-transit" onchange="filterWaybills()" checked>
+                        <span class="text-xs">In Transit</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-800 border border-gray-700 cursor-pointer hover:border-neon-green transition-colors">
+                        <input type="checkbox" class="custom-checkbox" value="delivered" onchange="filterWaybills()" checked>
+                        <span class="text-xs">Delivered</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-800 border border-gray-700 cursor-pointer hover:border-neon-red transition-colors">
+                        <input type="checkbox" class="custom-checkbox" value="delayed" onchange="filterWaybills()" checked>
+                        <span class="text-xs">Delayed</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-800 border border-gray-700 cursor-pointer hover:border-neon-orange transition-colors">
+                        <input type="checkbox" class="custom-checkbox" value="pending" onchange="filterWaybills()" checked>
+                        <span class="text-xs">Pending</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Waybill List -->
+            <div class="flex-1 overflow-y-auto" id="waybill-list">
+                <!-- Waybill cards will be inserted here -->
+            </div>
+
+            <!-- List Footer -->
+            <div class="p-3 border-t border-panel-border text-center">
+                <span class="text-xs text-gray-500">
+                    Showing <span class="text-white font-medium" id="showing-count">0</span> of <span class="text-white font-medium" id="total-count">0</span> waybills
+                </span>
+            </div>
+        </aside>
+
+        <!-- Center/Right - Map & Details -->
+        <main class="flex-1 flex flex-col relative">
+            <!-- Map Controls -->
+            <div class="absolute top-4 right-4 z-40 flex flex-col gap-2">
+                <div class="glass-panel rounded-lg p-1.5 flex flex-col gap-1">
+                    <button onclick="resetMapView()" class="w-9 h-9 rounded bg-gray-800 hover:bg-gray-700 flex items-center justify-center text-gray-400 hover:text-white transition-colors" title="Reset View">
+                        <i class="fas fa-compress-arrows-alt"></i>
+                    </button>
+                    <button onclick="zoomIn()" class="w-9 h-9 rounded bg-gray-800 hover:bg-gray-700 flex items-center justify-center text-gray-400 hover:text-white transition-colors" title="Zoom In">
+                        <i class="fas fa-plus"></i>
+                    </button>
+                    <button onclick="zoomOut()" class="w-9 h-9 rounded bg-gray-800 hover:bg-gray-700 flex items-center justify-center text-gray-400 hover:text-white transition-colors" title="Zoom Out">
+                        <i class="fas fa-minus"></i>
+                    </button>
+                </div>
+
+                <div class="glass-panel rounded-lg p-1.5 flex flex-col gap-1">
+                    <button onclick="toggleLayer('traffic')" class="w-9 h-9 rounded bg-gray-800 hover:bg-gray-700 flex items-center justify-center text-gray-400 hover:text-white transition-colors" title="Traffic Layer">
+                        <i class="fas fa-traffic-light"></i>
+                    </button>
+                    <button onclick="toggleLayer('satellite')" class="w-9 h-9 rounded bg-gray-800 hover:bg-gray-700 flex items-center justify-center text-gray-400 hover:text-white transition-colors" title="Satellite View">
+                        <i class="fas fa-satellite"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Map Container -->
+            <div id="map-container" class="flex-1 relative">
+                <div class="grid-overlay"></div>
+                <div class="scan-effect"></div>
+
+                <!-- SVG Map -->
+                <svg id="route-map" class="w-full h-full" preserveAspectRatio="xMidYMid slice">
+                    <defs>
+                        <!-- Gradient definitions -->
+                        <linearGradient id="route-gradient-in-transit" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#00f3ff;stop-opacity:0.2" />
+                            <stop offset="50%" style="stop-color:#00f3ff;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#00f3ff;stop-opacity:0.2" />
+                        </linearGradient>
+                        <linearGradient id="route-gradient-delivered" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#0aff00;stop-opacity:0.5" />
+                            <stop offset="100%" style="stop-color:#0aff00;stop-opacity:1" />
+                        </linearGradient>
+                        <filter id="glow">
+                            <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <!-- Map background elements -->
+                    <g id="map-background"></g>
+
+                    <!-- Routes layer -->
+                    <g id="routes-layer"></g>
+
+                    <!-- Nodes layer -->
+                    <g id="nodes-layer"></g>
+
+                    <!-- Vehicles layer -->
+                    <g id="vehicles-layer"></g>
+                </svg>
+
+                <!-- Map Legend -->
+                <div class="absolute bottom-4 left-4 glass-panel rounded-lg p-3">
+                    <div class="text-xs font-semibold text-gray-400 mb-2 uppercase tracking-wider">Legend</div>
+                    <div class="space-y-1.5">
+                        <div class="flex items-center gap-2">
+                            <span class="w-3 h-3 rounded-full bg-neon-blue"></span>
+                            <span class="text-xs text-gray-300">In Transit</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-3 h-3 rounded-full bg-neon-green"></span>
+                            <span class="text-xs text-gray-300">Delivered</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-3 h-3 rounded-full bg-neon-red"></span>
+                            <span class="text-xs text-gray-300">Delayed</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-3 h-3 rounded-full bg-neon-orange"></span>
+                            <span class="text-xs text-gray-300">Pending</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bottom Panel - Route Details -->
+            <div id="details-panel" class="h-72 glass-panel border-t border-panel-border hidden">
+                <div class="h-full flex">
+                    <!-- Route Info -->
+                    <div class="w-80 p-4 border-r border-panel-border overflow-y-auto">
+                        <div class="flex items-start justify-between mb-3">
+                            <div>
+                                <h3 class="text-lg font-bold text-white" id="detail-waybill-id">-</h3>
+                                <p class="text-xs text-gray-400" id="detail-route-name">-</p>
+                            </div>
+                            <span class="px-2 py-1 rounded text-xs font-medium" id="detail-status">-</span>
+                        </div>
+
+                        <div class="space-y-3">
+                            <div class="flex justify-between text-sm">
+                                <span class="text-gray-400">Driver</span>
+                                <span class="text-white" id="detail-driver">-</span>
+                            </div>
+                            <div class="flex justify-between text-sm">
+                                <span class="text-gray-400">Vehicle</span>
+                                <span class="text-white mono" id="detail-vehicle">-</span>
+                            </div>
+                            <div class="flex justify-between text-sm">
+                                <span class="text-gray-400">Departure</span>
+                                <span class="text-white mono" id="detail-departure">-</span>
+                            </div>
+                            <div class="flex justify-between text-sm">
+                                <span class="text-gray-400">ETA</span>
+                                <span class="text-white mono" id="detail-eta">-</span>
+                            </div>
+                            <div class="flex justify-between text-sm">
+                                <span class="text-gray-400">Progress</span>
+                                <span class="text-neon-blue font-semibold mono" id="detail-progress">-</span>
+                            </div>
+                        </div>
+
+                        <!-- Progress Bar -->
+                        <div class="mt-4">
+                            <div class="h-2 bg-gray-700 rounded-full overflow-hidden">
+                                <div id="detail-progress-bar" class="h-full bg-gradient-to-r from-neon-blue to-blue-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Timeline -->
+                    <div class="flex-1 p-4 overflow-y-auto">
+                        <h4 class="text-sm font-semibold text-gray-300 mb-3 uppercase tracking-wider">Route Timeline</h4>
+                        <div id="detail-timeline" class="space-y-4">
+                            <!-- Timeline items will be inserted here -->
+                        </div>
+                    </div>
+
+                    <!-- Node Details -->
+                    <div class="w-72 p-4 border-l border-panel-border overflow-y-auto" id="node-details">
+                        <div class="text-center text-gray-500 py-8">
+                            <i class="fas fa-map-marker-alt text-3xl mb-2 opacity-50"></i>
+                            <p class="text-sm">Click a node on the map<br>to view details</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="toast" class="fixed bottom-4 right-4 glass-panel rounded-lg p-4 transform translate-y-20 opacity-0 transition-all duration-300 z-50 max-w-sm">
+        <div class="flex items-start gap-3">
+            <div id="toast-icon" class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"></div>
+            <div>
+                <h4 class="font-semibold text-white text-sm" id="toast-title"></h4>
+                <p class="text-xs text-gray-400 mt-0.5" id="toast-message"></p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Data Generation
+        const cities = [
+            { name: 'Los Angeles', x: 100, y: 300 },
+            { name: 'San Francisco', x: 80, y: 200 },
+            { name: 'Las Vegas', x: 180, y: 280 },
+            { name: 'Phoenix', x: 220, y: 350 },
+            { name: 'Denver', x: 350, y: 250 },
+            { name: 'Dallas', x: 500, y: 380 },
+            { name: 'Houston', x: 520, y: 420 },
+            { name: 'Chicago', x: 600, y: 200 },
+            { name: 'Miami', x: 750, y: 480 },
+            { name: 'New York', x: 850, y: 220 },
+            { name: 'Boston', x: 900, y: 180 },
+            { name: 'Seattle', x: 100, y: 100 },
+            { name: 'Portland', x: 90, y: 140 },
+            { name: 'Atlanta', x: 700, y: 350 },
+            { name: 'Detroit', x: 680, y: 220 }
+        ];
+
+        const drivers = [
+            'John Smith', 'Maria Garcia', 'David Chen', 'Sarah Johnson',
+            'Michael Brown', 'Emily Davis', 'Robert Wilson', 'Lisa Anderson'
+        ];
+
+        const vehicles = [
+            'TRK-2847', 'TRK-9152', 'TRK-6634', 'TRK-4481',
+            'TRK-7293', 'TRK-5567', 'TRK-8821', 'TRK-3345'
+        ];
+
+        const statuses = ['in-transit', 'delivered', 'delayed', 'pending'];
+
+        let waybills = [];
+        let selectedWaybill = null;
+        let selectedNode = null;
+        let mapScale = 1;
+        let mapOffsetX = 0;
+        let mapOffsetY = 0;
+        let isDragging = false;
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+        let animationId = null;
+
+        // Generate random waybills
+        function generateWaybills(count = 20) {
+            waybills = [];
+            for (let i = 0; i < count; i++) {
+                const origin = cities[Math.floor(Math.random() * cities.length)];
+                let destination = cities[Math.floor(Math.random() * cities.length)];
+                while (destination.name === origin.name) {
+                    destination = cities[Math.floor(Math.random() * cities.length)];
+                }
+
+                const status = statuses[Math.floor(Math.random() * statuses.length)];
+                const progress = status === 'delivered' ? 100 : status === 'pending' ? 0 : Math.floor(Math.random() * 80) + 10;
+
+                // Generate intermediate nodes
+                const nodes = generateRouteNodes(origin, destination, status, progress);
+
+                waybills.push({
+                    id: `WB-${10000 + i}`,
+                    origin: origin.name,
+                    destination: destination.name,
+                    originCoord: origin,
+                    destinationCoord: destination,
+                    status: status,
+                    driver: drivers[Math.floor(Math.random() * drivers.length)],
+                    vehicle: vehicles[Math.floor(Math.random() * vehicles.length)],
+                    departure: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000),
+                    eta: new Date(Date.now() + Math.random() * 5 * 24 * 60 * 60 * 1000),
+                    progress: progress,
+                    nodes: nodes,
+                    delayReason: status === 'delayed' ? ['Weather conditions', 'Traffic congestion', 'Mechanical issue', 'Customs clearance'][Math.floor(Math.random() * 4)] : null
+                });
+            }
+            updateStats();
+        }
+
+        function generateRouteNodes(origin, destination, status, progress) {
+            const nodes = [
+                {
+                    id: 'start',
+                    name: origin.name,
+                    type: 'origin',
+                    coord: origin,
+                    status: 'completed',
+                    time: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+                }
+            ];
+
+            // Add intermediate waypoints
+            const waypointCount = Math.floor(Math.random() * 3) + 2;
+            const dx = (destination.x - origin.x) / (waypointCount + 1);
+            const dy = (destination.y - origin.y) / (waypointCount + 1);
+
+            for (let i = 1; i <= waypointCount; i++) {
+                const varianceX = (Math.random() - 0.5) * 60;
+                const varianceY = (Math.random() - 0.5) * 60;
+
+                const nodeProgress = (i / (waypointCount + 1)) * 100;
+                let nodeStatus = 'pending';
+                if (progress > nodeProgress) nodeStatus = 'completed';
+                else if (progress >= nodeProgress - 10 && progress <= nodeProgress + 10) nodeStatus = 'active';
+
+                const cityNames = ['Distribution Center', 'Transit Hub', 'Checkpoint', 'Rest Stop', 'Fuel Station'];
+
+                nodes.push({
+                    id: `wp-${i}`,
+                    name: `${cityNames[Math.floor(Math.random() * cityNames.length)]} ${i}`,
+                    type: 'waypoint',
+                    coord: {
+                        x: origin.x + dx * i + varianceX,
+                        y: origin.y + dy * i + varianceY
+                    },
+                    status: nodeStatus,
+                    time: new Date(Date.now() - (7 - i) * 24 * 60 * 60 * 1000)
+                });
+            }
+
+            nodes.push({
+                id: 'end',
+                name: destination.name,
+                type: 'destination',
+                coord: destination,
+                status: progress === 100 ? 'completed' : 'pending',
+                time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
+            });
+
+            return nodes;
+        }
+
+        function updateStats() {
+            const counts = {
+                'in-transit': waybills.filter(w => w.status === 'in-transit').length,
+                'delivered': waybills.filter(w => w.status === 'delivered').length,
+                'delayed': waybills.filter(w => w.status === 'delayed').length
+            };
+
+            document.getElementById('stat-in-transit').textContent = counts['in-transit'];
+            document.getElementById('stat-delivered').textContent = counts['delivered'];
+            document.getElementById('stat-delayed').textContent = counts['delayed'];
+        }
+
+        // Render waybill list
+        function renderWaybillList() {
+            const searchTerm = document.getElementById('search-input').value.toLowerCase();
+            const checkedStatuses = Array.from(document.querySelectorAll('.custom-checkbox:checked')).map(cb => cb.value);
+
+            const filtered = waybills.filter(w => {
+                const matchesSearch =
+                    w.id.toLowerCase().includes(searchTerm) ||
+                    w.origin.toLowerCase().includes(searchTerm) ||
+                    w.destination.toLowerCase().includes(searchTerm) ||
+                    w.driver.toLowerCase().includes(searchTerm);
+                const matchesStatus = checkedStatuses.includes(w.status);
+                return matchesSearch && matchesStatus;
+            });
+
+            const listContainer = document.getElementById('waybill-list');
+            listContainer.innerHTML = '';
+
+            filtered.forEach(waybill => {
+                const card = document.createElement('div');
+                card.className = `waybill-card p-4 border-b border-panel-border ${selectedWaybill?.id === waybill.id ? 'active' : ''}`;
+                card.onclick = () => selectWaybill(waybill);
+
+                const statusColors = {
+                    'in-transit': 'text-neon-blue',
+                    'delivered': 'text-neon-green',
+                    'delayed': 'text-neon-red',
+                    'pending': 'text-neon-orange'
+                };
+
+                const statusIcons = {
+                    'in-transit': 'fa-truck-moving',
+                    'delivered': 'fa-check-circle',
+                    'delayed': 'fa-exclamation-triangle',
+                    'pending': 'fa-clock'
+                };
+
+                card.innerHTML = `
+                    <div class="flex items-start justify-between mb-2">
+                        <span class="mono text-sm font-semibold text-white">${waybill.id}</span>
+                        <i class="fas ${statusIcons[waybill.status]} ${statusColors[waybill.status]} ${waybill.status === 'in-transit' || waybill.status === 'delayed' ? 'animate-pulse' : ''}"></i>
+                    </div>
+                    <div class="flex items-center gap-2 text-xs text-gray-400 mb-2">
+                        <span>${waybill.origin}</span>
+                        <i class="fas fa-arrow-right text-gray-600"></i>
+                        <span>${waybill.destination}</span>
+                    </div>
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="text-gray-500">${waybill.vehicle}</span>
+                        <span class="mono ${statusColors[waybill.status]}">${waybill.progress}%</span>
+                    </div>
+                    <div class="mt-2 h-1 bg-gray-800 rounded-full overflow-hidden">
+                        <div class="h-full ${waybill.status === 'delayed' ? 'bg-neon-red' : waybill.status === 'delivered' ? 'bg-neon-green' : 'bg-neon-blue'} rounded-full"
+                             style="width: ${waybill.progress}%"></div>
+                    </div>
+                `;
+
+                listContainer.appendChild(card);
+            });
+
+            document.getElementById('showing-count').textContent = filtered.length;
+            document.getElementById('total-count').textContent = waybills.length;
+        }
+
+        function filterWaybills() {
+            renderWaybillList();
+        }
+
+        function clearFilters() {
+            document.getElementById('search-input').value = '';
+            document.querySelectorAll('.custom-checkbox').forEach(cb => cb.checked = true);
+            filterWaybills();
+        }
+
+        // Select waybill
+        function selectWaybill(waybill) {
+            selectedWaybill = waybill;
+            selectedNode = null;
+            renderWaybillList();
+            renderMap();
+            showDetails(waybill);
+        }
+
+        // Show details panel
+        function showDetails(waybill) {
+            const panel = document.getElementById('details-panel');
+            panel.classList.remove('hidden');
+
+            document.getElementById('detail-waybill-id').textContent = waybill.id;
+            document.getElementById('detail-route-name').textContent = `${waybill.origin} → ${waybill.destination}`;
+
+            const statusEl = document.getElementById('detail-status');
+            statusEl.textContent = waybill.status.replace('-', ' ').toUpperCase();
+            statusEl.className = `px-2 py-1 rounded text-xs font-medium ${
+                waybill.status === 'in-transit' ? 'bg-neon-blue/20 text-neon-blue' :
+                waybill.status === 'delivered' ? 'bg-neon-green/20 text-neon-green' :
+                waybill.status === 'delayed' ? 'bg-neon-red/20 text-neon-red' :
+                'bg-neon-orange/20 text-neon-orange'
+            }`;
+
+            document.getElementById('detail-driver').textContent = waybill.driver;
+            document.getElementById('detail-vehicle').textContent = waybill.vehicle;
+            document.getElementById('detail-departure').textContent = formatDate(waybill.departure);
+            document.getElementById('detail-eta').textContent = formatDate(waybill.eta);
+            document.getElementById('detail-progress').textContent = `${waybill.progress}%`;
+            document.getElementById('detail-progress-bar').style.width = `${waybill.progress}%`;
+
+            // Render timeline
+            const timelineContainer = document.getElementById('detail-timeline');
+            timelineContainer.innerHTML = '';
+
+            waybill.nodes.forEach((node, index) => {
+                const item = document.createElement('div');
+                item.className = `timeline-item ${
+                    node.status === 'completed' ? 'text-neon-green' :
+                    node.status === 'active' ? 'text-neon-blue' :
+                    'text-gray-500'
+                }`;
+
+                item.innerHTML = `
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-sm font-medium ${node.status === 'active' ? 'text-white' : ''}">${node.name}</p>
+                            <p class="text-xs text-gray-500 mt-0.5">${node.type === 'origin' ? 'Origin' : node.type === 'destination' ? 'Destination' : 'Checkpoint'}</p>
+                        </div>
+                        <span class="text-xs mono">${formatDate(node.time)}</span>
+                    </div>
+                `;
+
+                timelineContainer.appendChild(item);
+            });
+
+            // Reset node details
+            document.getElementById('node-details').innerHTML = `
+                <div class="text-center text-gray-500 py-8">
+                    <i class="fas fa-map-marker-alt text-3xl mb-2 opacity-50"></i>
+                    <p class="text-sm">Click a node on the map<br>to view details</p>
+                </div>
+            `;
+        }
+
+        function formatDate(date) {
+            return new Date(date).toLocaleString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        // Render map
+        function renderMap() {
+            const svg = document.getElementById('route-map');
+            const routesLayer = document.getElementById('routes-layer');
+            const nodesLayer = document.getElementById('nodes-layer');
+            const vehiclesLayer = document.getElementById('vehicles-layer');
+            const bgLayer = document.getElementById('map-background');
+
+            routesLayer.innerHTML = '';
+            nodesLayer.innerHTML = '';
+            vehiclesLayer.innerHTML = '';
+            bgLayer.innerHTML = '';
+
+            // Draw city markers
+            cities.forEach(city => {
+                const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                circle.setAttribute('cx', city.x);
+                circle.setAttribute('cy', city.y);
+                circle.setAttribute('r', 4);
+                circle.setAttribute('fill', '#374151');
+                circle.setAttribute('opacity', '0.5');
+                bgLayer.appendChild(circle);
+
+                const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text.setAttribute('x', city.x);
+                text.setAttribute('y', city.y + 15);
+                text.setAttribute('text-anchor', 'middle');
+                text.setAttribute('fill', '#6b7280');
+                text.setAttribute('font-size', '9');
+                text.setAttribute('font-family', 'Inter, sans-serif');
+                text.textContent = city.name;
+                bgLayer.appendChild(text);
+            });
+
+            if (!selectedWaybill) {
+                // Draw all routes in summary view
+                waybills.forEach(waybill => {
+                    drawRouteLine(waybill, routesLayer, true);
+                });
+                return;
+            }
+
+            // Draw selected route in detail
+            const waybill = selectedWaybill;
+
+            // Draw route line
+            const path = drawRouteLine(waybill, routesLayer, false);
+
+            // Draw nodes
+            waybill.nodes.forEach((node, index) => {
+                const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                g.setAttribute('class', 'map-marker');
+                g.onclick = () => selectNode(node);
+
+                // Node circle
+                const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                circle.setAttribute('cx', node.coord.x);
+                circle.setAttribute('cy', node.coord.y);
+                circle.setAttribute('r', node.status === 'active' ? 10 : 7);
+                circle.setAttribute('fill', node.status === 'completed' ? '#0aff00' : node.status === 'active' ? '#00f3ff' : '#374151');
+                circle.setAttribute('stroke', '#0a0f1e');
+                circle.setAttribute('stroke-width', '2');
+
+                if (node.status === 'active') {
+                    circle.setAttribute('filter', 'url(#glow)');
+
+                    // Pulse ring for active node
+                    const pulseRing = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                    pulseRing.setAttribute('cx', node.coord.x);
+                    pulseRing.setAttribute('cy', node.coord.y);
+                    pulseRing.setAttribute('r', 15);
+                    pulseRing.setAttribute('fill', 'none');
+                    pulseRing.setAttribute('stroke', '#00f3ff');
+                    pulseRing.setAttribute('stroke-width', '1');
+                    pulseRing.setAttribute('opacity', '0.5');
+                    pulseRing.setAttribute('class', 'animate-pulse');
+                    g.appendChild(pulseRing);
+                }
+
+                g.appendChild(circle);
+
+                // Node label
+                const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                label.setAttribute('x', node.coord.x);
+                label.setAttribute('y', node.coord.y - 15);
+                label.setAttribute('text-anchor', 'middle');
+                label.setAttribute('fill', node.status === 'active' ? '#ffffff' : '#9ca3af');
+                label.setAttribute('font-size', '10');
+                label.setAttribute('font-weight', node.status === 'active' ? '600' : '400');
+                label.textContent = node.name;
+                g.appendChild(label);
+
+                nodesLayer.appendChild(g);
+            });
+
+            // Draw vehicle if in transit
+            if (waybill.status === 'in-transit' || waybill.status === 'delayed') {
+                drawVehicle(waybill, path, vehiclesLayer);
+            }
+        }
+
+        function drawRouteLine(waybill, container, isSummary) {
+            const nodes = isSummary ? [waybill.originCoord, waybill.destinationCoord] : waybill.nodes;
+
+            let pathData = '';
+            nodes.forEach((node, index) => {
+                const coord = isSummary ? node : node.coord;
+                if (index === 0) {
+                    pathData += `M ${coord.x} ${coord.y}`;
+                } else {
+                    // Create curved path
+                    const prev = isSummary ? nodes[index - 1] : nodes[index - 1].coord;
+                    const midX = (prev.x + coord.x) / 2;
+                    pathData += ` Q ${midX} ${prev.y} ${coord.x} ${coord.y}`;
+                }
+            });
+
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('d', pathData);
+            path.setAttribute('class', `route-line ${waybill.status}`);
+
+            if (isSummary) {
+                path.setAttribute('stroke-width', '1');
+                path.setAttribute('opacity', '0.3');
+            }
+
+            container.appendChild(path);
+            return path;
+        }
+
+        function drawVehicle(waybill, path, container) {
+            const progress = waybill.progress / 100;
+            const pathLength = path.getTotalLength();
+            const point = path.getPointAtLength(pathLength * progress);
+
+            // Calculate angle for rotation
+            const nextPoint = path.getPointAtLength(Math.min(pathLength * progress + 1, pathLength));
+            const angle = Math.atan2(nextPoint.y - point.y, nextPoint.x - point.x) * 180 / Math.PI;
+
+            const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            g.setAttribute('transform', `translate(${point.x}, ${point.y}) rotate(${angle})`);
+            g.setAttribute('class', 'vehicle-marker');
+
+            // Vehicle icon
+            const vehicleColor = waybill.status === 'delayed' ? '#ff0055' : '#00f3ff';
+
+            // Glow effect
+            const glow = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            glow.setAttribute('r', 15);
+            glow.setAttribute('fill', vehicleColor);
+            glow.setAttribute('opacity', '0.2');
+            glow.setAttribute('class', 'animate-pulse');
+            g.appendChild(glow);
+
+            // Truck body
+            const truck = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            truck.setAttribute('d', 'M-8,-6 L8,-6 L10,-2 L10,6 L-8,6 Z');
+            truck.setAttribute('fill', vehicleColor);
+            truck.setAttribute('stroke', '#0a0f1e');
+            truck.setAttribute('stroke-width', '1');
+            g.appendChild(truck);
+
+            // Truck cab
+            const cab = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            cab.setAttribute('x', '8');
+            cab.setAttribute('y', '-4');
+            cab.setAttribute('width', '4');
+            cab.setAttribute('height', '8');
+            cab.setAttribute('fill', vehicleColor);
+            cab.setAttribute('stroke', '#0a0f1e');
+            cab.setAttribute('stroke-width', '1');
+            g.appendChild(cab);
+
+            container.appendChild(g);
+        }
+
+        function selectNode(node) {
+            selectedNode = node;
+            const container = document.getElementById('node-details');
+
+            container.innerHTML = `
+                <div class="animate-fade-in">
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="w-12 h-12 rounded-lg ${node.status === 'completed' ? 'bg-neon-green/20' : node.status === 'active' ? 'bg-neon-blue/20' : 'bg-gray-800'} flex items-center justify-center">
+                            <i class="fas ${node.type === 'origin' ? 'fa-play' : node.type === 'destination' ? 'fa-flag-checkered' : 'fa-map-pin'} ${node.status === 'completed' ? 'text-neon-green' : node.status === 'active' ? 'text-neon-blue' : 'text-gray-500'}"></i>
+                        </div>
+                        <div>
+                            <h4 class="font-semibold text-white">${node.name}</h4>
+                            <span class="text-xs px-2 py-0.5 rounded ${node.status === 'completed' ? 'bg-neon-green/20 text-neon-green' : node.status === 'active' ? 'bg-neon-blue/20 text-neon-blue' : 'bg-gray-800 text-gray-400'}">${node.status.toUpperCase()}</span>
+                        </div>
+                    </div>
+
+                    <div class="space-y-3 text-sm">
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Type</span>
+                            <span class="text-white capitalize">${node.type}</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Coordinates</span>
+                            <span class="text-white mono">${node.coord.x.toFixed(0)}, ${node.coord.y.toFixed(0)}</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Scheduled</span>
+                            <span class="text-white mono">${formatDate(node.time)}</span>
+                        </div>
+                    </div>
+
+                    ${node.status === 'active' ? `
+                        <div class="mt-4 p-3 rounded-lg bg-neon-blue/10 border border-neon-blue/30">
+                            <div class="flex items-center gap-2 text-neon-blue text-sm mb-1">
+                                <i class="fas fa-info-circle"></i>
+                                <span class="font-medium">Current Location</span>
+                            </div>
+                            <p class="text-xs text-gray-400">Vehicle is currently at this location or approaching within 10km radius.</p>
+                        </div>
+                    ` : ''}
+
+                    <div class="mt-4 pt-4 border-t border-panel-border">
+                        <button onclick="showNotification('Contacting ${node.name}...', 'Establishing communication with facility', 'info')" class="w-full py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-sm text-white transition-colors flex items-center justify-center gap-2">
+                            <i class="fas fa-phone"></i>
+                            Contact Facility
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Map controls
+        function resetMapView() {
+            mapScale = 1;
+            mapOffsetX = 0;
+            mapOffsetY = 0;
+            applyMapTransform();
+        }
+
+        function zoomIn() {
+            mapScale = Math.min(mapScale * 1.2, 3);
+            applyMapTransform();
+        }
+
+        function zoomOut() {
+            mapScale = Math.max(mapScale / 1.2, 0.5);
+            applyMapTransform();
+        }
+
+        function applyMapTransform() {
+            const svg = document.getElementById('route-map');
+            svg.style.transform = `scale(${mapScale}) translate(${mapOffsetX}px, ${mapOffsetY}px)`;
+        }
+
+        function toggleLayer(type) {
+            showNotification(`${type.charAt(0).toUpperCase() + type.slice(1)} Layer`, 'Map view updated', 'success');
+        }
+
+        // Simulation
+        function simulateRoute() {
+            if (!selectedWaybill) {
+                showNotification('No Waybill Selected', 'Please select a waybill to simulate', 'warning');
+                return;
+            }
+
+            if (selectedWaybill.status === 'delivered') {
+                showNotification('Already Delivered', 'This shipment has already been delivered', 'info');
+                return;
+            }
+
+            showNotification('Simulation Started', `Simulating route for ${selectedWaybill.id}`, 'success');
+
+            let progress = selectedWaybill.progress;
+            const interval = setInterval(() => {
+                progress += 2;
+                if (progress >= 100) {
+                    progress = 100;
+                    selectedWaybill.status = 'delivered';
+                    clearInterval(interval);
+                    showNotification('Delivery Complete', `${selectedWaybill.id} has been delivered!`, 'success');
+                }
+
+                selectedWaybill.progress = progress;
+
+                // Update node statuses
+                selectedWaybill.nodes.forEach(node => {
+                    const nodeProgress = selectedWaybill.nodes.indexOf(node) / (selectedWaybill.nodes.length - 1) * 100;
+                    if (progress > nodeProgress + 10) {
+                        node.status = 'completed';
+                    } else if (progress >= nodeProgress - 5 && progress <= nodeProgress + 5) {
+                        node.status = 'active';
+                    }
+                });
+
+                showDetails(selectedWaybill);
+                renderMap();
+                renderWaybillList();
+                updateStats();
+            }, 200);
+        }
+
+        function refreshData() {
+            const icon = document.getElementById('refresh-icon');
+            icon.classList.add('fa-spin');
+
+            setTimeout(() => {
+                generateWaybills(20);
+                renderWaybillList();
+                renderMap();
+                icon.classList.remove('fa-spin');
+                showNotification('Data Refreshed', 'Waybill data has been updated', 'success');
+            }, 1000);
+        }
+
+        // Notification system
+        function showNotification(title, message, type = 'info') {
+            const toast = document.getElementById('toast');
+            const iconEl = document.getElementById('toast-icon');
+            const titleEl = document.getElementById('toast-title');
+            const messageEl = document.getElementById('toast-message');
+
+            const icons = {
+                success: 'fa-check',
+                warning: 'fa-exclamation',
+                error: 'fa-times',
+                info: 'fa-info'
+            };
+
+            const colors = {
+                success: 'bg-neon-green text-dark-bg',
+                warning: 'bg-neon-orange text-dark-bg',
+                error: 'bg-neon-red text-white',
+                info: 'bg-neon-blue text-dark-bg'
+            };
+
+            iconEl.className = `w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${colors[type]}`;
+            iconEl.innerHTML = `<i class="fas ${icons[type]}"></i>`;
+            titleEl.textContent = title;
+            messageEl.textContent = message;
+
+            toast.classList.remove('translate-y-20', 'opacity-0');
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 4000);
+        }
+
+        // Map interaction
+        const mapContainer = document.getElementById('map-container');
+
+        mapContainer.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+            mapContainer.style.cursor = 'grabbing';
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+
+            const dx = (e.clientX - lastMouseX) / mapScale;
+            const dy = (e.clientY - lastMouseY) / mapScale;
+
+            mapOffsetX += dx;
+            mapOffsetY += dy;
+
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+
+            applyMapTransform();
+        });
+
+        document.addEventListener('mouseup', () => {
+            isDragging = false;
+            mapContainer.style.cursor = 'default';
+        });
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            generateWaybills(20);
+            renderWaybillList();
+            renderMap();
+
+            // Select first waybill by default
+            if (waybills.length > 0) {
+                selectWaybill(waybills[0]);
+            }
+        });
+    </script>
+</body>
+</html>

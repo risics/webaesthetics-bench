@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>扫雷 (Minesweeper)</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #f0f0f0;
+        }
+
+        .game-container {
+            background-color: #bdbdbd;
+            padding: 10px;
+            border-top: 3px solid #fff;
+            border-left: 3px solid #fff;
+            border-bottom: 3px solid #7b7b7b;
+            border-right: 3px solid #7b7b7b;
+            box-shadow: 2px 2px 5px rgba(0,0,0,0.3);
+            display: inline-block;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 5px 10px;
+            background-color: #bdbdbd;
+            border-top: 2px solid #7b7b7b;
+            border-left: 2px solid #7b7b7b;
+            border-bottom: 2px solid #fff;
+            border-right: 2px solid #fff;
+            margin-bottom: 10px;
+            height: 40px;
+        }
+
+        .lcd-display {
+            background-color: #000;
+            color: #ff0000;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 24px;
+            font-weight: bold;
+            padding: 2px 5px;
+            width: 60px;
+            text-align: right;
+            border-top: 2px solid #7b7b7b;
+            border-left: 2px solid #7b7b7b;
+            border-bottom: 2px solid #fff;
+            border-right: 2px solid #fff;
+        }
+
+        .reset-btn {
+            font-size: 24px;
+            cursor: pointer;
+            width: 36px;
+            height: 36px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #bdbdbd;
+            border-top: 2px solid #fff;
+            border-left: 2px solid #fff;
+            border-bottom: 2px solid #7b7b7b;
+            border-right: 2px solid #7b7b7b;
+            user-select: none;
+        }
+
+        .reset-btn:active {
+            border-top: 2px solid #7b7b7b;
+            border-left: 2px solid #7b7b7b;
+            border-bottom: 2px solid #fff;
+            border-right: 2px solid #fff;
+        }
+
+        .board {
+            display: grid;
+            background-color: #7b7b7b;
+            border-top: 3px solid #7b7b7b;
+            border-left: 3px solid #7b7b7b;
+            border-bottom: 3px solid #fff;
+            border-right: 3px solid #fff;
+            gap: 1px;
+            padding: 1px;
+        }
+
+        .cell {
+            width: 24px;
+            height: 24px;
+            background-color: #bdbdbd;
+            border-top: 2px solid #fff;
+            border-left: 2px solid #fff;
+            border-bottom: 2px solid #7b7b7b;
+            border-right: 2px solid #7b7b7b;
+            box-sizing: border-box;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .cell.revealed {
+            background-color: #bdbdbd;
+            border: 1px solid #7b7b7b;
+            cursor: default;
+        }
+
+        .cell.mine {
+            background-color: #ff0000;
+        }
+
+        .controls {
+            margin-bottom: 10px;
+            text-align: center;
+        }
+
+        select {
+            padding: 5px;
+            font-size: 14px;
+        }
+
+        /* Number colors */
+        .val-1 { color: #0000ff; }
+        .val-2 { color: #008000; }
+        .val-3 { color: #ff0000; }
+        .val-4 { color: #000080; }
+        .val-5 { color: #800000; }
+        .val-6 { color: #008080; }
+        .val-7 { color: #000000; }
+        .val-8 { color: #808080; }
+    </style>
+</head>
+<body>
+
+<div>
+    <div class="controls">
+        <label for="difficulty">难度: </label>
+        <select id="difficulty">
+            <option value="beginner">初级 (9x9, 10 雷)</option>
+            <option value="intermediate">中级 (16x16, 40 雷)</option>
+            <option value="expert">高级 (16x30, 99 雷)</option>
+        </select>
+    </div>
+
+    <div class="game-container">
+        <div class="header">
+            <div id="mine-count" class="lcd-display">010</div>
+            <div id="reset-btn" class="reset-btn">🙂</div>
+            <div id="timer" class="lcd-display">000</div>
+        </div>
+        <div id="board" class="board"></div>
+    </div>
+</div>
+
+<script>
+    const difficulties = {
+        beginner: { rows: 9, cols: 9, mines: 10 },
+        intermediate: { rows: 16, cols: 16, mines: 40 },
+        expert: { rows: 16, cols: 30, mines: 99 }
+    };
+
+    let currentDifficulty = 'beginner';
+    let rows = difficulties[currentDifficulty].rows;
+    let cols = difficulties[currentDifficulty].cols;
+    let totalMines = difficulties[currentDifficulty].mines;
+
+    let board = [];
+    let minesLocation = [];
+    let flagsCount = 0;
+    let gameOver = false;
+    let firstClick = true;
+
+    let timerInterval = null;
+    let timeElapsed = 0;
+
+    const boardElement = document.getElementById('board');
+    const mineCountElement = document.getElementById('mine-count');
+    const timerElement = document.getElementById('timer');
+    const resetBtn = document.getElementById('reset-btn');
+    const difficultySelect = document.getElementById('difficulty');
+
+    const STATES = {
+        HIDDEN: 0,
+        REVEALED: 1,
+        FLAGGED: 2,
+        QUESTION: 3
+    };
+
+    function initGame() {
+        clearInterval(timerInterval);
+        timeElapsed = 0;
+        updateTimerDisplay();
+
+        currentDifficulty = difficultySelect.value;
+        rows = difficulties[currentDifficulty].rows;
+        cols = difficulties[currentDifficulty].cols;
+        totalMines = difficulties[currentDifficulty].mines;
+
+        board = [];
+        minesLocation = [];
+        flagsCount = 0;
+        gameOver = false;
+        firstClick = true;
+        resetBtn.innerText = '🙂';
+
+        updateMineCountDisplay();
+
+        boardElement.style.gridTemplateColumns = `repeat(${cols}, 24px)`;
+        boardElement.innerHTML = '';
+
+        for (let r = 0; r < rows; r++) {
+            let row = [];
+            for (let c = 0; c < cols; c++) {
+                let cell = {
+                    r: r,
+                    c: c,
+                    isMine: false,
+                    state: STATES.HIDDEN,
+                    neighborMines: 0,
+                    element: document.createElement('div')
+                };
+
+                cell.element.classList.add('cell');
+                cell.element.addEventListener('click', () => handleLeftClick(r, c));
+                cell.element.addEventListener('contextmenu', (e) => handleRightClick(e, r, c));
+                cell.element.addEventListener('mousedown', (e) => handleMouseDown(e, r, c));
+                cell.element.addEventListener('mouseup', () => handleMouseUp());
+                cell.element.addEventListener('mouseleave', () => handleMouseUp());
+
+                boardElement.appendChild(cell.element);
+                row.push(cell);
+            }
+            board.push(row);
+        }
+    }
+
+    function placeMines(firstRow, firstCol) {
+        let minesPlaced = 0;
+        while (minesPlaced < totalMines) {
+            let r = Math.floor(Math.random() * rows);
+            let c = Math.floor(Math.random() * cols);
+
+            // Ensure first click and its surroundings are safe
+            if (!board[r][c].isMine && (Math.abs(r - firstRow) > 1 || Math.abs(c - firstCol) > 1)) {
+                board[r][c].isMine = true;
+                minesLocation.push({ r, c });
+                minesPlaced++;
+            }
+        }
+
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                if (!board[r][c].isMine) {
+                    let count = 0;
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            let nr = r + dr;
+                            let nc = c + dc;
+                            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && board[nr][nc].isMine) {
+                                count++;
+                            }
+                        }
+                    }
+                    board[r][c].neighborMines = count;
+                }
+            }
+        }
+    }
+
+    function handleLeftClick(r, c) {
+        if (gameOver || board[r][c].state === STATES.FLAGGED || board[r][c].state === STATES.REVEALED) return;
+
+        if (firstClick) {
+            firstClick = false;
+            placeMines(r, c);
+            startTimer();
+        }
+
+        let cell = board[r][c];
+
+        if (cell.isMine) {
+            revealAllMines();
+            cell.element.classList.add('mine');
+            cell.element.innerText = '💣';
+            gameOverLoss();
+        } else {
+            revealCell(r, c);
+            checkWin();
+        }
+    }
+
+    function handleRightClick(e, r, c) {
+        e.preventDefault();
+        if (gameOver || board[r][c].state === STATES.REVEALED) return;
+
+        let cell = board[r][c];
+
+        if (cell.state === STATES.HIDDEN) {
+            cell.state = STATES.FLAGGED;
+            cell.element.innerText = '🚩';
+            flagsCount++;
+        } else if (cell.state === STATES.FLAGGED) {
+            cell.state = STATES.QUESTION;
+            cell.element.innerText = '❓';
+            flagsCount--;
+        } else if (cell.state === STATES.QUESTION) {
+            cell.state = STATES.HIDDEN;
+            cell.element.innerText = '';
+        }
+
+        updateMineCountDisplay();
+    }
+
+    let isMouseDown = false;
+    function handleMouseDown(e, r, c) {
+        if(gameOver) return;
+        if(e.button === 0 && board[r][c].state !== STATES.REVEALED && board[r][c].state !== STATES.FLAGGED) {
+            resetBtn.innerText = '😮';
+        }
+    }
+
+    function handleMouseUp() {
+        if(!gameOver) {
+            resetBtn.innerText = '🙂';
+        }
+    }
+
+    function revealCell(r, c) {
+        if (r < 0 || r >= rows || c < 0 || c >= cols) return;
+        let cell = board[r][c];
+
+        if (cell.state === STATES.REVEALED || cell.state === STATES.FLAGGED) return;
+
+        cell.state = STATES.REVEALED;
+        cell.element.classList.add('revealed');
+        cell.element.innerText = ''; // Clear question mark if any
+
+        if (cell.neighborMines > 0) {
+            cell.element.innerText = cell.neighborMines;
+            cell.element.classList.add(`val-${cell.neighborMines}`);
+        } else {
+            // Reveal neighbors
+            for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                    revealCell(r + dr, c + dc);
+                }
+            }
+        }
+    }
+
+    function revealAllMines() {
+        for (let i = 0; i < minesLocation.length; i++) {
+            let r = minesLocation[i].r;
+            let c = minesLocation[i].c;
+            let cell = board[r][c];
+            if (cell.state !== STATES.FLAGGED) {
+                cell.state = STATES.REVEALED;
+                cell.element.classList.add('revealed');
+                cell.element.innerText = '💣';
+            }
+        }
+
+        // Show incorrectly flagged mines
+        for(let r=0; r<rows; r++) {
+            for(let c=0; c<cols; c++) {
+                if(board[r][c].state === STATES.FLAGGED && !board[r][c].isMine) {
+                    board[r][c].element.innerText = '❌';
+                }
+            }
+        }
+    }
+
+    function checkWin() {
+        let revealedCount = 0;
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                if (board[r][c].state === STATES.REVEALED) {
+                    revealedCount++;
+                }
+            }
+        }
+
+        if (revealedCount === rows * cols - totalMines) {
+            gameOverWin();
+        }
+    }
+
+    function gameOverLoss() {
+        gameOver = true;
+        clearInterval(timerInterval);
+        resetBtn.innerText = '😵';
+    }
+
+    function gameOverWin() {
+        gameOver = true;
+        clearInterval(timerInterval);
+        resetBtn.innerText = '😎';
+        flagsCount = totalMines;
+        updateMineCountDisplay();
+
+        // Flag remaining mines
+        for (let i = 0; i < minesLocation.length; i++) {
+            let r = minesLocation[i].r;
+            let c = minesLocation[i].c;
+            let cell = board[r][c];
+            if (cell.state !== STATES.FLAGGED) {
+                cell.state = STATES.FLAGGED;
+                cell.element.innerText = '🚩';
+            }
+        }
+    }
+
+    function startTimer() {
+        timerInterval = setInterval(() => {
+            timeElapsed++;
+            if (timeElapsed > 999) timeElapsed = 999;
+            updateTimerDisplay();
+        }, 1000);
+    }
+
+    function updateTimerDisplay() {
+        timerElement.innerText = timeElapsed.toString().padStart(3, '0');
+    }
+
+    function updateMineCountDisplay() {
+        let displayCount = totalMines - flagsCount;
+        if(displayCount < -99) displayCount = -99;
+
+        let displayStr;
+        if (displayCount >= 0) {
+            displayStr = displayCount.toString().padStart(3, '0');
+        } else {
+            displayStr = '-' + Math.abs(displayCount).toString().padStart(2, '0');
+        }
+        mineCountElement.innerText = displayStr;
+    }
+
+    resetBtn.addEventListener('click', initGame);
+    difficultySelect.addEventListener('change', initGame);
+
+    // Prevent default context menu on the game container
+    document.querySelector('.game-container').addEventListener('contextmenu', e => e.preventDefault());
+
+    // Initialize the game on load
+    initGame();
+
+</script>
+</body>
+</html>

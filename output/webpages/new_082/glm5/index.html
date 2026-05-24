@@ -1,0 +1,1291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RSS 阅读器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --primary-color: #2563eb;
+            --primary-hover: #1d4ed8;
+            --bg-color: #f8fafc;
+            --sidebar-bg: #1e293b;
+            --sidebar-text: #e2e8f0;
+            --card-bg: #ffffff;
+            --border-color: #e2e8f0;
+            --text-primary: #1e293b;
+            --text-secondary: #64748b;
+            --unread-badge: #ef4444;
+            --success-color: #22c55e;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: var(--bg-color);
+            color: var(--text-primary);
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .app-container {
+            display: flex;
+            height: 100vh;
+        }
+
+        /* Sidebar Styles */
+        .sidebar {
+            width: 260px;
+            background: var(--sidebar-bg);
+            color: var(--sidebar-text);
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+        }
+
+        .sidebar-header {
+            padding: 20px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .sidebar-header h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .sidebar-header h1::before {
+            content: '📰';
+        }
+
+        .sidebar-actions {
+            padding: 12px 16px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.875rem;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+
+        .btn-primary {
+            background: var(--primary-color);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: var(--primary-hover);
+        }
+
+        .btn-secondary {
+            background: rgba(255,255,255,0.1);
+            color: var(--sidebar-text);
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255,255,255,0.2);
+        }
+
+        .btn-icon {
+            padding: 6px;
+            background: transparent;
+            color: var(--text-secondary);
+        }
+
+        .btn-icon:hover {
+            background: var(--border-color);
+            color: var(--text-primary);
+        }
+
+        .feed-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px 0;
+        }
+
+        .feed-group {
+            margin-bottom: 4px;
+        }
+
+        .feed-group-header {
+            display: flex;
+            align-items: center;
+            padding: 10px 16px;
+            cursor: pointer;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-secondary);
+            opacity: 0.8;
+            transition: opacity 0.2s;
+        }
+
+        .feed-group-header:hover {
+            opacity: 1;
+        }
+
+        .feed-group-header .toggle-icon {
+            margin-right: 8px;
+            transition: transform 0.2s;
+        }
+
+        .feed-group.collapsed .toggle-icon {
+            transform: rotate(-90deg);
+        }
+
+        .feed-group.collapsed .feed-items {
+            display: none;
+        }
+
+        .feed-item {
+            display: flex;
+            align-items: center;
+            padding: 10px 16px 10px 32px;
+            cursor: pointer;
+            transition: background 0.2s;
+            position: relative;
+        }
+
+        .feed-item:hover {
+            background: rgba(255,255,255,0.1);
+        }
+
+        .feed-item.active {
+            background: var(--primary-color);
+        }
+
+        .feed-item .favicon {
+            width: 18px;
+            height: 18px;
+            margin-right: 10px;
+            border-radius: 4px;
+            background: rgba(255,255,255,0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+        }
+
+        .feed-item .feed-name {
+            flex: 1;
+            font-size: 0.875rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .feed-item .unread-count {
+            background: var(--unread-badge);
+            color: white;
+            font-size: 0.7rem;
+            padding: 2px 6px;
+            border-radius: 10px;
+            font-weight: 600;
+        }
+
+        .feed-item .delete-btn {
+            opacity: 0;
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            cursor: pointer;
+            padding: 4px;
+            margin-left: 8px;
+        }
+
+        .feed-item:hover .delete-btn {
+            opacity: 1;
+        }
+
+        /* Main Content */
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* Article List */
+        .article-list-container {
+            width: 380px;
+            background: var(--card-bg);
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+        }
+
+        .article-list-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .article-list-header h2 {
+            font-size: 1.1rem;
+            font-weight: 600;
+        }
+
+        .filter-tabs {
+            display: flex;
+            gap: 4px;
+            padding: 0 16px 12px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .filter-tab {
+            padding: 6px 12px;
+            border: none;
+            background: transparent;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+            transition: all 0.2s;
+        }
+
+        .filter-tab.active {
+            background: var(--primary-color);
+            color: white;
+        }
+
+        .filter-tab:hover:not(.active) {
+            background: var(--border-color);
+        }
+
+        .article-list {
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .article-item {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border-color);
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .article-item:hover {
+            background: var(--bg-color);
+        }
+
+        .article-item.active {
+            background: #eff6ff;
+            border-left: 3px solid var(--primary-color);
+        }
+
+        .article-item.read {
+            opacity: 0.6;
+        }
+
+        .article-item .article-title {
+            font-size: 0.95rem;
+            font-weight: 500;
+            margin-bottom: 6px;
+            line-height: 1.4;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        .article-item .article-meta {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        .article-item .article-source {
+            font-weight: 500;
+        }
+
+        .article-item .article-date {
+            opacity: 0.8;
+        }
+
+        .article-item .article-snippet {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            margin-top: 8px;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        /* Article Reader */
+        .article-reader {
+            flex: 1;
+            background: var(--card-bg);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .article-reader-header {
+            padding: 16px 24px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .article-reader-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .article-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 32px;
+            max-width: 800px;
+            margin: 0 auto;
+            width: 100%;
+        }
+
+        .article-content h1 {
+            font-size: 1.75rem;
+            font-weight: 700;
+            line-height: 1.3;
+            margin-bottom: 16px;
+        }
+
+        .article-content .meta-info {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 24px;
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        .article-content .author {
+            font-weight: 500;
+            color: var(--text-primary);
+        }
+
+        .article-content .article-body {
+            font-size: 1.05rem;
+            line-height: 1.75;
+            color: var(--text-primary);
+        }
+
+        .article-content .article-body p {
+            margin-bottom: 1.25rem;
+        }
+
+        .article-content .article-body a {
+            color: var(--primary-color);
+            text-decoration: underline;
+        }
+
+        .article-content .article-body img {
+            max-width: 100%;
+            border-radius: 8px;
+            margin: 1rem 0;
+        }
+
+        .article-content .article-body blockquote {
+            border-left: 4px solid var(--primary-color);
+            padding-left: 1rem;
+            margin: 1rem 0;
+            color: var(--text-secondary);
+            font-style: italic;
+        }
+
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: var(--text-secondary);
+            text-align: center;
+            padding: 40px;
+        }
+
+        .empty-state .icon {
+            font-size: 4rem;
+            margin-bottom: 16px;
+            opacity: 0.5;
+        }
+
+        .empty-state h3 {
+            font-size: 1.25rem;
+            margin-bottom: 8px;
+            color: var(--text-primary);
+        }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s;
+        }
+
+        .modal-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .modal {
+            background: var(--card-bg);
+            border-radius: 12px;
+            width: 90%;
+            max-width: 500px;
+            max-height: 90vh;
+            overflow-y: auto;
+            transform: translateY(20px);
+            transition: transform 0.3s;
+        }
+
+        .modal-overlay.active .modal {
+            transform: translateY(0);
+        }
+
+        .modal-header {
+            padding: 20px 24px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .modal-header h3 {
+            font-size: 1.1rem;
+            font-weight: 600;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: var(--text-secondary);
+            line-height: 1;
+        }
+
+        .modal-body {
+            padding: 24px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 0.875rem;
+            font-weight: 500;
+            margin-bottom: 8px;
+            color: var(--text-primary);
+        }
+
+        .form-group input,
+        .form-group select {
+            width: 100%;
+            padding: 10px 14px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 0.95rem;
+            transition: border-color 0.2s;
+        }
+
+        .form-group input:focus,
+        .form-group select:focus {
+            outline: none;
+            border-color: var(--primary-color);
+        }
+
+        .modal-footer {
+            padding: 16px 24px;
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            justify-content: flex-end;
+            gap: 12px;
+        }
+
+        /* Content Layout */
+        .content-wrapper {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border-color);
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--text-secondary);
+        }
+
+        /* Responsive */
+        @media (max-width: 1024px) {
+            .article-list-container {
+                width: 320px;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .sidebar {
+                position: fixed;
+                left: -260px;
+                top: 0;
+                bottom: 0;
+                z-index: 100;
+                transition: left 0.3s;
+            }
+
+            .sidebar.open {
+                left: 0;
+            }
+
+            .article-list-container {
+                width: 100%;
+                position: absolute;
+                left: 0;
+                top: 0;
+                bottom: 0;
+                z-index: 50;
+            }
+
+            .mobile-menu-btn {
+                display: block !important;
+            }
+        }
+
+        .mobile-menu-btn {
+            display: none;
+        }
+
+        /* Loading animation */
+        .loading {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 40px;
+        }
+
+        .loading::after {
+            content: '';
+            width: 30px;
+            height: 30px;
+            border: 3px solid var(--border-color);
+            border-top-color: var(--primary-color);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Toast notification */
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            background: var(--text-primary);
+            color: white;
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            opacity: 0;
+            transform: translateY(20px);
+            transition: all 0.3s;
+            z-index: 2000;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .toast.success {
+            background: var(--success-color);
+        }
+
+        .toast.error {
+            background: var(--unread-badge);
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <h1>RSS 阅读器</h1>
+            </div>
+            <div class="sidebar-actions">
+                <button class="btn btn-primary" onclick="openAddFeedModal()">
+                    <span>+</span> 添加订阅
+                </button>
+            </div>
+            <nav class="feed-list" id="feedList">
+                <!-- Feed items will be rendered here -->
+            </nav>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <div class="content-wrapper">
+                <!-- Article List -->
+                <div class="article-list-container">
+                    <div class="article-list-header">
+                        <h2 id="currentFeedName">全部文章</h2>
+                        <button class="btn-icon" onclick="refreshCurrentFeed()" title="刷新">
+                            🔄
+                        </button>
+                    </div>
+                    <div class="filter-tabs">
+                        <button class="filter-tab active" data-filter="all" onclick="setFilter('all')">全部</button>
+                        <button class="filter-tab" data-filter="unread" onclick="setFilter('unread')">未读</button>
+                        <button class="filter-tab" data-filter="starred" onclick="setFilter('starred')">收藏</button>
+                    </div>
+                    <div class="article-list" id="articleList">
+                        <!-- Articles will be rendered here -->
+                    </div>
+                </div>
+
+                <!-- Article Reader -->
+                <div class="article-reader" id="articleReader">
+                    <div class="empty-state">
+                        <div class="icon">📖</div>
+                        <h3>选择一篇文章开始阅读</h3>
+                        <p>从左侧列表中选择文章查看详情</p>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Add Feed Modal -->
+    <div class="modal-overlay" id="addFeedModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>添加订阅源</h3>
+                <button class="modal-close" onclick="closeAddFeedModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Feed URL</label>
+                    <input type="url" id="feedUrl" placeholder="https://example.com/feed.xml">
+                </div>
+                <div class="form-group">
+                    <label>名称（可选）</label>
+                    <input type="text" id="feedName" placeholder="自定义名称">
+                </div>
+                <div class="form-group">
+                    <label>分组</label>
+                    <select id="feedGroup">
+                        <option value="default">默认分组</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>或创建新分组</label>
+                    <input type="text" id="newGroupName" placeholder="新分组名称">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeAddFeedModal()">取消</button>
+                <button class="btn btn-primary" onclick="addFeed()">添加</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" id="toast"></div>
+
+    <script>
+        // Application State
+        const state = {
+            feeds: [],
+            groups: ['默认分组', '技术', '新闻', '博客'],
+            articles: [],
+            currentFeed: null,
+            currentArticle: null,
+            currentFilter: 'all',
+            readArticles: new Set(),
+            starredArticles: new Set()
+        };
+
+        // Sample Data for Demo
+        const sampleFeeds = [
+            { id: 1, name: '阮一峰的网络日志', url: 'https://www.ruanyifeng.com/blog/atom.xml', group: '技术', favicon: 'R' },
+            { id: 2, name: '少数派', url: 'https://sspai.com/feed', group: '技术', favicon: '少' },
+            { id: 3, name: '36氪', url: 'https://36kr.com/feed', group: '新闻', favicon: '36' },
+            { id: 4, name: '界面新闻', url: 'https://www.jiemian.com/rss/news.xml', group: '新闻', favicon: '界' },
+            { id: 5, name: '个人博客', url: 'https://example.com/blog/feed', group: '博客', favicon: 'B' }
+        ];
+
+        const sampleArticles = [
+            {
+                id: 1,
+                feedId: 1,
+                feedName: '阮一峰的网络日志',
+                title: '科技爱好者周刊（第 300 期）：AI 时代的学习方法',
+                link: 'https://www.ruanyifeng.com/blog/2024/01/weekly-issue-300.html',
+                pubDate: new Date('2024-01-15'),
+                author: '阮一峰',
+                content: '<p>本周话题：AI 时代的学习方法</p><p>随着人工智能的发展，传统的学习方法正在发生变化。过去，我们需要记忆大量的知识点，但在 AI 时代，更重要的是学会如何提问、如何批判性思考。</p><p>这并不意味着基础知识不再重要。相反，扎实的基础知识能帮助我们更好地理解 AI 的输出，判断其准确性。</p><blockquote>学习的目的不再是为了记住知识，而是为了建立知识框架，便于日后快速检索和关联。</blockquote><p>建议读者在 AI 辅助学习的过程中，保持独立思考的能力，不要完全依赖工具。</p>',
+                snippet: '本周话题：AI 时代的学习方法。随着人工智能的发展，传统的学习方法正在发生变化...'
+            },
+            {
+                id: 2,
+                feedId: 1,
+                feedName: '阮一峰的网络日志',
+                title: '科技爱好者周刊（第 299 期）：2024 年值得关注的编程语言',
+                link: 'https://www.ruanyifeng.com/blog/2024/01/weekly-issue-299.html',
+                pubDate: new Date('2024-01-08'),
+                author: '阮一峰',
+                content: '<p>本周介绍 2024 年值得关注的编程语言。</p><p>Rust 继续保持强劲势头，在系统编程领域获得广泛认可。Go 语言在云原生开发中占据重要地位。Zig 作为新兴的系统语言，值得关注。</p><p>在 Web 开发领域，TypeScript 已成为标配。前端框架方面，React、Vue、Svelte 各有特色。</p>',
+                snippet: '本周介绍 2024 年值得关注的编程语言。Rust 继续保持强劲势头...'
+            },
+            {
+                id: 3,
+                feedId: 2,
+                feedName: '少数派',
+                title: '2024 年最值得尝试的 10 款效率工具',
+                link: 'https://sspai.com/post/80001',
+                pubDate: new Date('2024-01-14'),
+                author: '少数派编辑部',
+                content: '<p>新的一年，你的工具箱是否需要更新？以下是我们在 2024 年最推荐的效率工具。</p><p><strong>笔记类：</strong>Notion、Obsidian、Bear</p><p><strong>任务管理：</strong>Things 3、Todoist</p><p><strong>时间追踪：</strong>Toggl、RescueTime</p><p>选择工具时，最重要的不是功能有多强大，而是是否符合你的工作流程。</p>',
+                snippet: '新的一年，你的工具箱是否需要更新？以下是我们在 2024 年最推荐的效率工具...'
+            },
+            {
+                id: 4,
+                feedId: 2,
+                feedName: '少数派',
+                title: '如何用 AI 提升写作效率：我的工作流分享',
+                link: 'https://sspai.com/post/80002',
+                pubDate: new Date('2024-01-12'),
+                author: 'Matrix 用户',
+                content: '<p>作为一名内容创作者，AI 已经成为我工作流中不可或缺的一部分。</p><p>我的基本流程是：先用 ChatGPT 进行头脑风暴，然后在 Notion 中写初稿，最后用 Grammarly 润色。</p><p>关键是把 AI 当作助手而非替代品，最终的判断权永远在自己手中。</p>',
+                snippet: '作为一名内容创作者，AI 已经成为我工作流中不可或缺的一部分...'
+            },
+            {
+                id: 5,
+                feedId: 3,
+                feedName: '36氪',
+                title: 'OpenAI 发布 GPT-5：多模态能力大幅提升',
+                link: 'https://36kr.com/news/12345',
+                pubDate: new Date('2024-01-16'),
+                author: '36氪',
+                content: '<p>北京时间今日凌晨，OpenAI 正式发布了新一代大语言模型 GPT-5。</p><p>据悉，GPT-5 在推理能力、多模态理解、长上下文处理等方面都有显著提升。该模型支持 100K token 的上下文窗口，能够处理长达数小时的音视频内容。</p><p>业内人士认为，这将进一步加速 AI 应用的普及。</p>',
+                snippet: '北京时间今日凌晨，OpenAI 正式发布了新一代大语言模型 GPT-5...'
+            },
+            {
+                id: 6,
+                feedId: 3,
+                feedName: '36氪',
+                title: '2024 年全球科技行业趋势预测',
+                link: 'https://36kr.com/news/12346',
+                pubDate: new Date('2024-01-10'),
+                author: '36氪研究院',
+                content: '<p>2024 年科技行业将呈现以下主要趋势：</p><p>1. 生成式 AI 从概念走向落地应用</p><p>2. 量子计算开始进入实用化阶段</p><p>3. 空间计算设备迎来突破</p><p>4. Web3 基础设施逐渐完善</p><p>5. 绿色科技成为投资热点</p>',
+                snippet: '2024 年科技行业将呈现以下主要趋势：生成式 AI 从概念走向落地应用...'
+            },
+            {
+                id: 7,
+                feedId: 4,
+                feedName: '界面新闻',
+                title: '国内新能源汽车销量再创新高',
+                link: 'https://www.jiemian.com/news/12345',
+                pubDate: new Date('2024-01-13'),
+                author: '界面新闻',
+                content: '<p>据中国汽车工业协会数据，2023 年国内新能源汽车销量突破 900 万辆，同比增长超过 35%。</p><p>其中，比亚迪、特斯拉、理想等品牌表现亮眼。行业分析师预计，2024 年新能源汽车渗透率有望达到 40%。</p><p>然而，价格战也在加剧，部分车企面临较大压力。</p>',
+                snippet: '据中国汽车工业协会数据，2023 年国内新能源汽车销量突破 900 万辆...'
+            },
+            {
+                id: 8,
+                feedId: 5,
+                feedName: '个人博客',
+                title: '我的 2023 年度总结',
+                link: 'https://example.com/blog/2023-summary',
+                pubDate: new Date('2024-01-01'),
+                author: '博主',
+                content: '<p>2023 年对我来说是充满变化的一年。</p><p>工作上，我从后端开发转型到了全栈开发，学习了 React 和 TypeScript。生活上，我开始坚持每周健身三次，感觉身体状态好了很多。</p><p>2024 年，我希望能够：</p><p>1. 深入学习 Rust 语言</p><p>2. 保持每月至少写两篇博客</p><p>3. 读 12 本以上的书</p>',
+                snippet: '2023 年对我来说是充满变化的一年。工作上，我从后端开发转型到了全栈开发...'
+            }
+        ];
+
+        // Initialize
+        function init() {
+            loadState();
+            renderFeedList();
+            renderArticleList();
+        }
+
+        // Load state from localStorage
+        function loadState() {
+            const savedFeeds = localStorage.getItem('rss_feeds');
+            const savedRead = localStorage.getItem('rss_read');
+            const savedStarred = localStorage.getItem('rss_starred');
+
+            if (savedFeeds) {
+                state.feeds = JSON.parse(savedFeeds);
+            } else {
+                state.feeds = sampleFeeds;
+                saveFeeds();
+            }
+
+            state.articles = sampleArticles;
+
+            if (savedRead) {
+                state.readArticles = new Set(JSON.parse(savedRead));
+            }
+
+            if (savedStarred) {
+                state.starredArticles = new Set(JSON.parse(savedStarred));
+            }
+        }
+
+        // Save feeds to localStorage
+        function saveFeeds() {
+            localStorage.setItem('rss_feeds', JSON.stringify(state.feeds));
+        }
+
+        // Save read articles
+        function saveRead() {
+            localStorage.setItem('rss_read', JSON.stringify([...state.readArticles]));
+        }
+
+        // Save starred articles
+        function saveStarred() {
+            localStorage.setItem('rss_starred', JSON.stringify([...state.starredArticles]));
+        }
+
+        // Render feed list
+        function renderFeedList() {
+            const feedList = document.getElementById('feedList');
+            let html = '';
+
+            // All articles item
+            const totalUnread = state.articles.filter(a => !state.readArticles.has(a.id)).length;
+            html += `
+                <div class="feed-item ${state.currentFeed === null ? 'active' : ''}" onclick="selectFeed(null)">
+                    <div class="favicon">📚</div>
+                    <span class="feed-name">全部文章</span>
+                    ${totalUnread > 0 ? `<span class="unread-count">${totalUnread}</span>` : ''}
+                </div>
+            `;
+
+            // Group feeds
+            const groupedFeeds = {};
+            state.feeds.forEach(feed => {
+                if (!groupedFeeds[feed.group]) {
+                    groupedFeeds[feed.group] = [];
+                }
+                groupedFeeds[feed.group].push(feed);
+            });
+
+            // Render groups
+            Object.keys(groupedFeeds).forEach(group => {
+                const feeds = groupedFeeds[group];
+                html += `
+                    <div class="feed-group">
+                        <div class="feed-group-header" onclick="toggleGroup(this)">
+                            <span class="toggle-icon">▼</span>
+                            ${group}
+                        </div>
+                        <div class="feed-items">
+                `;
+
+                feeds.forEach(feed => {
+                    const unreadCount = state.articles.filter(a => a.feedId === feed.id && !state.readArticles.has(a.id)).length;
+                    html += `
+                        <div class="feed-item ${state.currentFeed === feed.id ? 'active' : ''}" onclick="selectFeed(${feed.id})">
+                            <div class="favicon">${feed.favicon}</div>
+                            <span class="feed-name">${feed.name}</span>
+                            ${unreadCount > 0 ? `<span class="unread-count">${unreadCount}</span>` : ''}
+                            <button class="delete-btn" onclick="event.stopPropagation(); deleteFeed(${feed.id})" title="删除">×</button>
+                        </div>
+                    `;
+                });
+
+                html += `
+                        </div>
+                    </div>
+                `;
+            });
+
+            feedList.innerHTML = html;
+        }
+
+        // Toggle group collapse
+        function toggleGroup(header) {
+            header.parentElement.classList.toggle('collapsed');
+        }
+
+        // Select feed
+        function selectFeed(feedId) {
+            state.currentFeed = feedId;
+            document.getElementById('currentFeedName').textContent =
+                feedId === null ? '全部文章' : state.feeds.find(f => f.id === feedId)?.name || '全部文章';
+            renderFeedList();
+            renderArticleList();
+        }
+
+        // Render article list
+        function renderArticleList() {
+            const articleList = document.getElementById('articleList');
+            let articles = [...state.articles];
+
+            // Filter by feed
+            if (state.currentFeed !== null) {
+                articles = articles.filter(a => a.feedId === state.currentFeed);
+            }
+
+            // Apply filter
+            if (state.currentFilter === 'unread') {
+                articles = articles.filter(a => !state.readArticles.has(a.id));
+            } else if (state.currentFilter === 'starred') {
+                articles = articles.filter(a => state.starredArticles.has(a.id));
+            }
+
+            // Sort by date
+            articles.sort((a, b) => b.pubDate - a.pubDate);
+
+            if (articles.length === 0) {
+                articleList.innerHTML = `
+                    <div class="empty-state">
+                        <div class="icon">📭</div>
+                        <h3>暂无文章</h3>
+                        <p>这里还没有任何文章</p>
+                    </div>
+                `;
+                return;
+            }
+
+            let html = '';
+            articles.forEach(article => {
+                const isRead = state.readArticles.has(article.id);
+                const isActive = state.currentArticle === article.id;
+                html += `
+                    <div class="article-item ${isRead ? 'read' : ''} ${isActive ? 'active' : ''}" onclick="selectArticle(${article.id})">
+                        <div class="article-title">${article.title}</div>
+                        <div class="article-meta">
+                            <span class="article-source">${article.feedName}</span>
+                            <span class="article-date">${formatDate(article.pubDate)}</span>
+                        </div>
+                        <div class="article-snippet">${article.snippet}</div>
+                    </div>
+                `;
+            });
+
+            articleList.innerHTML = html;
+        }
+
+        // Format date
+        function formatDate(date) {
+            const now = new Date();
+            const diff = now - date;
+            const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+
+            if (days === 0) {
+                const hours = Math.floor(diff / (1000 * 60 * 60));
+                if (hours === 0) {
+                    return '刚刚';
+                }
+                return `${hours}小时前`;
+            } else if (days === 1) {
+                return '昨天';
+            } else if (days < 7) {
+                return `${days}天前`;
+            } else {
+                return date.toLocaleDateString('zh-CN');
+            }
+        }
+
+        // Select article
+        function selectArticle(articleId) {
+            state.currentArticle = articleId;
+            const article = state.articles.find(a => a.id === articleId);
+
+            if (article) {
+                // Mark as read
+                state.readArticles.add(articleId);
+                saveRead();
+                renderFeedList();
+                renderArticleList();
+                renderArticle(article);
+            }
+        }
+
+        // Render article content
+        function renderArticle(article) {
+            const reader = document.getElementById('articleReader');
+            const isStarred = state.starredArticles.has(article.id);
+            const isRead = state.readArticles.has(article.id);
+
+            reader.innerHTML = `
+                <div class="article-reader-header">
+                    <span></span>
+                    <div class="article-reader-actions">
+                        <button class="btn btn-icon" onclick="toggleStar(${article.id})" title="${isStarred ? '取消收藏' : '收藏'}">
+                            ${isStarred ? '⭐' : '☆'}
+                        </button>
+                        <button class="btn btn-icon" onclick="toggleRead(${article.id})" title="${isRead ? '标记为未读' : '标记为已读'}">
+                            ${isRead ? '📩' : '📧'}
+                        </button>
+                        <a href="${article.link}" target="_blank" class="btn btn-icon" title="在新窗口打开">
+                            🔗
+                        </a>
+                    </div>
+                </div>
+                <div class="article-content">
+                    <h1>${article.title}</h1>
+                    <div class="meta-info">
+                        <span class="author">${article.author || '未知作者'}</span>
+                        <span>${article.feedName}</span>
+                        <span>${article.pubDate.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })}</span>
+                    </div>
+                    <div class="article-body">
+                        ${article.content}
+                    </div>
+                </div>
+            `;
+        }
+
+        // Set filter
+        function setFilter(filter) {
+            state.currentFilter = filter;
+            document.querySelectorAll('.filter-tab').forEach(tab => {
+                tab.classList.toggle('active', tab.dataset.filter === filter);
+            });
+            renderArticleList();
+        }
+
+        // Toggle star
+        function toggleStar(articleId) {
+            if (state.starredArticles.has(articleId)) {
+                state.starredArticles.delete(articleId);
+                showToast('已取消收藏', 'success');
+            } else {
+                state.starredArticles.add(articleId);
+                showToast('已收藏', 'success');
+            }
+            saveStarred();
+            const article = state.articles.find(a => a.id === articleId);
+            if (article) {
+                renderArticle(article);
+            }
+        }
+
+        // Toggle read status
+        function toggleRead(articleId) {
+            if (state.readArticles.has(articleId)) {
+                state.readArticles.delete(articleId);
+                showToast('已标记为未读', 'success');
+            } else {
+                state.readArticles.add(articleId);
+                showToast('已标记为已读', 'success');
+            }
+            saveRead();
+            renderFeedList();
+            renderArticleList();
+            const article = state.articles.find(a => a.id === articleId);
+            if (article && state.currentArticle === articleId) {
+                renderArticle(article);
+            }
+        }
+
+        // Open add feed modal
+        function openAddFeedModal() {
+            const modal = document.getElementById('addFeedModal');
+            const groupSelect = document.getElementById('feedGroup');
+
+            // Populate group options
+            groupSelect.innerHTML = state.groups.map(g =>
+                `<option value="${g}">${g}</option>`
+            ).join('');
+
+            // Clear inputs
+            document.getElementById('feedUrl').value = '';
+            document.getElementById('feedName').value = '';
+            document.getElementById('newGroupName').value = '';
+
+            modal.classList.add('active');
+        }
+
+        // Close add feed modal
+        function closeAddFeedModal() {
+            document.getElementById('addFeedModal').classList.remove('active');
+        }
+
+        // Add feed
+        function addFeed() {
+            const url = document.getElementById('feedUrl').value.trim();
+            const name = document.getElementById('feedName').value.trim();
+            const group = document.getElementById('feedGroup').value;
+            const newGroup = document.getElementById('newGroupName').value.trim();
+
+            if (!url) {
+                showToast('请输入 Feed URL', 'error');
+                return;
+            }
+
+            // Validate URL
+            try {
+                new URL(url);
+            } catch {
+                showToast('请输入有效的 URL', 'error');
+                return;
+            }
+
+            // Check for duplicates
+            if (state.feeds.some(f => f.url === url)) {
+                showToast('该订阅源已存在', 'error');
+                return;
+            }
+
+            const feedGroup = newGroup || group;
+            if (newGroup && !state.groups.includes(newGroup)) {
+                state.groups.push(newGroup);
+            }
+
+            const newFeed = {
+                id: Date.now(),
+                name: name || extractDomainName(url),
+                url: url,
+                group: feedGroup,
+                favicon: (name || extractDomainName(url))[0].toUpperCase()
+            };
+
+            state.feeds.push(newFeed);
+            saveFeeds();
+            renderFeedList();
+            closeAddFeedModal();
+            showToast('订阅源添加成功', 'success');
+        }
+
+        // Extract domain name from URL
+        function extractDomainName(url) {
+            try {
+                const domain = new URL(url).hostname;
+                return domain.replace('www.', '').split('.')[0];
+            } catch {
+                return 'Feed';
+            }
+        }
+
+        // Delete feed
+        function deleteFeed(feedId) {
+            if (confirm('确定要删除这个订阅源吗？')) {
+                state.feeds = state.feeds.filter(f => f.id !== feedId);
+                saveFeeds();
+
+                if (state.currentFeed === feedId) {
+                    state.currentFeed = null;
+                }
+
+                renderFeedList();
+                renderArticleList();
+                showToast('订阅源已删除', 'success');
+            }
+        }
+
+        // Refresh current feed
+        function refreshCurrentFeed() {
+            showToast('正在刷新...', 'success');
+            // In a real app, this would fetch new articles from the feed
+            setTimeout(() => {
+                showToast('刷新完成', 'success');
+            }, 1000);
+        }
+
+        // Show toast notification
+        function showToast(message, type = '') {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.className = 'toast show ' + type;
+
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 3000);
+        }
+
+        // Mark all as read
+        function markAllAsRead() {
+            state.articles.forEach(a => {
+                if (state.currentFeed === null || a.feedId === state.currentFeed) {
+                    state.readArticles.add(a.id);
+                }
+            });
+            saveRead();
+            renderFeedList();
+            renderArticleList();
+            showToast('已全部标记为已读', 'success');
+        }
+
+        // Initialize on load
+        document.addEventListener('DOMContentLoaded', init);
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            // Escape to close modal
+            if (e.key === 'Escape') {
+                closeAddFeedModal();
+            }
+            // 'a' to add feed
+            if (e.key === 'a' && !e.target.matches('input, textarea')) {
+                openAddFeedModal();
+            }
+            // 'r' to mark all read
+            if (e.key === 'r' && !e.target.matches('input, textarea')) {
+                markAllAsRead();
+            }
+        });
+
+        // Close modal on overlay click
+        document.getElementById('addFeedModal').addEventListener('click', (e) => {
+            if (e.target.classList.contains('modal-overlay')) {
+                closeAddFeedModal();
+            }
+        });
+    </script>
+</body>
+</html>

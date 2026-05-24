@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Budget Execution Rate Monitor</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #22263a;
+      --border: #2e3349;
+      --accent: #4f8ef7;
+      --accent2: #34d399;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --text: #e2e8f0;
+      --muted: #8892a4;
+      --card-radius: 12px;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    header h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: .3px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header h1 span.logo {
+      background: linear-gradient(135deg,#4f8ef7,#818cf8);
+      border-radius: 8px;
+      width: 32px; height: 32px;
+      display: grid;
+      place-items: center;
+      font-size: .9rem;
+    }
+    .header-meta { font-size: .78rem; color: var(--muted); }
+    .header-meta strong { color: var(--accent2); }
+
+    /* ── Layout ── */
+    main {
+      flex: 1;
+      padding: 24px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      max-width: 1600px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    /* ── KPI Row ── */
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--card-radius);
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      position: relative;
+      overflow: hidden;
+    }
+    .kpi-card::after {
+      content: '';
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 3px;
+      background: var(--accent);
+    }
+    .kpi-card.green::after  { background: var(--accent2); }
+    .kpi-card.warn::after   { background: var(--warn); }
+    .kpi-card.danger::after { background: var(--danger); }
+
+    .kpi-label { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
+    .kpi-value { font-size: 1.75rem; font-weight: 700; line-height: 1; }
+    .kpi-sub   { font-size: .75rem; color: var(--muted); }
+    .kpi-sub strong { font-weight: 600; }
+    .kpi-sub.up   { color: var(--accent2); }
+    .kpi-sub.down { color: var(--danger); }
+
+    /* ── Section grid ── */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    .grid-3-1 {
+      display: grid;
+      grid-template-columns: 1.6fr 1fr;
+      gap: 20px;
+    }
+
+    /* ── Card ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--card-radius);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .card-title {
+      font-size: .88rem;
+      font-weight: 700;
+      letter-spacing: .2px;
+    }
+    .badge {
+      font-size: .68rem;
+      padding: 3px 9px;
+      border-radius: 20px;
+      font-weight: 600;
+      background: var(--surface2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .badge.blue   { background: #1e3a6e; color: #93c5fd; border-color: #2563eb44; }
+    .badge.green  { background: #064e3b; color: #6ee7b7; border-color: #10b98144; }
+    .badge.yellow { background: #78350f; color: #fcd34d; border-color: #f59e0b44; }
+
+    canvas { width: 100% !important; }
+
+    /* ── Department table ── */
+    .dept-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+    .dept-table th {
+      text-align: left;
+      padding: 8px 10px;
+      color: var(--muted);
+      font-size: .7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .7px;
+      border-bottom: 1px solid var(--border);
+    }
+    .dept-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    .dept-table tr:last-child td { border-bottom: none; }
+    .dept-table tr:hover td { background: var(--surface2); }
+
+    .prog-wrap { background: var(--bg); border-radius: 4px; height: 6px; overflow: hidden; min-width: 90px; }
+    .prog-bar  { height: 100%; border-radius: 4px; transition: width .4s; }
+
+    .exec-chip {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: .72rem;
+      font-weight: 700;
+    }
+    .chip-green  { background: #064e3b; color: #6ee7b7; }
+    .chip-blue   { background: #1e3a6e; color: #93c5fd; }
+    .chip-yellow { background: #78350f; color: #fcd34d; }
+    .chip-red    { background: #450a0a; color: #fca5a5; }
+
+    /* ── Edit Modal ── */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.65);
+      backdrop-filter: blur(4px);
+      z-index: 200;
+      place-items: center;
+    }
+    .modal-overlay.active { display: grid; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      width: min(680px, 96vw);
+      max-height: 90vh;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .modal-title { font-size: 1rem; font-weight: 700; }
+    .btn-close {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      width: 32px; height: 32px;
+      cursor: pointer;
+      font-size: 1rem;
+      display: grid;
+      place-items: center;
+    }
+    .btn-close:hover { background: var(--danger); border-color: var(--danger); }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .form-group { display: flex; flex-direction: column; gap: 6px; }
+    .form-group label { font-size: .74rem; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+    .form-group input, .form-group select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: .85rem;
+      font-family: inherit;
+      width: 100%;
+      transition: border-color .2s;
+    }
+    .form-group input:focus, .form-group select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .form-group select option { background: var(--surface); }
+
+    .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+    .btn {
+      padding: 8px 20px;
+      border-radius: 8px;
+      border: none;
+      font-size: .84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity .15s, transform .1s;
+      font-family: inherit;
+    }
+    .btn:hover { opacity: .88; transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+    .btn-edit {
+      font-size: .72rem; padding: 4px 12px; border-radius: 6px;
+      background: var(--surface2); color: var(--accent); border: 1px solid var(--border);
+      cursor: pointer; font-weight: 600; font-family: inherit;
+    }
+    .btn-edit:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    /* ── Toast ── */
+    #toast {
+      position: fixed;
+      bottom: 28px;
+      right: 28px;
+      background: #1e3a6e;
+      color: #93c5fd;
+      border: 1px solid #2563eb55;
+      padding: 11px 20px;
+      border-radius: 10px;
+      font-size: .82rem;
+      font-weight: 600;
+      transform: translateY(80px);
+      opacity: 0;
+      transition: all .3s;
+      z-index: 300;
+    }
+    #toast.show { transform: translateY(0); opacity: 1; }
+
+    /* ── Responsive ── */
+    @media (max-width: 1100px) {
+      .grid-3-1 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 780px) {
+      .kpi-row  { grid-template-columns: 1fr 1fr; }
+      .grid-2   { grid-template-columns: 1fr; }
+      main { padding: 16px; }
+    }
+    @media (max-width: 480px) {
+      .kpi-row  { grid-template-columns: 1fr; }
+      .form-grid { grid-template-columns: 1fr; }
+    }
+
+    /* ── Gauge ── */
+    .gauge-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .gauge-svg { transform: rotate(-90deg); }
+    .gauge-label {
+      font-size: 2rem;
+      font-weight: 800;
+      margin-top: -8px;
+    }
+    .gauge-sublabel { font-size: .75rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>
+    <span class="logo">📊</span>
+    Budget Execution Rate Monitor
+  </h1>
+  <div class="header-meta">FY 2026 &nbsp;|&nbsp; Updated: <strong id="last-update">—</strong></div>
+</header>
+
+<main>
+
+  <!-- KPI Row -->
+  <div class="kpi-row" id="kpi-row"></div>
+
+  <!-- Row 2: Trend + Gauge -->
+  <div class="grid-3-1">
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Monthly Budget vs Actual Expenditure</span>
+        <span class="badge blue">2026</span>
+      </div>
+      <canvas id="trendChart" height="220"></canvas>
+    </div>
+    <div class="card" style="justify-content: center; align-items: center;">
+      <div class="card-header" style="width:100%">
+        <span class="card-title">Overall Execution Rate</span>
+      </div>
+      <div class="gauge-wrap" id="gauge-wrap">
+        <svg class="gauge-svg" width="200" height="200" viewBox="0 0 200 200">
+          <circle cx="100" cy="100" r="80" fill="none" stroke="#22263a" stroke-width="18"/>
+          <circle id="gauge-arc" cx="100" cy="100" r="80" fill="none"
+                  stroke="#4f8ef7" stroke-width="18"
+                  stroke-dasharray="503" stroke-dashoffset="503"
+                  stroke-linecap="round"
+                  style="transition: stroke-dashoffset .8s ease, stroke .5s"/>
+        </svg>
+        <div class="gauge-label" id="gauge-pct">0%</div>
+        <div class="gauge-sublabel">company-wide YTD</div>
+      </div>
+      <div id="gauge-legend" style="display:grid; grid-template-columns:1fr 1fr; gap:10px; width:100%; margin-top:12px; font-size:.75rem;"></div>
+    </div>
+  </div>
+
+  <!-- Row 3: Dept bar + Table -->
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Execution Rate by Department</span>
+        <span class="badge green">Comparative</span>
+      </div>
+      <canvas id="deptChart" height="260"></canvas>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Department Budget Detail</span>
+        <button class="btn btn-primary" onclick="openAddModal()" style="font-size:.75rem; padding:6px 14px;">+ Add Entry</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="dept-table" id="dept-table">
+          <thead>
+            <tr>
+              <th>Department</th>
+              <th>Budget ($K)</th>
+              <th>Actual ($K)</th>
+              <th>Rate</th>
+              <th>Progress</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="dept-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal" onclick="handleOverlayClick(event)">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="modal-title">Edit Budget Entry</span>
+      <button class="btn-close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>Department</label>
+        <input id="f-dept" type="text" placeholder="e.g. Engineering" />
+      </div>
+      <div class="form-group">
+        <label>Category</label>
+        <select id="f-cat">
+          <option>Operations</option>
+          <option>R&amp;D</option>
+          <option>Marketing</option>
+          <option>HR</option>
+          <option>Finance</option>
+          <option>IT</option>
+          <option>Legal</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Annual Budget ($K)</label>
+        <input id="f-budget" type="number" min="0" placeholder="5000" />
+      </div>
+      <div class="form-group">
+        <label>Actual Spend ($K)</label>
+        <input id="f-actual" type="number" min="0" placeholder="3200" />
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label>Q4 Forecast ($K)</label>
+        <input id="f-forecast" type="number" min="0" placeholder="4800" />
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveEntry()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script>
+/* ══════════════════════════════
+   DATA MODEL
+══════════════════════════════ */
+let editIndex = null;
+
+let departments = [
+  { dept: 'Engineering',  cat: 'R&D',        budget: 8200,  actual: 6150,  forecast: 7900 },
+  { dept: 'Marketing',    cat: 'Marketing',   budget: 3400,  actual: 2890,  forecast: 3300 },
+  { dept: 'Operations',   cat: 'Operations',  budget: 5600,  actual: 4720,  forecast: 5400 },
+  { dept: 'HR',           cat: 'HR',          budget: 1800,  actual: 1260,  forecast: 1700 },
+  { dept: 'IT',           cat: 'IT',          budget: 2900,  actual: 2610,  forecast: 2850 },
+  { dept: 'Finance',      cat: 'Finance',     budget: 1200,  actual: 780,   forecast: 1100 },
+  { dept: 'Legal',        cat: 'Legal',       budget: 950,   actual: 812,   forecast: 920  },
+  { dept: 'Product',      cat: 'R&D',        budget: 4100,  actual: 3690,  forecast: 4000 },
+];
+
+// Monthly budget & actual (Jan-Oct actual, Nov-Dec forecast)
+let monthly = [
+  { m:'Jan', budget:2050, actual:1820 },
+  { m:'Feb', budget:2050, actual:1950 },
+  { m:'Mar', budget:2300, actual:2180 },
+  { m:'Apr', budget:2300, actual:2290 },
+  { m:'May', budget:2500, actual:2410 },
+  { m:'Jun', budget:2500, actual:2650 },
+  { m:'Jul', budget:2700, actual:2520 },
+  { m:'Aug', budget:2700, actual:2480 },
+  { m:'Sep', budget:2800, actual:2730 },
+  { m:'Oct', budget:2800, actual:2900 },
+  { m:'Nov', budget:2800, actual: null },
+  { m:'Dec', budget:3000, actual: null },
+];
+
+/* ══════════════════════════════
+   HELPERS
+══════════════════════════════ */
+const fmtK = v => v >= 1000 ? `${(v/1000).toFixed(1)}M` : `${v}K`;
+const fmtPct = v => `${v.toFixed(1)}%`;
+const execRate = d => (d.actual / d.budget * 100);
+
+function chipClass(r) {
+  if (r >= 90)  return 'chip-green';
+  if (r >= 70)  return 'chip-blue';
+  if (r >= 50)  return 'chip-yellow';
+  return 'chip-red';
+}
+function barColor(r) {
+  if (r >= 90)  return '#34d399';
+  if (r >= 70)  return '#4f8ef7';
+  if (r >= 50)  return '#f59e0b';
+  return '#ef4444';
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+/* ══════════════════════════════
+   KPI CARDS
+══════════════════════════════ */
+function renderKPI() {
+  const totalBudget = departments.reduce((s,d) => s+d.budget, 0);
+  const totalActual = departments.reduce((s,d) => s+d.actual, 0);
+  const rate = totalActual / totalBudget * 100;
+  const totalForecast = departments.reduce((s,d) => s+d.forecast, 0);
+  const forecastRate = totalForecast / totalBudget * 100;
+  const overDepts = departments.filter(d => execRate(d) > 90).length;
+
+  const kpis = [
+    {
+      label: 'Total Annual Budget',
+      value: '$'+fmtK(totalBudget),
+      sub: `${departments.length} departments`,
+      cls: '',
+    },
+    {
+      label: 'Total Actual Spend',
+      value: '$'+fmtK(totalActual),
+      sub: `<span class="${rate>80?'up':'down'}">${fmtPct(rate)} execution rate</span>`,
+      cls: 'green',
+    },
+    {
+      label: 'Full-Year Forecast',
+      value: '$'+fmtK(totalForecast),
+      sub: `<span class="${forecastRate>95?'down':'up'}">${fmtPct(forecastRate)} of budget</span>`,
+      cls: forecastRate > 100 ? 'danger' : 'warn',
+    },
+    {
+      label: 'High Execution Depts',
+      value: overDepts,
+      sub: `≥90% rate &nbsp;|&nbsp; ${departments.length - overDepts} below target`,
+      cls: overDepts >= departments.length/2 ? 'green' : 'danger',
+    },
+  ];
+
+  document.getElementById('kpi-row').innerHTML = kpis.map(k => `
+    <div class="kpi-card ${k.cls}">
+      <div class="kpi-label">${k.label}</div>
+      <div class="kpi-value">${k.value}</div>
+      <div class="kpi-sub">${k.sub}</div>
+    </div>`).join('');
+}
+
+/* ══════════════════════════════
+   GAUGE
+══════════════════════════════ */
+function renderGauge() {
+  const totalBudget = departments.reduce((s,d) => s+d.budget, 0);
+  const totalActual = departments.reduce((s,d) => s+d.actual, 0);
+  const rate = totalActual / totalBudget * 100;
+
+  const circumference = 2 * Math.PI * 80; // ~502.65
+  const offset = circumference * (1 - rate / 100);
+  const arc = document.getElementById('gauge-arc');
+  arc.style.strokeDashoffset = offset;
+  arc.style.stroke = barColor(rate);
+  document.getElementById('gauge-pct').textContent = fmtPct(rate);
+
+  // legend
+  const top3 = [...departments].sort((a,b) => execRate(b)-execRate(a)).slice(0,4);
+  document.getElementById('gauge-legend').innerHTML = top3.map(d => {
+    const r = execRate(d);
+    return `<div style="display:flex;align-items:center;gap:6px">
+      <div style="width:8px;height:8px;border-radius:50%;background:${barColor(r)};flex-shrink:0"></div>
+      <span style="color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${d.dept}</span>
+      <span style="margin-left:auto;font-weight:700;color:${barColor(r)}">${fmtPct(r)}</span>
+    </div>`;
+  }).join('');
+}
+
+/* ══════════════════════════════
+   TREND CHART
+══════════════════════════════ */
+let trendChart;
+function renderTrend() {
+  const ctx = document.getElementById('trendChart').getContext('2d');
+  const labels = monthly.map(m => m.m);
+  const budgetData = monthly.map(m => m.budget);
+  const actualData = monthly.map(m => m.actual);
+
+  if (trendChart) trendChart.destroy();
+  trendChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Budget',
+          data: budgetData,
+          backgroundColor: 'rgba(79,142,247,0.25)',
+          borderColor: '#4f8ef7',
+          borderWidth: 1.5,
+          borderRadius: 4,
+          order: 2,
+        },
+        {
+          label: 'Actual',
+          data: actualData,
+          backgroundColor: actualData.map((v,i) =>
+            v === null ? 'transparent' :
+            v > budgetData[i] ? 'rgba(239,68,68,0.7)' : 'rgba(52,211,153,0.7)'),
+          borderColor: actualData.map((v,i) =>
+            v === null ? 'transparent' :
+            v > budgetData[i] ? '#ef4444' : '#34d399'),
+          borderWidth: 1.5,
+          borderRadius: 4,
+          order: 1,
+        },
+        {
+          label: 'Actual (line)',
+          data: actualData,
+          type: 'line',
+          borderColor: '#34d399',
+          borderWidth: 2,
+          pointBackgroundColor: actualData.map((v,i) =>
+            v === null ? 'transparent' :
+            v > budgetData[i] ? '#ef4444' : '#34d399'),
+          pointRadius: 4,
+          tension: 0.35,
+          fill: false,
+          order: 0,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          labels: {
+            color: '#8892a4',
+            boxWidth: 12,
+            filter: item => item.text !== 'Actual (line)'
+          }
+        },
+        tooltip: {
+          backgroundColor: '#1a1d27',
+          borderColor: '#2e3349',
+          borderWidth: 1,
+          titleColor: '#e2e8f0',
+          bodyColor: '#8892a4',
+          callbacks: {
+            label: ctx => {
+              if (ctx.dataset.label === 'Actual (line)') return null;
+              const v = ctx.parsed.y;
+              if (v === null) return `${ctx.dataset.label}: (forecast)`;
+              return `${ctx.dataset.label}: $${v.toLocaleString()}K`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          ticks: { color: '#8892a4', font: { size: 11 } },
+          grid: { color: '#2e334922' }
+        },
+        y: {
+          ticks: {
+            color: '#8892a4',
+            font: { size: 11 },
+            callback: v => `$${v.toLocaleString()}K`
+          },
+          grid: { color: '#2e334966' }
+        }
+      }
+    }
+  });
+}
+
+/* ══════════════════════════════
+   DEPARTMENT BAR CHART
+══════════════════════════════ */
+let deptChart;
+function renderDeptChart() {
+  const ctx = document.getElementById('deptChart').getContext('2d');
+  const sorted = [...departments].sort((a,b) => execRate(b)-execRate(a));
+
+  if (deptChart) deptChart.destroy();
+  deptChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: sorted.map(d => d.dept),
+      datasets: [
+        {
+          label: 'Execution Rate (%)',
+          data: sorted.map(d => execRate(d).toFixed(1)),
+          backgroundColor: sorted.map(d => barColor(execRate(d)) + 'cc'),
+          borderColor: sorted.map(d => barColor(execRate(d))),
+          borderWidth: 1.5,
+          borderRadius: 5,
+        }
+      ]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#1a1d27',
+          borderColor: '#2e3349',
+          borderWidth: 1,
+          titleColor: '#e2e8f0',
+          bodyColor: '#8892a4',
+          callbacks: {
+            label: ctx => ` ${ctx.parsed.x}% execution rate`
+          }
+        }
+      },
+      scales: {
+        x: {
+          min: 0, max: 110,
+          ticks: {
+            color: '#8892a4',
+            font: { size: 11 },
+            callback: v => `${v}%`
+          },
+          grid: { color: '#2e334966' }
+        },
+        y: {
+          ticks: { color: '#8892a4', font: { size: 11 } },
+          grid: { color: '#2e334922' }
+        }
+      }
+    }
+  });
+}
+
+/* ══════════════════════════════
+   DEPARTMENT TABLE
+══════════════════════════════ */
+function renderTable() {
+  const sorted = [...departments].map((d,i)=>({...d,_i:i})).sort((a,b)=>execRate(b)-execRate(a));
+  document.getElementById('dept-tbody').innerHTML = sorted.map(d => {
+    const r = execRate(d);
+    const cc = chipClass(r);
+    const bc = barColor(r);
+    return `<tr>
+      <td><strong>${d.dept}</strong><br><span style="font-size:.7rem;color:var(--muted)">${d.cat}</span></td>
+      <td>$${d.budget.toLocaleString()}K</td>
+      <td>$${d.actual.toLocaleString()}K</td>
+      <td><span class="exec-chip ${cc}">${fmtPct(r)}</span></td>
+      <td>
+        <div class="prog-wrap">
+          <div class="prog-bar" style="width:${Math.min(r,100)}%;background:${bc}"></div>
+        </div>
+      </td>
+      <td><button class="btn-edit" onclick="openEditModal(${d._i})">Edit</button></td>
+    </tr>`;
+  }).join('');
+}
+
+/* ══════════════════════════════
+   MODAL
+══════════════════════════════ */
+function openEditModal(idx) {
+  editIndex = idx;
+  const d = departments[idx];
+  document.getElementById('modal-title').textContent = `Edit — ${d.dept}`;
+  document.getElementById('f-dept').value = d.dept;
+  document.getElementById('f-cat').value  = d.cat;
+  document.getElementById('f-budget').value   = d.budget;
+  document.getElementById('f-actual').value   = d.actual;
+  document.getElementById('f-forecast').value = d.forecast;
+  document.getElementById('modal').classList.add('active');
+}
+
+function openAddModal() {
+  editIndex = null;
+  document.getElementById('modal-title').textContent = 'Add Budget Entry';
+  document.getElementById('f-dept').value = '';
+  document.getElementById('f-cat').value  = 'Operations';
+  document.getElementById('f-budget').value   = '';
+  document.getElementById('f-actual').value   = '';
+  document.getElementById('f-forecast').value = '';
+  document.getElementById('modal').classList.add('active');
+}
+
+function closeModal() {
+  document.getElementById('modal').classList.remove('active');
+}
+
+function handleOverlayClick(e) {
+  if (e.target === document.getElementById('modal')) closeModal();
+}
+
+function saveEntry() {
+  const dept     = document.getElementById('f-dept').value.trim();
+  const cat      = document.getElementById('f-cat').value;
+  const budget   = parseFloat(document.getElementById('f-budget').value);
+  const actual   = parseFloat(document.getElementById('f-actual').value);
+  const forecast = parseFloat(document.getElementById('f-forecast').value);
+
+  if (!dept || isNaN(budget) || isNaN(actual) || isNaN(forecast)) {
+    showToast('Please fill in all fields correctly.');
+    return;
+  }
+  if (actual < 0 || budget <= 0 || forecast < 0) {
+    showToast('Values must be positive numbers.');
+    return;
+  }
+
+  if (editIndex !== null) {
+    departments[editIndex] = { dept, cat, budget, actual, forecast };
+    showToast(`✓ "${dept}" updated successfully`);
+  } else {
+    departments.push({ dept, cat, budget, actual, forecast });
+    showToast(`✓ "${dept}" added successfully`);
+  }
+
+  closeModal();
+  refreshAll();
+}
+
+/* ══════════════════════════════
+   FULL REFRESH
+══════════════════════════════ */
+function refreshAll() {
+  renderKPI();
+  renderGauge();
+  renderDeptChart();
+  renderTable();
+  // update last-update timestamp
+  document.getElementById('last-update').textContent =
+    new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+}
+
+/* ══════════════════════════════
+   INIT
+══════════════════════════════ */
+document.addEventListener('DOMContentLoaded', () => {
+  refreshAll();
+  renderTrend(); // trend only rendered once (static monthly data)
+});
+</script>
+</body>
+</html>

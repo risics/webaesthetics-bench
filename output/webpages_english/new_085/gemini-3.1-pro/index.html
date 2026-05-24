@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Batch Image Compressor</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- JSZip for creating ZIP files -->
+    <script src="https://cdn.bootcdn.net/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        .drag-active {
+            border-color: #3b82f6 !important;
+            background-color: #eff6ff !important;
+        }
+        /* Custom scrollbar for image list */
+        #imageList::-webkit-scrollbar {
+            width: 8px;
+        }
+        #imageList::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        #imageList::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 4px;
+        }
+        #imageList::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 min-h-screen p-4 md:p-8 font-sans">
+    <div class="max-w-6xl mx-auto space-y-6">
+        <header class="text-center py-4">
+            <h1 class="text-3xl font-bold text-gray-900">Batch Image Compressor</h1>
+            <p class="text-gray-500 mt-2">Compress multiple images locally in your browser. No data leaves your device.</p>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Left Column: Settings -->
+            <div class="space-y-6">
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                    <h2 class="text-lg font-semibold mb-4 text-gray-800">Compression Settings</h2>
+
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Quality: <span id="qualityValue" class="text-blue-600 font-semibold">80</span>%</label>
+                            <input type="range" id="quality" min="1" max="100" value="80" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                            <p class="text-xs text-gray-500 mt-1">Lower quality = smaller file size.</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Max Width (px)</label>
+                            <input type="number" id="maxWidth" placeholder="Leave empty for original width" class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-sm">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Output Format</label>
+                            <select id="format" class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                <option value="image/jpeg">JPEG</option>
+                                <option value="image/webp">WebP</option>
+                                <option value="image/png">PNG</option>
+                            </select>
+                        </div>
+
+                        <button id="applySettingsBtn" class="w-full bg-indigo-50 text-indigo-700 hover:bg-indigo-100 py-2.5 px-4 rounded-md font-medium transition-colors text-sm border border-indigo-200 mt-2">
+                            Apply Settings to All
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                    <h2 class="text-lg font-semibold mb-4 text-gray-800">Actions</h2>
+                    <div class="space-y-3">
+                        <button id="downloadZipBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2.5 px-4 rounded-md font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2" disabled>
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                            Download All (ZIP)
+                        </button>
+                        <button id="clearAllBtn" class="w-full bg-red-50 hover:bg-red-100 text-red-600 py-2 px-4 rounded-md font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm" disabled>
+                            Clear All Images
+                        </button>
+                    </div>
+                    <div id="statsArea" class="mt-5 pt-5 border-t border-gray-100 text-sm text-gray-600 hidden">
+                        <h3 class="font-medium text-gray-800 mb-2">Overall Savings</h3>
+                        <div class="space-y-1">
+                            <div class="flex justify-between"><span class="text-gray-500">Original Size:</span> <span id="totalOriginalSize" class="font-medium text-gray-700">0 KB</span></div>
+                            <div class="flex justify-between"><span class="text-gray-500">Compressed Size:</span> <span id="totalCompressedSize" class="font-medium text-gray-700">0 KB</span></div>
+                            <div class="flex justify-between pt-1 border-t border-gray-50 mt-1"><span class="text-gray-900 font-medium">Total Saved:</span>
+                                <span class="font-bold text-green-600"><span id="totalSavedSize">0 KB</span> (<span id="totalSavedPercent">0%</span>)</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Upload & List -->
+            <div class="md:col-span-2 space-y-6">
+                <!-- Dropzone -->
+                <div id="dropzone" class="border-2 border-dashed border-gray-300 rounded-xl p-10 text-center hover:border-blue-500 hover:bg-blue-50 transition-colors cursor-pointer bg-white group">
+                    <input type="file" id="fileInput" multiple accept="image/jpeg, image/png, image/webp" class="hidden">
+                    <div class="bg-gray-50 rounded-full w-16 h-16 flex items-center justify-center mx-auto mb-4 group-hover:bg-blue-100 transition-colors">
+                        <svg class="h-8 w-8 text-gray-400 group-hover:text-blue-500 transition-colors" stroke="currentColor" fill="none" viewBox="0 0 48 48" aria-hidden="true">
+                            <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </div>
+                    <p class="mt-2 text-base font-medium text-gray-700">Click or drag images here to compress</p>
+                    <p class="text-sm text-gray-500 mt-1">Supports JPG, PNG, WebP</p>
+                </div>
+
+                <!-- Image List -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col h-[500px]">
+                    <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50/50 flex-shrink-0">
+                        <h3 class="font-semibold text-gray-800">Processing Queue (<span id="imageCount">0</span>)</h3>
+                    </div>
+                    <ul id="imageList" class="divide-y divide-gray-100 overflow-y-auto flex-grow relative">
+                        <!-- Image items will be appended here -->
+                        <li id="emptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center p-8">
+                            <svg class="w-12 h-12 text-gray-300 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                            <p class="text-gray-500 font-medium">No images added yet</p>
+                            <p class="text-sm text-gray-400 mt-1">Upload images to see them here</p>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Application State
+            const images = [];
+            let nextId = 0;
+            let isCompressing = false;
+
+            // DOM Elements
+            const dropzone = document.getElementById('dropzone');
+            const fileInput = document.getElementById('fileInput');
+            const imageList = document.getElementById('imageList');
+            const emptyState = document.getElementById('emptyState');
+            const imageCount = document.getElementById('imageCount');
+            const qualityInput = document.getElementById('quality');
+            const qualityValue = document.getElementById('qualityValue');
+            const maxWidthInput = document.getElementById('maxWidth');
+            const formatSelect = document.getElementById('format');
+            const applySettingsBtn = document.getElementById('applySettingsBtn');
+            const downloadZipBtn = document.getElementById('downloadZipBtn');
+            const clearAllBtn = document.getElementById('clearAllBtn');
+
+            // Stats Elements
+            const statsArea = document.getElementById('statsArea');
+            const totalOriginalSizeEl = document.getElementById('totalOriginalSize');
+            const totalCompressedSizeEl = document.getElementById('totalCompressedSize');
+            const totalSavedSizeEl = document.getElementById('totalSavedSize');
+            const totalSavedPercentEl = document.getElementById('totalSavedPercent');
+
+            // Event Listeners
+            qualityInput.addEventListener('input', (e) => {
+                qualityValue.textContent = e.target.value;
+            });
+
+            applySettingsBtn.addEventListener('click', async () => {
+                if (images.length === 0 || isCompressing) return;
+
+                isCompressing = true;
+                applySettingsBtn.textContent = 'Processing...';
+                applySettingsBtn.disabled = true;
+
+                for (const img of images) {
+                    await compressImageItem(img);
+                }
+
+                applySettingsBtn.textContent = 'Apply Settings to All';
+                applySettingsBtn.disabled = false;
+                isCompressing = false;
+                updateStats();
+            });
+
+            dropzone.addEventListener('click', () => fileInput.click());
+
+            dropzone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropzone.classList.add('drag-active');
+            });
+
+            dropzone.addEventListener('dragleave', (e) => {
+                e.preventDefault();
+                dropzone.classList.remove('drag-active');
+            });
+
+            dropzone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropzone.classList.remove('drag-active');
+                if (e.dataTransfer.files.length) {
+                    handleFiles(e.dataTransfer.files);
+                }
+            });
+
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files.length) {
+                    handleFiles(e.target.files);
+                }
+                fileInput.value = ''; // Reset input so same file can be selected again
+            });
+
+            clearAllBtn.addEventListener('click', () => {
+                images.forEach(img => {
+                    URL.revokeObjectURL(img.originalUrl);
+                    if (img.compressedUrl) URL.revokeObjectURL(img.compressedUrl);
+                });
+                images.length = 0;
+                renderList();
+                updateStats();
+            });
+
+            downloadZipBtn.addEventListener('click', async () => {
+                if (images.length === 0) return;
+
+                downloadZipBtn.innerHTML = '<svg class="animate-spin w-5 h-5 mr-2" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Generating...';
+                downloadZipBtn.disabled = true;
+
+                try {
+                    const zip = new JSZip();
+                    let addedCount = 0;
+
+                    images.forEach((img, index) => {
+                        if (img.compressedBlob) {
+                            let ext = 'jpg';
+                            if (img.compressedBlob.type === 'image/webp') ext = 'webp';
+                            else if (img.compressedBlob.type === 'image/png') ext = 'png';
+
+                            let baseName = img.originalFile.name.substring(0, img.originalFile.name.lastIndexOf('.')) || img.originalFile.name;
+                            zip.file(`${baseName}_compressed_${index}.${ext}`, img.compressedBlob);
+                            addedCount++;
+                        }
+                    });
+
+                    if (addedCount === 0) throw new Error("No compressed images available");
+
+                    const content = await zip.generateAsync({ type: 'blob' });
+                    const url = URL.createObjectURL(content);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'compressed_images.zip';
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                } catch (error) {
+                    console.error('Error generating zip:', error);
+                    alert('Failed to generate ZIP file.');
+                } finally {
+                    downloadZipBtn.innerHTML = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg> Download All (ZIP)';
+                    downloadZipBtn.disabled = false;
+                }
+            });
+
+            async function handleFiles(files) {
+                const newImages = Array.from(files).filter(f => f.type.startsWith('image/'));
+                if (newImages.length === 0) return;
+
+                // Create initial objects and render them immediately so user sees them
+                const objects = newImages.map(file => {
+                    const obj = {
+                        id: nextId++,
+                        originalFile: file,
+                        originalUrl: URL.createObjectURL(file),
+                        originalSize: file.size,
+                        status: 'pending',
+                        compressedBlob: null,
+                        compressedUrl: null,
+                        compressedSize: 0
+                    };
+                    images.push(obj);
+                    return obj;
+                });
+
+                renderList();
+                updateStats();
+
+                // Process them sequentially
+                for (const imgObj of objects) {
+                    await compressImageItem(imgObj);
+                }
+                updateStats();
+            }
+
+            async function compressImageItem(imgObj) {
+                const quality = parseInt(qualityInput.value) / 100;
+                const maxWidth = parseInt(maxWidthInput.value) || null;
+                const format = formatSelect.value;
+
+                imgObj.status = 'processing';
+                updateItemUI(imgObj);
+
+                try {
+                    const result = await compress(imgObj.originalFile, quality, maxWidth, format);
+
+                    if (imgObj.compressedUrl) URL.revokeObjectURL(imgObj.compressedUrl);
+
+                    imgObj.compressedBlob = result.blob;
+                    imgObj.compressedUrl = result.url;
+                    imgObj.compressedSize = result.blob.size;
+                    imgObj.status = 'done';
+                } catch (err) {
+                    console.error('Compression failed for', imgObj.originalFile.name, err);
+                    imgObj.status = 'error';
+                }
+                updateItemUI(imgObj);
+            }
+
+            function compress(file, quality, maxWidth, format) {
+                return new Promise((resolve, reject) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        let width = img.width;
+                        let height = img.height;
+
+                        if (maxWidth && width > maxWidth) {
+                            height = Math.round((height * maxWidth) / width);
+                            width = maxWidth;
+                        }
+
+                        const canvas = document.createElement('canvas');
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+
+                        // Fill white background for JPEG since it doesn't support transparency
+                        if (format === 'image/jpeg') {
+                            ctx.fillStyle = "#ffffff";
+                            ctx.fillRect(0, 0, width, height);
+                        }
+
+                        ctx.drawImage(img, 0, 0, width, height);
+
+                        canvas.toBlob((blob) => {
+                            if (blob) {
+                                resolve({
+                                    blob: blob,
+                                    url: URL.createObjectURL(blob),
+                                    width: width,
+                                    height: height
+                                });
+                            } else {
+                                reject(new Error('Canvas to Blob failed'));
+                            }
+                        }, format, quality);
+                    };
+                    img.onerror = reject;
+                    img.src = URL.createObjectURL(file);
+                });
+            }
+
+            function formatBytes(bytes, decimals = 2) {
+                if (bytes === 0) return '0 Bytes';
+                const k = 1024;
+                const dm = decimals < 0 ? 0 : decimals;
+                const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+                const i = Math.floor(Math.log(bytes) / Math.log(k));
+                return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+            }
+
+            function updateStats() {
+                const count = images.length;
+                imageCount.textContent = count;
+
+                const hasImages = count > 0;
+                downloadZipBtn.disabled = !hasImages;
+                clearAllBtn.disabled = !hasImages;
+
+                if (hasImages) {
+                    statsArea.classList.remove('hidden');
+                    const totalOrig = images.reduce((sum, img) => sum + img.originalSize, 0);
+                    const totalComp = images.reduce((sum, img) => sum + img.compressedSize, 0);
+                    const saved = totalOrig - totalComp;
+                    const percent = totalOrig > 0 ? ((saved / totalOrig) * 100).toFixed(1) : 0;
+
+                    totalOriginalSizeEl.textContent = formatBytes(totalOrig);
+                    totalCompressedSizeEl.textContent = formatBytes(totalComp);
+
+                    const totalSavedText = document.getElementById('totalSavedSize').parentNode;
+
+                    if (saved >= 0) {
+                        totalSavedSizeEl.textContent = formatBytes(saved);
+                        totalSavedPercentEl.textContent = `${percent}%`;
+                        totalSavedText.className = "font-bold text-green-600";
+                    } else {
+                        // Negative savings (size increased)
+                        totalSavedSizeEl.textContent = "-" + formatBytes(Math.abs(saved));
+                        totalSavedPercentEl.textContent = `${percent}%`;
+                        totalSavedText.className = "font-bold text-red-500";
+                    }
+                } else {
+                    statsArea.classList.add('hidden');
+                }
+            }
+
+            window.removeItem = function(id) {
+                const index = images.findIndex(img => img.id === id);
+                if (index > -1) {
+                    const img = images[index];
+                    URL.revokeObjectURL(img.originalUrl);
+                    if (img.compressedUrl) URL.revokeObjectURL(img.compressedUrl);
+                    images.splice(index, 1);
+
+                    const li = document.getElementById(`item-${id}`);
+                    if (li) li.remove();
+
+                    if (images.length === 0) {
+                        emptyState.style.display = 'flex';
+                    }
+
+                    updateStats();
+                }
+            };
+
+            window.downloadItem = function(id) {
+                const img = images.find(img => img.id === id);
+                if (img && img.compressedUrl) {
+                    const a = document.createElement('a');
+                    a.href = img.compressedUrl;
+
+                    let ext = 'jpg';
+                    if (img.compressedBlob.type === 'image/webp') ext = 'webp';
+                    else if (img.compressedBlob.type === 'image/png') ext = 'png';
+
+                    let baseName = img.originalFile.name.substring(0, img.originalFile.name.lastIndexOf('.')) || img.originalFile.name;
+                    a.download = `${baseName}_compressed.${ext}`;
+
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                }
+            };
+
+            function renderList() {
+                if (images.length === 0) {
+                    emptyState.style.display = 'flex';
+                    // Clear all items except empty state
+                    Array.from(imageList.children).forEach(child => {
+                        if (child.id !== 'emptyState') child.remove();
+                    });
+                    return;
+                }
+
+                emptyState.style.display = 'none';
+
+                images.forEach(img => {
+                    let li = document.getElementById(`item-${img.id}`);
+                    if (!li) {
+                        li = document.createElement('li');
+                        li.id = `item-${img.id}`;
+                        li.className = 'p-4 hover:bg-gray-50/50 transition-colors group';
+                        imageList.appendChild(li);
+                        updateItemUI(img);
+                    }
+                });
+            }
+
+            function updateItemUI(img) {
+                const li = document.getElementById(`item-${img.id}`);
+                if (!li) return;
+
+                let reduction = 0;
+                let reductionClass = 'text-gray-500';
+
+                if (img.status === 'done' && img.originalSize > 0) {
+                    reduction = ((img.originalSize - img.compressedSize) / img.originalSize * 100).toFixed(1);
+                    if (reduction > 0) reductionClass = 'text-green-600 font-semibold';
+                    else if (reduction < 0) reductionClass = 'text-red-500 font-semibold';
+                }
+
+                li.innerHTML = `
+                    <div class="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
+                        <div class="flex gap-3 items-center w-full sm:w-auto">
+                            <!-- Original Preview -->
+                            <div class="relative group/tooltip">
+                                <div class="w-14 h-14 bg-gray-100 rounded-md overflow-hidden flex-shrink-0 border border-gray-200 shadow-sm">
+                                    <img src="${img.originalUrl}" class="w-full h-full object-cover">
+                                </div>
+                                <div class="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white text-xs px-2 py-1 rounded opacity-0 group-hover/tooltip:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">Original</div>
+                            </div>
+
+                            <div class="text-gray-400">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                            </div>
+
+                            <!-- Compressed Preview -->
+                            <div class="relative group/tooltip">
+                                <div class="w-14 h-14 bg-gray-100 rounded-md overflow-hidden flex-shrink-0 border border-gray-200 shadow-sm relative">
+                                    ${img.status === 'done'
+                                        ? `<img src="${img.compressedUrl}" class="w-full h-full object-cover">`
+                                        : (img.status === 'processing'
+                                            ? `<div class="absolute inset-0 flex items-center justify-center bg-gray-50/80"><svg class="animate-spin w-5 h-5 text-blue-500" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg></div>`
+                                            : `<div class="absolute inset-0 flex items-center justify-center text-red-500"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></div>`
+                                        )
+                                    }
+                                </div>
+                                <div class="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white text-xs px-2 py-1 rounded opacity-0 group-hover/tooltip:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">Compressed</div>
+                            </div>
+                        </div>
+
+                        <div class="flex-grow min-w-0 w-full">
+                            <p class="text-sm font-semibold text-gray-800 truncate" title="${img.originalFile.name}">${img.originalFile.name}</p>
+
+                            <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs items-center">
+                                <span class="text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">Orig: ${formatBytes(img.originalSize)}</span>
+                                ${img.status === 'done' ? `
+                                    <span class="text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">New: <span class="${reduction < 0 ? 'text-red-500 font-medium' : 'text-gray-700 font-medium'}">${formatBytes(img.compressedSize)}</span></span>
+                                    <span class="px-1.5 py-0.5 rounded bg-opacity-10 ${reduction > 0 ? 'bg-green-500 text-green-700' : (reduction < 0 ? 'bg-red-500 text-red-700' : 'bg-gray-500 text-gray-700')} font-medium flex items-center gap-1">
+                                        ${reduction > 0 ? '<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path></svg>' : ''}
+                                        ${reduction < 0 ? '<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"></path></svg>' : ''}
+                                        ${Math.abs(reduction)}%
+                                    </span>
+                                ` : (img.status === 'processing'
+                                    ? `<span class="text-blue-500 animate-pulse font-medium">Processing...</span>`
+                                    : `<span class="text-red-500 font-medium">Error compressing</span>`
+                                )}
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-1 flex-shrink-0 ml-auto sm:ml-0 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button onclick="downloadItem(${img.id})" class="p-2 text-blue-600 hover:bg-blue-50 rounded-md transition-colors" title="Download Image" ${img.status !== 'done' ? 'disabled class="p-2 text-gray-300 rounded-md cursor-not-allowed"' : ''}>
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                            </button>
+                            <button onclick="removeItem(${img.id})" class="p-2 text-red-500 hover:bg-red-50 rounded-md transition-colors" title="Remove">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }
+        });
+    </script>
+</body>
+</html>

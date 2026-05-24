@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#faf8ef" />
+  <title>2048 (Single File)</title>
+  <style>
+    :root{
+      --bg:#faf8ef;
+      --panel:#bbada0;
+      --cell:#cdc1b4;
+      --text:#776e65;
+      --white:#f9f6f2;
+      --shadow: rgba(0,0,0,.18);
+      --radius: 14px;
+      --gap: 12px;
+      --tile-radius: 10px;
+      --tile-shadow: 0 8px 18px rgba(0,0,0,.08);
+      --font: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    *{ box-sizing:border-box; }
+    html,body{ height:100%; }
+    body{
+      margin:0;
+      font-family:var(--font);
+      background:var(--bg);
+      color:var(--text);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+    }
+
+    .app{
+      width:min(520px, 92vw);
+      padding:22px 18px 26px;
+    }
+
+    header{
+      display:grid;
+      grid-template-columns: 1fr auto;
+      gap: 14px;
+      align-items:end;
+      margin-bottom: 14px;
+    }
+
+    .title{
+      display:flex;
+      flex-direction:column;
+      gap: 6px;
+    }
+
+    h1{
+      margin:0;
+      font-size: clamp(44px, 6vw, 56px);
+      letter-spacing: .5px;
+      line-height: 1;
+      color:#776e65;
+    }
+
+    .subtitle{
+      font-size: 13px;
+      opacity: .9;
+      line-height: 1.35;
+    }
+
+    .badges{
+      display:flex;
+      gap: 10px;
+      align-items:stretch;
+      justify-content:flex-end;
+    }
+
+    .badge{
+      min-width: 110px;
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: #bbada0;
+      color: #f9f6f2;
+      box-shadow: 0 8px 18px rgba(0,0,0,.08);
+      text-align:center;
+    }
+    .badge .label{ font-size: 12px; opacity:.9; letter-spacing:.3px; }
+    .badge .value{ font-size: 22px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    .controls{
+      display:flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items:center;
+      justify-content:space-between;
+      margin: 12px 0 14px;
+    }
+
+    .left-controls, .right-controls{
+      display:flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items:center;
+    }
+
+    button{
+      border:0;
+      cursor:pointer;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-weight: 700;
+      background:#8f7a66;
+      color:#f9f6f2;
+      transition: transform .06s ease, filter .12s ease;
+      box-shadow: 0 8px 18px rgba(0,0,0,.08);
+      user-select:none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    button:active{ transform: translateY(1px) scale(.99); filter: brightness(.98); }
+    button.secondary{ background:#a09386; }
+
+    .hint{
+      font-size: 12px;
+      opacity: .9;
+      line-height: 1.35;
+    }
+    .hint code{ font-family: var(--mono); font-size: 11px; background: rgba(119,110,101,.1); padding: 2px 6px; border-radius: 6px; }
+
+    .board-wrap{
+      position: relative;
+      border-radius: var(--radius);
+      background: var(--panel);
+      padding: var(--gap);
+      box-shadow: 0 14px 30px rgba(0,0,0,.10);
+      touch-action: none; /* allow custom swipe */
+      user-select:none;
+    }
+
+    .grid{
+      display:grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: var(--gap);
+      aspect-ratio: 1 / 1;
+    }
+
+    .cell{
+      background: var(--cell);
+      border-radius: var(--tile-radius);
+    }
+
+    /* Tile layer */
+    .tiles{
+      position:absolute;
+      inset: var(--gap);
+      display:block;
+      pointer-events:none;
+    }
+
+    .tile{
+      position:absolute;
+      width: calc((100% - (3 * var(--gap))) / 4);
+      height: calc((100% - (3 * var(--gap))) / 4);
+      border-radius: var(--tile-radius);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-weight: 900;
+      box-shadow: var(--tile-shadow);
+      transform: translate(var(--x), var(--y)) scale(var(--s, 1));
+      transition: transform 120ms ease-in-out;
+      will-change: transform;
+    }
+
+    .tile.spawn{ --s: 0; }
+    .tile.spawn.ready{ --s: 1; }
+
+    .tile.merge{ animation: pop 140ms ease-in-out; }
+    @keyframes pop{ 0%{ transform: translate(var(--x), var(--y)) scale(1); } 50%{ transform: translate(var(--x), var(--y)) scale(1.12);} 100%{ transform: translate(var(--x), var(--y)) scale(1);} }
+
+    .tile .n{
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      transform: translateY(1px);
+    }
+
+    /* Colors approximate original */
+    .v2{ background:#eee4da; color:#776e65; }
+    .v4{ background:#ede0c8; color:#776e65; }
+    .v8{ background:#f2b179; color:#f9f6f2; }
+    .v16{ background:#f59563; color:#f9f6f2; }
+    .v32{ background:#f67c5f; color:#f9f6f2; }
+    .v64{ background:#f65e3b; color:#f9f6f2; }
+    .v128{ background:#edcf72; color:#f9f6f2; }
+    .v256{ background:#edcc61; color:#f9f6f2; }
+    .v512{ background:#edc850; color:#f9f6f2; }
+    .v1024{ background:#edc53f; color:#f9f6f2; }
+    .v2048{ background:#edc22e; color:#f9f6f2; }
+    .v4096{ background:#3c3a32; color:#f9f6f2; }
+    .v8192{ background:#3c3a32; color:#f9f6f2; }
+
+    .tile.big .n{ font-size: 34px; }
+    .tile.med .n{ font-size: 30px; }
+    .tile.small .n{ font-size: 26px; }
+    .tile.tiny .n{ font-size: 22px; }
+
+    .overlay{
+      position:absolute;
+      inset:0;
+      border-radius: var(--radius);
+      background: rgba(238,228,218,.78);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      opacity:0;
+      pointer-events:none;
+      transition: opacity 140ms ease;
+      padding: 18px;
+      text-align:center;
+    }
+
+    .overlay.show{ opacity:1; pointer-events:auto; }
+
+    .card{
+      width: min(420px, 92%);
+      background: rgba(255,255,255,.86);
+      border: 1px solid rgba(0,0,0,.06);
+      border-radius: 14px;
+      padding: 16px 14px;
+      box-shadow: 0 18px 45px rgba(0,0,0,.16);
+      backdrop-filter: blur(4px);
+    }
+
+    .card h2{ margin: 0 0 8px; font-size: 26px; }
+    .card p{ margin: 0 0 12px; font-size: 13px; line-height:1.45; opacity:.95; }
+    .card .row{ display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+
+    .toast{
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      background: rgba(60,58,50,.92);
+      color:#f9f6f2;
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-size: 13px;
+      box-shadow: 0 14px 30px rgba(0,0,0,.22);
+      opacity:0;
+      pointer-events:none;
+      transition: opacity 180ms ease, transform 180ms ease;
+      max-width: min(560px, 92vw);
+    }
+    .toast.show{ opacity:1; transform: translateX(-50%) translateY(-2px); }
+
+    @media (max-width: 420px){
+      .badge{ min-width: 96px; }
+      .badge .value{ font-size: 20px; }
+      .hint{ font-size: 11px; }
+    }
+
+    @media (prefers-reduced-motion: reduce){
+      .tile{ transition:none; }
+      .tile.merge{ animation:none; }
+      .toast{ transition:none; }
+      .overlay{ transition:none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app" aria-label="2048 game">
+    <header>
+      <div class="title">
+        <h1>2048</h1>
+        <div class="subtitle">Merge tiles with the same number. Reach <strong>2048</strong> to win. Use arrow keys or swipe.</div>
+      </div>
+      <div class="badges" aria-label="scoreboard">
+        <div class="badge" role="group" aria-label="score">
+          <div class="label">SCORE</div>
+          <div class="value" id="score">0</div>
+        </div>
+        <div class="badge" role="group" aria-label="best score">
+          <div class="label">BEST</div>
+          <div class="value" id="best">0</div>
+        </div>
+      </div>
+    </header>
+
+    <div class="controls">
+      <div class="left-controls">
+        <button id="newGame" aria-label="Start a new game">New Game</button>
+        <button id="undo" class="secondary" aria-label="Undo last move">Undo</button>
+      </div>
+      <div class="right-controls">
+        <div class="hint" aria-label="controls hint">
+          <div><code>←</code><code>↑</code><code>→</code><code>↓</code> or swipe</div>
+          <div><code>R</code> new game · <code>U</code> undo</div>
+        </div>
+      </div>
+    </div>
+
+    <section class="board-wrap" id="board" aria-label="game board" tabindex="0">
+      <div class="grid" aria-hidden="true">
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+      </div>
+      <div class="tiles" id="tiles" aria-hidden="true"></div>
+      <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-live="polite">
+        <div class="card">
+          <h2 id="overlayTitle">Game over</h2>
+          <p id="overlayText">No more moves.</p>
+          <div class="row">
+            <button id="keepPlaying" class="secondary">Keep playing</button>
+            <button id="tryAgain">Try again</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </main>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // Defensive: keep persistence local and non-sensitive.
+    const LS_KEY = 'singlefile_2048_state_v1';
+    const LS_BEST = 'singlefile_2048_best_v1';
+
+    const SIZE = 4;
+    const WIN_VALUE = 2048;
+
+    /** @typedef {{id:number,value:number,r:number,c:number,mergedFrom?:number[]}} Tile */
+
+    const elScore = document.getElementById('score');
+    const elBest = document.getElementById('best');
+    const elBoard = document.getElementById('board');
+    const elTiles = document.getElementById('tiles');
+    const elOverlay = document.getElementById('overlay');
+    const elOverlayTitle = document.getElementById('overlayTitle');
+    const elOverlayText = document.getElementById('overlayText');
+    const elToast = document.getElementById('toast');
+
+    const btnNew = document.getElementById('newGame');
+    const btnUndo = document.getElementById('undo');
+    const btnTryAgain = document.getElementById('tryAgain');
+    const btnKeepPlaying = document.getElementById('keepPlaying');
+
+    let nextId = 1;
+
+    /** Game state */
+    const state = {
+      grid: /** @type {(Tile|null)[][]} */ (new Array(SIZE).fill(null).map(() => new Array(SIZE).fill(null))),
+      score: 0,
+      best: 0,
+      won: false,
+      over: false,
+      keepPlaying: false,
+      anim: { merges: new Set(), spawns: new Set() },
+      history: /** @type {any|null} */ (null)
+    };
+
+    function cloneGrid(grid){
+      return grid.map(row => row.map(t => t ? ({...t, mergedFrom: t.mergedFrom ? [...t.mergedFrom] : undefined}) : null));
+    }
+
+    function saveHistory(){
+      state.history = {
+        grid: cloneGrid(state.grid),
+        score: state.score,
+        won: state.won,
+        over: state.over,
+        keepPlaying: state.keepPlaying,
+        nextId
+      };
+    }
+
+    function undo(){
+      if (!state.history) {
+        toast('Nothing to undo.');
+        return;
+      }
+      const h = state.history;
+      state.grid = cloneGrid(h.grid);
+      state.score = h.score;
+      state.won = h.won;
+      state.over = h.over;
+      state.keepPlaying = h.keepPlaying;
+      nextId = h.nextId;
+      state.anim.merges.clear();
+      state.anim.spawns.clear();
+      state.history = null; // single-step undo
+      persist();
+      render();
+    }
+
+    function getBest(){
+      const v = Number(localStorage.getItem(LS_BEST) || '0');
+      return Number.isFinite(v) ? v : 0;
+    }
+
+    function setBest(v){
+      localStorage.setItem(LS_BEST, String(v));
+    }
+
+    function persist(){
+      const payload = {
+        grid: state.grid.map(row => row.map(t => t ? {id:t.id,value:t.value,r:t.r,c:t.c} : null)),
+        score: state.score,
+        won: state.won,
+        over: state.over,
+        keepPlaying: state.keepPlaying,
+        nextId
+      };
+      try { localStorage.setItem(LS_KEY, JSON.stringify(payload)); } catch { /* ignore */ }
+    }
+
+    function restore(){
+      state.best = getBest();
+      elBest.textContent = String(state.best);
+
+      try {
+        const raw = localStorage.getItem(LS_KEY);
+        if (!raw) return false;
+        const data = JSON.parse(raw);
+        if (!data || !Array.isArray(data.grid) || data.grid.length !== SIZE) return false;
+
+        state.grid = data.grid.map((row, r) =>
+          row.map((cell, c) => cell ? ({ id: cell.id, value: cell.value, r, c }) : null)
+        );
+        state.score = Number(data.score) || 0;
+        state.won = !!data.won;
+        state.over = !!data.over;
+        state.keepPlaying = !!data.keepPlaying;
+        nextId = Number(data.nextId) || nextId;
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    function newGame(){
+      state.grid = new Array(SIZE).fill(null).map(() => new Array(SIZE).fill(null));
+      state.score = 0;
+      state.won = false;
+      state.over = false;
+      state.keepPlaying = false;
+      state.history = null;
+      state.anim.merges.clear();
+      state.anim.spawns.clear();
+      nextId = 1;
+
+      addRandomTile();
+      addRandomTile();
+      persist();
+      render();
+      hideOverlay();
+      toast('New game started.');
+    }
+
+    function emptyCells(){
+      const res = [];
+      for (let r=0;r<SIZE;r++) for (let c=0;c<SIZE;c++) if (!state.grid[r][c]) res.push([r,c]);
+      return res;
+    }
+
+    function addRandomTile(){
+      const empties = emptyCells();
+      if (!empties.length) return false;
+      const [r,c] = empties[Math.floor(Math.random()*empties.length)];
+      const value = Math.random() < 0.9 ? 2 : 4;
+      const tile = { id: nextId++, value, r, c };
+      state.grid[r][c] = tile;
+      state.anim.spawns.add(tile.id);
+      return true;
+    }
+
+    function canMove(){
+      if (emptyCells().length) return true;
+      for (let r=0;r<SIZE;r++){
+        for (let c=0;c<SIZE;c++){
+          const t = state.grid[r][c];
+          if (!t) continue;
+          if (r+1<SIZE && state.grid[r+1][c] && state.grid[r+1][c].value === t.value) return true;
+          if (c+1<SIZE && state.grid[r][c+1] && state.grid[r][c+1].value === t.value) return true;
+        }
+      }
+      return false;
+    }
+
+    function setOverlay(kind){
+      if (kind === 'win'){
+        elOverlayTitle.textContent = 'You win!';
+        elOverlayText.textContent = 'You reached 2048. Keep going for a higher score, or start a new game.';
+        btnKeepPlaying.style.display = '';
+      } else {
+        elOverlayTitle.textContent = 'Game over';
+        elOverlayText.textContent = 'No more moves. Try again?';
+        btnKeepPlaying.style.display = 'none';
+      }
+      elOverlay.classList.add('show');
+    }
+    function hideOverlay(){
+      elOverlay.classList.remove('show');
+    }
+
+    let toastTimer = null;
+    function toast(msg){
+      elToast.textContent = msg;
+      elToast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => elToast.classList.remove('show'), 1400);
+    }
+
+    function posToTranslate(r,c){
+      // Calculate translate based on the tile size and gap.
+      // We rely on CSS computing tile size; translate uses calc.
+      const x = `calc(${c} * ( (100% - (3 * var(--gap))) / 4 + var(--gap) ))`;
+      const y = `calc(${r} * ( (100% - (3 * var(--gap))) / 4 + var(--gap) ))`;
+      return {x, y};
+    }
+
+    function tileFontClass(value){
+      const digits = String(value).length;
+      if (digits <= 2) return 'big';
+      if (digits === 3) return 'med';
+      if (digits === 4) return 'small';
+      return 'tiny';
+    }
+
+    function render(){
+      elScore.textContent = String(state.score);
+      elBest.textContent = String(state.best);
+
+      // Gather tiles
+      const tiles = [];
+      for (let r=0;r<SIZE;r++) for (let c=0;c<SIZE;c++) if (state.grid[r][c]) tiles.push(state.grid[r][c]);
+
+      // Render tiles by replacing layer content. Simple & safe for 4x4.
+      elTiles.innerHTML = '';
+      for (const t of tiles){
+        const div = document.createElement('div');
+        div.className = `tile v${t.value} ${tileFontClass(t.value)}`;
+        const {x,y} = posToTranslate(t.r, t.c);
+        div.style.setProperty('--x', x);
+        div.style.setProperty('--y', y);
+        div.dataset.id = String(t.id);
+        div.setAttribute('role','img');
+        div.setAttribute('aria-label', String(t.value));
+
+        const span = document.createElement('div');
+        span.className = 'n';
+        span.textContent = String(t.value);
+        div.appendChild(span);
+
+        if (state.anim.spawns.has(t.id)) div.classList.add('spawn');
+        if (state.anim.merges.has(t.id)) div.classList.add('merge');
+
+        elTiles.appendChild(div);
+
+        // Trigger spawn animation after insertion.
+        if (state.anim.spawns.has(t.id)){
+          requestAnimationFrame(() => div.classList.add('ready'));
+        }
+      }
+
+      // Clear anim flags after render tick.
+      state.anim.spawns.clear();
+      state.anim.merges.clear();
+
+      // Overlay
+      if (state.over) setOverlay('lose');
+      else if (state.won && !state.keepPlaying) setOverlay('win');
+      else hideOverlay();
+
+      btnUndo.disabled = !state.history;
+    }
+
+    function normalizeDir(dir){
+      // Ensure only one of four
+      if (!dir) return null;
+      const d = String(dir).toLowerCase();
+      if (d === 'left' || d === 'right' || d === 'up' || d === 'down') return d;
+      return null;
+    }
+
+    function move(dir){
+      dir = normalizeDir(dir);
+      if (!dir) return false;
+      if (state.over) return false;
+      if (state.won && !state.keepPlaying) return false;
+
+      // Save history for one-step undo.
+      saveHistory();
+
+      // Clear mergedFrom metadata
+      for (let r=0;r<SIZE;r++) for (let c=0;c<SIZE;c++) if (state.grid[r][c]) delete state.grid[r][c].mergedFrom;
+
+      const before = JSON.stringify(state.grid.map(row => row.map(t => t ? t.value : 0)));
+
+      let gained = 0;
+      const mergesThisMove = new Set();
+
+      const lineCoords = (index) => {
+        // Returns coords for a line in traversal order.
+        const coords = [];
+        for (let i=0;i<SIZE;i++){
+          if (dir === 'left') coords.push([index,i]);
+          if (dir === 'right') coords.push([index,SIZE-1-i]);
+          if (dir === 'up') coords.push([i,index]);
+          if (dir === 'down') coords.push([SIZE-1-i,index]);
+        }
+        return coords;
+      };
+
+      function getCell(r,c){ return state.grid[r][c]; }
+      function setCell(r,c,tile){
+        state.grid[r][c] = tile;
+        if (tile){ tile.r = r; tile.c = c; }
+      }
+
+      // Process each of 4 lines
+      for (let line=0; line<SIZE; line++){
+        const coords = lineCoords(line);
+        const tiles = [];
+        for (const [r,c] of coords){
+          const t = getCell(r,c);
+          if (t) tiles.push(t);
+        }
+
+        // Merge
+        const merged = [];
+        for (let i=0;i<tiles.length;i++){
+          const cur = tiles[i];
+          const next = tiles[i+1];
+          if (next && next.value === cur.value){
+            const newTile = { id: nextId++, value: cur.value*2, r: -1, c: -1, mergedFrom: [cur.id, next.id] };
+            merged.push(newTile);
+            gained += newTile.value;
+            mergesThisMove.add(newTile.id);
+            i++; // skip next
+          } else {
+            merged.push(cur);
+          }
+        }
+
+        // Write back
+        for (let i=0;i<SIZE;i++){
+          const [r,c] = coords[i];
+          setCell(r,c, merged[i] || null);
+        }
+      }
+
+      const after = JSON.stringify(state.grid.map(row => row.map(t => t ? t.value : 0)));
+      const moved = before !== after;
+
+      if (!moved){
+        // Revert history if no-op move.
+        state.history = null;
+        return false;
+      }
+
+      state.score += gained;
+      if (state.score > state.best){
+        state.best = state.score;
+        setBest(state.best);
+      }
+
+      // Mark merges for animation
+      state.anim.merges = mergesThisMove;
+
+      // Add random tile
+      addRandomTile();
+
+      // Check win/lose
+      if (!state.won){
+        for (let r=0;r<SIZE;r++) for (let c=0;c<SIZE;c++){
+          const t = state.grid[r][c];
+          if (t && t.value >= WIN_VALUE){
+            state.won = true;
+          }
+        }
+        if (state.won){
+          toast('You reached 2048!');
+        }
+      }
+
+      state.over = !canMove();
+      if (state.over) toast('No more moves.');
+
+      persist();
+      render();
+      return true;
+    }
+
+    function onKeyDown(e){
+      const k = e.key;
+      if (k === 'ArrowLeft') { e.preventDefault(); move('left'); }
+      else if (k === 'ArrowRight') { e.preventDefault(); move('right'); }
+      else if (k === 'ArrowUp') { e.preventDefault(); move('up'); }
+      else if (k === 'ArrowDown') { e.preventDefault(); move('down'); }
+      else if (k === 'r' || k === 'R') { e.preventDefault(); newGame(); }
+      else if (k === 'u' || k === 'U') { e.preventDefault(); undo(); }
+      else if (k === 'Escape') { hideOverlay(); }
+    }
+
+    // Touch swipe controls
+    const touch = { active:false, x0:0, y0:0, x1:0, y1:0, id:null };
+    const SWIPE_MIN = 26; // px
+    const SWIPE_RATIO = 1.25;
+
+    function getPoint(ev){
+      if (ev.touches && ev.touches.length) return {x: ev.touches[0].clientX, y: ev.touches[0].clientY, id: ev.touches[0].identifier};
+      if (ev.changedTouches && ev.changedTouches.length) return {x: ev.changedTouches[0].clientX, y: ev.changedTouches[0].clientY, id: ev.changedTouches[0].identifier};
+      return null;
+    }
+
+    function startSwipe(ev){
+      const p = getPoint(ev);
+      if (!p) return;
+      touch.active = true;
+      touch.x0 = p.x; touch.y0 = p.y;
+      touch.x1 = p.x; touch.y1 = p.y;
+      touch.id = p.id;
+    }
+
+    function moveSwipe(ev){
+      if (!touch.active) return;
+      const p = getPoint(ev);
+      if (!p) return;
+      touch.x1 = p.x; touch.y1 = p.y;
+    }
+
+    function endSwipe(ev){
+      if (!touch.active) return;
+      const dx = touch.x1 - touch.x0;
+      const dy = touch.y1 - touch.y0;
+      touch.active = false;
+
+      const adx = Math.abs(dx);
+      const ady = Math.abs(dy);
+      if (Math.max(adx, ady) < SWIPE_MIN) return;
+
+      // Determine direction
+      if (adx > ady * SWIPE_RATIO){
+        move(dx < 0 ? 'left' : 'right');
+      } else if (ady > adx * SWIPE_RATIO){
+        move(dy < 0 ? 'up' : 'down');
+      } else {
+        // If close, choose dominant axis
+        if (adx >= ady) move(dx < 0 ? 'left' : 'right');
+        else move(dy < 0 ? 'up' : 'down');
+      }
+    }
+
+    function wireUI(){
+      document.addEventListener('keydown', onKeyDown, {passive:false});
+
+      btnNew.addEventListener('click', () => newGame());
+      btnUndo.addEventListener('click', () => undo());
+      btnTryAgain.addEventListener('click', () => newGame());
+      btnKeepPlaying.addEventListener('click', () => { state.keepPlaying = true; persist(); render(); hideOverlay(); toast('Keep going!'); });
+
+      // Ensure board can receive focus for accessibility.
+      elBoard.addEventListener('click', () => elBoard.focus());
+
+      // Touch events on board
+      elBoard.addEventListener('touchstart', (e) => { startSwipe(e); }, {passive:true});
+      elBoard.addEventListener('touchmove', (e) => { moveSwipe(e); }, {passive:true});
+      elBoard.addEventListener('touchend', (e) => { endSwipe(e); }, {passive:true});
+      elBoard.addEventListener('touchcancel', () => { touch.active = false; }, {passive:true});
+
+      // Pointer events (for broader devices)
+      let pointerDown = false;
+      let px0=0, py0=0, px1=0, py1=0;
+      elBoard.addEventListener('pointerdown', (e) => {
+        // Avoid interfering with clicks on overlay buttons
+        if (e.button !== 0) return;
+        pointerDown = true;
+        px0 = e.clientX; py0 = e.clientY;
+        px1 = px0; py1 = py0;
+        elBoard.setPointerCapture(e.pointerId);
+      });
+      elBoard.addEventListener('pointermove', (e) => {
+        if (!pointerDown) return;
+        px1 = e.clientX; py1 = e.clientY;
+      });
+      elBoard.addEventListener('pointerup', (e) => {
+        if (!pointerDown) return;
+        pointerDown = false;
+        const dx = px1 - px0;
+        const dy = py1 - py0;
+        const adx = Math.abs(dx);
+        const ady = Math.abs(dy);
+        if (Math.max(adx, ady) < SWIPE_MIN) return;
+        if (adx > ady * SWIPE_RATIO) move(dx < 0 ? 'left' : 'right');
+        else if (ady > adx * SWIPE_RATIO) move(dy < 0 ? 'up' : 'down');
+        else { if (adx >= ady) move(dx < 0 ? 'left' : 'right'); else move(dy < 0 ? 'up' : 'down'); }
+      });
+      elBoard.addEventListener('pointercancel', () => { pointerDown = false; });
+
+      // Prevent page scroll when using arrow keys
+      window.addEventListener('keydown', (e) => {
+        if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+      }, {passive:false});
+    }
+
+    function init(){
+      state.best = getBest();
+      elBest.textContent = String(state.best);
+
+      const restored = restore();
+      if (!restored){
+        newGame();
+        return;
+      }
+
+      // If restored state is invalid (no tiles), re-init.
+      const hasAny = state.grid.some(row => row.some(Boolean));
+      if (!hasAny){
+        newGame();
+        return;
+      }
+
+      render();
+      // Hint on first load
+      setTimeout(() => toast('Tip: swipe on the board.'), 450);
+    }
+
+    wireUI();
+    init();
+  })();
+  </script>
+</body>
+</html>

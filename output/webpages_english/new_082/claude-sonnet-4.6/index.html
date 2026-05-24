@@ -1,0 +1,1303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FeedFlow – RSS Reader</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --sidebar-w: 260px;
+      --article-list-w: 340px;
+      --bg: #f4f5f7;
+      --surface: #ffffff;
+      --surface2: #f9fafb;
+      --border: #e2e5ea;
+      --accent: #4f6ef7;
+      --accent-hover: #3a57e8;
+      --accent-light: #eef1fe;
+      --text: #1a1d23;
+      --text-muted: #6b7280;
+      --text-light: #9ca3af;
+      --danger: #ef4444;
+      --success: #22c55e;
+      --unread-dot: #4f6ef7;
+      --radius: 8px;
+      --radius-lg: 12px;
+      --shadow: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.05);
+      --shadow-md: 0 4px 12px rgba(0,0,0,.1);
+      --transition: .18s ease;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #22263a;
+      --border: #2d3148;
+      --accent: #6b85f8;
+      --accent-hover: #5571f6;
+      --accent-light: #1e2340;
+      --text: #e8eaf0;
+      --text-muted: #9ca3af;
+      --text-light: #6b7280;
+      --danger: #f87171;
+      --success: #4ade80;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+      font-size: 14px;
+    }
+
+    /* ── Sidebar ─────────────────────────────────────── */
+    #sidebar {
+      width: var(--sidebar-w);
+      min-width: var(--sidebar-w);
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: width var(--transition), min-width var(--transition);
+      z-index: 10;
+    }
+    #sidebar.collapsed { width: 56px; min-width: 56px; }
+
+    .sidebar-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 16px 14px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .logo {
+      display: flex; align-items: center; gap: 8px;
+      font-weight: 700; font-size: 17px; color: var(--accent);
+      white-space: nowrap; overflow: hidden;
+    }
+    .logo i { font-size: 20px; flex-shrink: 0; }
+    .logo-text { transition: opacity var(--transition); }
+    #sidebar.collapsed .logo-text,
+    #sidebar.collapsed .group-label,
+    #sidebar.collapsed .feed-title,
+    #sidebar.collapsed .nav-label,
+    #sidebar.collapsed .group-actions { opacity: 0; pointer-events: none; width: 0; overflow: hidden; }
+
+    .btn-icon {
+      background: none; border: none; cursor: pointer;
+      color: var(--text-muted); padding: 6px; border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      transition: background var(--transition), color var(--transition);
+      flex-shrink: 0;
+    }
+    .btn-icon:hover { background: var(--surface2); color: var(--text); }
+
+    .sidebar-nav { padding: 8px 0; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 14px; cursor: pointer; border-radius: 0;
+      transition: background var(--transition);
+      white-space: nowrap; overflow: hidden;
+      position: relative;
+    }
+    .nav-item:hover { background: var(--surface2); }
+    .nav-item.active { background: var(--accent-light); color: var(--accent); }
+    .nav-item i { font-size: 15px; width: 20px; text-align: center; flex-shrink: 0; }
+    .nav-label { font-size: 13.5px; font-weight: 500; }
+    .nav-badge {
+      margin-left: auto; background: var(--accent); color: #fff;
+      border-radius: 20px; font-size: 11px; font-weight: 700;
+      padding: 1px 7px; flex-shrink: 0;
+    }
+
+    .sidebar-feeds { flex: 1; overflow-y: auto; padding: 8px 0; }
+    .sidebar-feeds::-webkit-scrollbar { width: 4px; }
+    .sidebar-feeds::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .feed-group { margin-bottom: 4px; }
+    .group-header {
+      display: flex; align-items: center; gap: 6px;
+      padding: 6px 10px 6px 14px; cursor: pointer;
+      user-select: none;
+    }
+    .group-header:hover .group-actions { opacity: 1; }
+    .group-caret { font-size: 11px; color: var(--text-light); transition: transform .2s; flex-shrink: 0; }
+    .group-header.open .group-caret { transform: rotate(90deg); }
+    .group-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); flex: 1; white-space: nowrap; overflow: hidden; }
+    .group-actions { display: flex; gap: 2px; opacity: 0; transition: opacity var(--transition); flex-shrink: 0; }
+
+    .feed-items { display: none; }
+    .feed-items.open { display: block; }
+
+    .feed-item {
+      display: flex; align-items: center; gap: 9px;
+      padding: 7px 10px 7px 28px; cursor: pointer;
+      transition: background var(--transition);
+      white-space: nowrap; overflow: hidden;
+      position: relative;
+    }
+    .feed-item:hover { background: var(--surface2); }
+    .feed-item.active { background: var(--accent-light); }
+    .feed-favicon {
+      width: 16px; height: 16px; border-radius: 4px;
+      background: var(--accent); display: flex; align-items: center;
+      justify-content: center; font-size: 9px; color: #fff; flex-shrink: 0;
+      overflow: hidden;
+    }
+    .feed-favicon img { width: 100%; height: 100%; object-fit: cover; }
+    .feed-title { font-size: 13px; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    .feed-unread-count {
+      font-size: 11px; font-weight: 700; color: var(--accent);
+      margin-left: auto; flex-shrink: 0;
+    }
+    .unread-indicator {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--unread-dot); flex-shrink: 0; margin-left: auto;
+    }
+
+    /* ── Article List ────────────────────────────────── */
+    #article-list {
+      width: var(--article-list-w);
+      min-width: var(--article-list-w);
+      background: var(--surface2);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .list-header {
+      padding: 14px 16px 10px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .list-title {
+      font-size: 16px; font-weight: 700; margin-bottom: 10px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .list-title span { flex: 1; }
+    .list-controls {
+      display: flex; gap: 6px; align-items: center;
+    }
+    .select-wrap {
+      position: relative; flex: 1;
+    }
+    .select-wrap select {
+      appearance: none; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 5px 28px 5px 10px; font-size: 12.5px;
+      color: var(--text); cursor: pointer; width: 100%;
+      transition: border-color var(--transition);
+    }
+    .select-wrap select:focus { outline: none; border-color: var(--accent); }
+    .select-wrap::after {
+      content: "\f078"; font-family: "Font Awesome 6 Free"; font-weight: 900;
+      position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+      font-size: 10px; color: var(--text-muted); pointer-events: none;
+    }
+
+    .btn-sm {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 6px; padding: 5px 10px; font-size: 12px;
+      color: var(--text-muted); cursor: pointer; white-space: nowrap;
+      transition: background var(--transition), color var(--transition), border-color var(--transition);
+      display: flex; align-items: center; gap: 5px;
+    }
+    .btn-sm:hover { background: var(--accent-light); color: var(--accent); border-color: var(--accent); }
+
+    .article-list-body { flex: 1; overflow-y: auto; }
+    .article-list-body::-webkit-scrollbar { width: 4px; }
+    .article-list-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .article-card {
+      padding: 14px 16px; border-bottom: 1px solid var(--border);
+      cursor: pointer; transition: background var(--transition);
+      position: relative;
+    }
+    .article-card:hover { background: var(--surface); }
+    .article-card.active { background: var(--surface); border-left: 3px solid var(--accent); }
+    .article-card.read { opacity: .65; }
+    .article-card.read .article-card-title { font-weight: 400; }
+
+    .article-card-meta {
+      display: flex; align-items: center; gap: 6px;
+      margin-bottom: 5px;
+    }
+    .article-card-source {
+      font-size: 11px; font-weight: 600; color: var(--accent);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .article-card-date { font-size: 11px; color: var(--text-light); margin-left: auto; white-space: nowrap; }
+    .article-card-title {
+      font-size: 13.5px; font-weight: 600; line-height: 1.45;
+      margin-bottom: 6px; display: -webkit-box;
+      -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .article-card-excerpt {
+      font-size: 12.5px; color: var(--text-muted); line-height: 1.5;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .article-card-unread-dot {
+      position: absolute; top: 18px; right: 14px;
+      width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+    }
+    .article-card.read .article-card-unread-dot { display: none; }
+
+    .empty-state {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; height: 100%; gap: 12px; color: var(--text-muted);
+      padding: 20px; text-align: center;
+    }
+    .empty-state i { font-size: 40px; color: var(--border); }
+    .empty-state p { font-size: 13.5px; line-height: 1.5; }
+
+    /* ── Reader Pane ─────────────────────────────────── */
+    #reader {
+      flex: 1; background: var(--surface); overflow-y: auto;
+      display: flex; flex-direction: column;
+    }
+    #reader::-webkit-scrollbar { width: 6px; }
+    #reader::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    .reader-toolbar {
+      display: flex; align-items: center; gap: 8px;
+      padding: 12px 20px; border-bottom: 1px solid var(--border);
+      flex-shrink: 0; position: sticky; top: 0; background: var(--surface); z-index: 5;
+    }
+    .reader-toolbar-right { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+
+    .btn-primary {
+      background: var(--accent); color: #fff; border: none;
+      border-radius: 7px; padding: 7px 14px; font-size: 13px;
+      font-weight: 600; cursor: pointer; display: flex; align-items: center;
+      gap: 6px; transition: background var(--transition);
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+
+    .reader-content {
+      max-width: 700px; margin: 0 auto; padding: 36px 32px 60px;
+      width: 100%;
+    }
+    .reader-source {
+      font-size: 12px; font-weight: 600; color: var(--accent);
+      text-transform: uppercase; letter-spacing: .06em; margin-bottom: 10px;
+    }
+    .reader-title {
+      font-size: 26px; font-weight: 800; line-height: 1.3;
+      margin-bottom: 12px; color: var(--text);
+    }
+    .reader-meta {
+      display: flex; align-items: center; gap: 14px;
+      font-size: 13px; color: var(--text-muted); margin-bottom: 28px;
+      flex-wrap: wrap;
+    }
+    .reader-meta span { display: flex; align-items: center; gap: 5px; }
+    .reader-thumbnail {
+      width: 100%; max-height: 380px; object-fit: cover;
+      border-radius: var(--radius-lg); margin-bottom: 28px;
+    }
+    .reader-body {
+      font-size: 15.5px; line-height: 1.75; color: var(--text);
+    }
+    .reader-body p { margin-bottom: 18px; }
+    .reader-body h2 { font-size: 20px; font-weight: 700; margin: 28px 0 12px; }
+    .reader-body h3 { font-size: 17px; font-weight: 700; margin: 24px 0 10px; }
+    .reader-body a { color: var(--accent); text-decoration: none; }
+    .reader-body a:hover { text-decoration: underline; }
+    .reader-body ul, .reader-body ol { padding-left: 22px; margin-bottom: 18px; }
+    .reader-body li { margin-bottom: 6px; }
+    .reader-body blockquote {
+      border-left: 4px solid var(--accent); padding: 10px 18px;
+      margin: 20px 0; color: var(--text-muted);
+      background: var(--accent-light); border-radius: 0 var(--radius) var(--radius) 0;
+    }
+    .reader-body code {
+      background: var(--surface2); padding: 2px 6px;
+      border-radius: 4px; font-size: 13.5px; font-family: monospace;
+    }
+    .reader-body pre {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px; overflow-x: auto;
+      margin-bottom: 18px;
+    }
+    .reader-body pre code { background: none; padding: 0; }
+
+    .reader-placeholder {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 14px; color: var(--text-muted); text-align: center; padding: 32px;
+    }
+    .reader-placeholder i { font-size: 56px; color: var(--border); }
+    .reader-placeholder h3 { font-size: 18px; font-weight: 700; color: var(--text-muted); }
+    .reader-placeholder p { font-size: 14px; line-height: 1.6; max-width: 340px; }
+
+    /* ── Modals ──────────────────────────────────────── */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,.45);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 100; opacity: 0; pointer-events: none; transition: opacity .2s;
+    }
+    .modal-overlay.open { opacity: 1; pointer-events: all; }
+    .modal {
+      background: var(--surface); border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md); width: 460px; max-width: 95vw;
+      padding: 28px; transform: translateY(16px);
+      transition: transform .2s;
+    }
+    .modal-overlay.open .modal { transform: translateY(0); }
+    .modal h2 { font-size: 18px; font-weight: 700; margin-bottom: 20px; }
+    .modal-body { display: flex; flex-direction: column; gap: 14px; }
+    .form-group { display: flex; flex-direction: column; gap: 6px; }
+    .form-group label { font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
+    .form-input {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 7px; padding: 9px 12px; font-size: 13.5px;
+      color: var(--text); width: 100%; transition: border-color var(--transition);
+    }
+    .form-input:focus { outline: none; border-color: var(--accent); }
+    .modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+    .btn-ghost {
+      background: none; border: 1px solid var(--border);
+      border-radius: 7px; padding: 7px 16px; font-size: 13px;
+      color: var(--text-muted); cursor: pointer;
+      transition: background var(--transition);
+    }
+    .btn-ghost:hover { background: var(--surface2); }
+
+    /* ── Toast ───────────────────────────────────────── */
+    #toast-container {
+      position: fixed; bottom: 20px; right: 20px; z-index: 200;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .toast {
+      background: var(--text); color: var(--surface);
+      padding: 10px 16px; border-radius: 8px; font-size: 13px;
+      box-shadow: var(--shadow-md); animation: toastIn .25s ease;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .toast.success { background: var(--success); }
+    .toast.error { background: var(--danger); }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* ── Search ──────────────────────────────────────── */
+    .search-bar {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 12px; margin: 10px 14px;
+      flex-shrink: 0;
+    }
+    .search-bar i { color: var(--text-muted); font-size: 13px; }
+    .search-bar input {
+      background: none; border: none; outline: none;
+      font-size: 13px; color: var(--text); flex: 1; min-width: 0;
+    }
+    .search-bar input::placeholder { color: var(--text-light); }
+
+    /* ── Progress bar ────────────────────────────────── */
+    #reading-progress {
+      position: fixed; top: 0; left: 0; height: 3px;
+      background: var(--accent); z-index: 50; transition: width .1s;
+      border-radius: 0 3px 3px 0;
+    }
+
+    /* ── Responsive ──────────────────────────────────── */
+    @media (max-width: 900px) {
+      :root { --article-list-w: 280px; }
+    }
+    @media (max-width: 680px) {
+      #article-list { display: none; }
+      #article-list.mobile-visible { display: flex; position: fixed; inset: 0; z-index: 20; width: 100%; min-width: 100%; }
+      #sidebar { display: none; }
+      #sidebar.mobile-visible { display: flex; position: fixed; inset: 0; z-index: 30; width: 100%; min-width: 100%; }
+    }
+
+    /* Scrollbar global */
+    * { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+
+    .tag {
+      display: inline-block; font-size: 11px; font-weight: 600;
+      padding: 2px 8px; border-radius: 20px; background: var(--accent-light);
+      color: var(--accent); margin-right: 4px;
+    }
+  </style>
+</head>
+<body data-theme="light">
+
+<div id="reading-progress" style="width:0%"></div>
+
+<!-- ══ SIDEBAR ══════════════════════════════════════ -->
+<aside id="sidebar">
+  <div class="sidebar-header">
+    <div class="logo">
+      <i class="fa-solid fa-rss"></i>
+      <span class="logo-text">FeedFlow</span>
+    </div>
+    <button class="btn-icon" id="btn-collapse" title="Toggle sidebar">
+      <i class="fa-solid fa-bars"></i>
+    </button>
+  </div>
+
+  <div class="sidebar-nav">
+    <div class="nav-item active" data-filter="all">
+      <i class="fa-solid fa-layer-group"></i>
+      <span class="nav-label">All Articles</span>
+      <span class="nav-badge" id="badge-all">0</span>
+    </div>
+    <div class="nav-item" data-filter="unread">
+      <i class="fa-solid fa-circle-dot"></i>
+      <span class="nav-label">Unread</span>
+      <span class="nav-badge" id="badge-unread" style="display:none">0</span>
+    </div>
+    <div class="nav-item" data-filter="starred">
+      <i class="fa-solid fa-star"></i>
+      <span class="nav-label">Starred</span>
+    </div>
+    <div class="nav-item" data-filter="read">
+      <i class="fa-regular fa-circle-check"></i>
+      <span class="nav-label">Read</span>
+    </div>
+  </div>
+
+  <div class="search-bar">
+    <i class="fa-solid fa-magnifying-glass"></i>
+    <input type="text" id="search-input" placeholder="Search articles…" />
+  </div>
+
+  <div class="sidebar-feeds" id="sidebar-feeds"></div>
+
+  <div style="padding:12px 14px; border-top:1px solid var(--border); flex-shrink:0; display:flex; gap:6px;">
+    <button class="btn-sm" id="btn-add-feed" style="flex:1; justify-content:center;">
+      <i class="fa-solid fa-plus"></i> Add Feed
+    </button>
+    <button class="btn-sm" id="btn-add-group" style="justify-content:center;">
+      <i class="fa-solid fa-folder-plus"></i>
+    </button>
+    <button class="btn-icon" id="btn-theme" title="Toggle theme">
+      <i class="fa-solid fa-moon"></i>
+    </button>
+  </div>
+</aside>
+
+<!-- ══ ARTICLE LIST ══════════════════════════════════ -->
+<section id="article-list">
+  <div class="list-header">
+    <div class="list-title">
+      <i class="fa-solid fa-layer-group" style="color:var(--accent)"></i>
+      <span id="list-title-text">All Articles</span>
+      <button class="btn-icon" id="btn-refresh" title="Refresh">
+        <i class="fa-solid fa-rotate-right"></i>
+      </button>
+    </div>
+    <div class="list-controls">
+      <div class="select-wrap" style="flex:1">
+        <select id="sort-select">
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="unread">Unread first</option>
+        </select>
+      </div>
+      <button class="btn-sm" id="btn-mark-all-read">
+        <i class="fa-solid fa-check-double"></i> All read
+      </button>
+    </div>
+  </div>
+  <div class="article-list-body" id="article-list-body"></div>
+</section>
+
+<!-- ══ READER PANE ═══════════════════════════════════ -->
+<main id="reader">
+  <div id="reader-placeholder" class="reader-placeholder">
+    <i class="fa-solid fa-newspaper"></i>
+    <h3>Select an article</h3>
+    <p>Choose any article from the list on the left to start reading. Your reading progress is automatically saved.</p>
+  </div>
+  <div id="reader-main" style="display:none; flex-direction:column; flex:1;">
+    <div class="reader-toolbar">
+      <button class="btn-icon" id="btn-reader-back" title="Back to list" style="display:none">
+        <i class="fa-solid fa-arrow-left"></i>
+      </button>
+      <span id="reader-source-badge" class="tag"></span>
+      <div class="reader-toolbar-right">
+        <button class="btn-icon" id="btn-star" title="Star article">
+          <i class="fa-regular fa-star"></i>
+        </button>
+        <button class="btn-icon" id="btn-toggle-read" title="Mark as unread">
+          <i class="fa-solid fa-circle-check" style="color:var(--success)"></i>
+        </button>
+        <button class="btn-sm" id="btn-open-original">
+          <i class="fa-solid fa-arrow-up-right-from-square"></i> Original
+        </button>
+      </div>
+    </div>
+    <div class="reader-content" id="reader-content"></div>
+  </div>
+</main>
+
+<!-- ══ MODAL: Add Feed ═══════════════════════════════ -->
+<div class="modal-overlay" id="modal-add-feed">
+  <div class="modal">
+    <h2><i class="fa-solid fa-rss" style="color:var(--accent)"></i> Add RSS Feed</h2>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>Feed URL</label>
+        <input type="url" class="form-input" id="input-feed-url" placeholder="https://example.com/feed.xml" />
+      </div>
+      <div class="form-group">
+        <label>Feed Name (optional)</label>
+        <input type="text" class="form-input" id="input-feed-name" placeholder="My Awesome Blog" />
+      </div>
+      <div class="form-group">
+        <label>Group</label>
+        <select class="form-input" id="input-feed-group"></select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-ghost" id="modal-add-feed-cancel">Cancel</button>
+      <button class="btn-primary" id="modal-add-feed-confirm">
+        <i class="fa-solid fa-plus"></i> Add Feed
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL: Add Group ══════════════════════════════ -->
+<div class="modal-overlay" id="modal-add-group">
+  <div class="modal">
+    <h2><i class="fa-solid fa-folder-plus" style="color:var(--accent)"></i> New Group</h2>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>Group Name</label>
+        <input type="text" class="form-input" id="input-group-name" placeholder="Technology, News, Sports…" />
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-ghost" id="modal-add-group-cancel">Cancel</button>
+      <button class="btn-primary" id="modal-add-group-confirm">
+        <i class="fa-solid fa-folder-plus"></i> Create Group
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ TOAST ═════════════════════════════════════════ -->
+<div id="toast-container"></div>
+
+<script>
+// ════════════════════════════════════════════════════════════
+//  DATA LAYER
+// ════════════════════════════════════════════════════════════
+
+const STORAGE_KEY = 'feedflow_v2';
+
+function loadState() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null; } catch { return null; }
+}
+
+function saveState() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+}
+
+// ---- Seed Data ----
+const seedGroups = [
+  { id: 'g1', name: 'Technology' },
+  { id: 'g2', name: 'News' },
+  { id: 'g3', name: 'Science' },
+];
+
+const seedFeeds = [
+  { id: 'f1', groupId: 'g1', name: 'Hacker News', url: 'https://news.ycombinator.com/rss', color: '#f97316' },
+  { id: 'f2', groupId: 'g1', name: 'The Verge', url: 'https://www.theverge.com/rss/index.xml', color: '#8b5cf6' },
+  { id: 'f3', groupId: 'g1', name: 'Wired', url: 'https://www.wired.com/feed/rss', color: '#ec4899' },
+  { id: 'f4', groupId: 'g2', name: 'BBC World', url: 'https://feeds.bbci.co.uk/news/world/rss.xml', color: '#ef4444' },
+  { id: 'f5', groupId: 'g2', name: 'Reuters', url: 'https://feeds.reuters.com/reuters/topNews', color: '#0ea5e9' },
+  { id: 'f6', groupId: 'g3', name: 'NASA News', url: 'https://www.nasa.gov/rss/dyn/breaking_news.rss', color: '#14b8a6' },
+  { id: 'f7', groupId: 'g3', name: 'New Scientist', url: 'https://www.newscientist.com/feed/home/', color: '#a855f7' },
+];
+
+const loremSentences = [
+  "Researchers have unveiled a groundbreaking discovery that promises to reshape our understanding of the field entirely.",
+  "Industry experts are divided on the implications of this development, with some calling it revolutionary and others urging caution.",
+  "The findings, published in a peer-reviewed journal, were the result of over five years of intensive study.",
+  "Early adopters report significant improvements in performance and efficiency compared to existing solutions.",
+  "Critics argue that the methodology requires further validation before the results can be considered conclusive.",
+  "The team behind the initiative plans to release an open-source toolkit by the end of the quarter.",
+  "Several major corporations have already expressed interest in licensing the technology for commercial applications.",
+  "Community reactions on social platforms have been overwhelmingly positive, with thousands of shares within the first hour.",
+  "Government regulators are expected to review the proposal in the coming weeks and issue formal guidance.",
+  "Analysts predict this could mark a turning point, triggering a wave of investment and innovation across the sector.",
+  "The prototype demonstrated a 40% reduction in energy consumption compared to conventional approaches.",
+  "A panel of independent reviewers praised the rigorous experimental design and transparent data reporting.",
+  "Startup founders are already scrambling to build complementary products and services around the new platform.",
+  "Long-term implications remain uncertain, but initial projections suggest transformative economic and social impacts.",
+  "The project received funding from a combination of public grants and private venture capital, totaling $12 million.",
+];
+
+const articleTitles = [
+  "The Quiet Revolution: How Edge Computing Is Reshaping the Cloud",
+  "Scientists Discover Unexpected Behavior in Quantum Entanglement Experiments",
+  "Open-Source AI Model Outperforms Closed Competitors on Key Benchmarks",
+  "Inside the Race to Build a Carbon-Neutral Data Center",
+  "Why Battery Technology Is the Bottleneck for the EV Transition",
+  "New Programming Language Targets Safety-Critical Systems",
+  "The Hidden Costs of 'Free' Social Media Platforms",
+  "Mars Orbiter Sends Back Stunning High-Resolution Surface Images",
+  "Breakthrough Enzyme Could Accelerate Plastic Biodegradation",
+  "The Rise of Ambient Computing: When Devices Disappear",
+  "Global Supply Chain Disruptions Continue to Challenge Manufacturers",
+  "Astronomers Detect Repeating Radio Signals from Distant Galaxy",
+  "How Neural Interfaces Are Moving from Labs to Living Rooms",
+  "Decentralized Finance Protocols Hit Record Trading Volumes",
+  "Researchers Propose Novel Approach to Antibiotic Resistance",
+  "The Geopolitics of Semiconductors: A New Cold War Front",
+  "Fusion Energy Startup Claims Record-Breaking Plasma Duration",
+  "Understanding the Limits of Large Language Models",
+  "Urban Planners Embrace Digital Twins for Smart City Design",
+  "Deep Sea Mining: Environmental Concerns vs. Critical Mineral Demand",
+  "AI-Generated Art Sparks Debate Over Copyright and Creativity",
+  "The Psychology of Doom-Scrolling and How to Break the Cycle",
+  "New Satellite Constellation Aims to Provide Global Broadband",
+  "Robotics Teams Tackle Disaster Response in Unpredictable Environments",
+  "Climate Models Revised Upward as Ice Sheet Data Emerges",
+];
+
+const thumbnails = [
+  'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&q=80',
+  'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&q=80',
+  'https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=800&q=80',
+  'https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=800&q=80',
+  'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=800&q=80',
+  'https://images.unsplash.com/photo-1562408590-e32931084e23?w=800&q=80',
+];
+
+function randomInt(a, b) { return Math.floor(Math.random() * (b - a + 1)) + a; }
+function pick(arr) { return arr[randomInt(0, arr.length - 1)]; }
+
+function generateArticles() {
+  const articles = [];
+  const now = Date.now();
+  const usedTitles = [];
+  let titlePool = [...articleTitles];
+
+  seedFeeds.forEach(feed => {
+    const count = randomInt(3, 6);
+    for (let i = 0; i < count; i++) {
+      if (!titlePool.length) titlePool = [...articleTitles];
+      const titleIdx = randomInt(0, titlePool.length - 1);
+      const title = titlePool.splice(titleIdx, 1)[0];
+
+      const sentenceCount = randomInt(8, 13);
+      const bodyParagraphs = [];
+      const allSentences = [...loremSentences].sort(() => Math.random() - 0.5);
+      let s = 0;
+      while (s < sentenceCount) {
+        const pLen = randomInt(2, 4);
+        bodyParagraphs.push(allSentences.slice(s, s + pLen).join(' '));
+        s += pLen;
+      }
+
+      articles.push({
+        id: `a_${feed.id}_${i}_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+        feedId: feed.id,
+        title,
+        excerpt: bodyParagraphs[0].slice(0, 160) + '…',
+        body: bodyParagraphs,
+        url: feed.url,
+        thumbnail: Math.random() > 0.45 ? pick(thumbnails) : null,
+        date: now - randomInt(0, 7 * 24 * 3600 * 1000),
+        read: Math.random() > 0.6,
+        starred: Math.random() > 0.85,
+        author: pick(['Alex Morgan', 'Sam Rivera', 'Jordan Lee', 'Taylor Kim', 'Casey Chen']),
+      });
+    }
+  });
+
+  return articles;
+}
+
+const defaultState = () => ({
+  groups: seedGroups,
+  feeds: seedFeeds,
+  articles: generateArticles(),
+  filter: 'all',
+  activeFeedId: null,
+  activeGroupId: null,
+  activeArticleId: null,
+  sidebarCollapsed: false,
+  theme: 'light',
+  sortOrder: 'newest',
+  openGroups: { g1: true, g2: true, g3: true },
+  searchQuery: '',
+});
+
+let state = loadState() || defaultState();
+
+// Ensure articles exist if state loaded from storage without them
+if (!state.articles || !state.articles.length) {
+  state.articles = generateArticles();
+}
+
+// ════════════════════════════════════════════════════════════
+//  HELPERS
+// ════════════════════════════════════════════════════════════
+
+function getFeed(id) { return state.feeds.find(f => f.id === id); }
+function getGroup(id) { return state.groups.find(g => g.id === id); }
+function getArticle(id) { return state.articles.find(a => a.id === id); }
+
+function getFilteredArticles() {
+  let articles = [...state.articles];
+
+  // Feed/group filter
+  if (state.activeFeedId) {
+    articles = articles.filter(a => a.feedId === state.activeFeedId);
+  } else if (state.activeGroupId) {
+    const feedIds = state.feeds.filter(f => f.groupId === state.activeGroupId).map(f => f.id);
+    articles = articles.filter(a => feedIds.includes(a.feedId));
+  }
+
+  // Status filter
+  if (state.filter === 'unread') articles = articles.filter(a => !a.read);
+  if (state.filter === 'read')   articles = articles.filter(a => a.read);
+  if (state.filter === 'starred') articles = articles.filter(a => a.starred);
+
+  // Search
+  if (state.searchQuery) {
+    const q = state.searchQuery.toLowerCase();
+    articles = articles.filter(a =>
+      a.title.toLowerCase().includes(q) ||
+      a.excerpt.toLowerCase().includes(q) ||
+      (getFeed(a.feedId)?.name || '').toLowerCase().includes(q)
+    );
+  }
+
+  // Sort
+  if (state.sortOrder === 'newest') articles.sort((a, b) => b.date - a.date);
+  if (state.sortOrder === 'oldest') articles.sort((a, b) => a.date - b.date);
+  if (state.sortOrder === 'unread') articles.sort((a, b) => Number(a.read) - Number(b.read));
+
+  return articles;
+}
+
+function unreadCount(articles) { return articles.filter(a => !a.read).length; }
+
+function formatDate(ts) {
+  const d = new Date(ts);
+  const now = new Date();
+  const diff = now - d;
+  if (diff < 60000) return 'just now';
+  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+  if (diff < 7 * 86400000) return `${Math.floor(diff / 86400000)}d ago`;
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function feedColor(feed) { return feed ? feed.color || '#4f6ef7' : '#4f6ef7'; }
+
+// ════════════════════════════════════════════════════════════
+//  RENDER
+// ════════════════════════════════════════════════════════════
+
+function renderAll() {
+  renderSidebar();
+  renderArticleList();
+  renderReader();
+  updateBadges();
+  saveState();
+}
+
+// ── Sidebar ───────────────────────────────────────────────
+function renderSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  if (state.sidebarCollapsed) sidebar.classList.add('collapsed');
+  else sidebar.classList.remove('collapsed');
+
+  document.getElementById('btn-theme').querySelector('i').className =
+    state.theme === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+
+  // Nav items active state
+  document.querySelectorAll('.nav-item[data-filter]').forEach(el => {
+    el.classList.toggle('active', el.dataset.filter === state.filter && !state.activeFeedId && !state.activeGroupId);
+  });
+
+  const container = document.getElementById('sidebar-feeds');
+  container.innerHTML = '';
+
+  state.groups.forEach(group => {
+    const feedsInGroup = state.feeds.filter(f => f.groupId === group.id);
+    const isOpen = !!state.openGroups[group.id];
+    const allArticles = state.articles;
+
+    const groupDiv = document.createElement('div');
+    groupDiv.className = 'feed-group';
+
+    const headerDiv = document.createElement('div');
+    headerDiv.className = 'group-header' + (isOpen ? ' open' : '');
+    headerDiv.innerHTML = `
+      <i class="fa-solid fa-caret-right group-caret"></i>
+      <span class="group-label">${escHtml(group.name)}</span>
+      <span class="group-actions">
+        <button class="btn-icon" style="padding:3px 5px" title="Add feed to group" data-group-add="${group.id}">
+          <i class="fa-solid fa-plus" style="font-size:11px"></i>
+        </button>
+        <button class="btn-icon" style="padding:3px 5px" title="Delete group" data-group-del="${group.id}">
+          <i class="fa-solid fa-trash" style="font-size:11px"></i>
+        </button>
+      </span>`;
+    headerDiv.addEventListener('click', e => {
+      if (e.target.closest('[data-group-add]')) { openAddFeed(group.id); return; }
+      if (e.target.closest('[data-group-del]')) { deleteGroup(group.id); return; }
+      state.openGroups[group.id] = !isOpen;
+      state.activeFeedId = null;
+      state.activeGroupId = isOpen ? null : group.id;
+      renderAll();
+    });
+
+    const itemsDiv = document.createElement('div');
+    itemsDiv.className = 'feed-items' + (isOpen ? ' open' : '');
+
+    feedsInGroup.forEach(feed => {
+      const feedArticles = allArticles.filter(a => a.feedId === feed.id);
+      const unread = unreadCount(feedArticles);
+      const isActive = state.activeFeedId === feed.id;
+
+      const itemDiv = document.createElement('div');
+      itemDiv.className = 'feed-item' + (isActive ? ' active' : '');
+      itemDiv.innerHTML = `
+        <div class="feed-favicon" style="background:${feedColor(feed)}">
+          <i class="fa-solid fa-rss" style="font-size:8px"></i>
+        </div>
+        <span class="feed-title">${escHtml(feed.name)}</span>
+        ${unread > 0 ? `<span class="feed-unread-count">${unread}</span>` : ''}`;
+
+      itemDiv.addEventListener('click', () => {
+        state.activeFeedId = feed.id;
+        state.activeGroupId = null;
+        state.filter = 'all';
+        renderAll();
+      });
+
+      // Context menu: right-click to delete
+      itemDiv.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        if (confirm(`Remove feed "${feed.name}"?`)) {
+          deleteFeed(feed.id);
+        }
+      });
+
+      itemsDiv.appendChild(itemDiv);
+    });
+
+    groupDiv.appendChild(headerDiv);
+    groupDiv.appendChild(itemsDiv);
+    container.appendChild(groupDiv);
+  });
+}
+
+// ── Article List ──────────────────────────────────────────
+function renderArticleList() {
+  const articles = getFilteredArticles();
+  const body = document.getElementById('article-list-body');
+
+  // Title
+  let titleText = 'All Articles';
+  if (state.activeFeedId) titleText = getFeed(state.activeFeedId)?.name || 'Feed';
+  else if (state.activeGroupId) titleText = getGroup(state.activeGroupId)?.name || 'Group';
+  else if (state.filter === 'unread') titleText = 'Unread';
+  else if (state.filter === 'starred') titleText = 'Starred';
+  else if (state.filter === 'read') titleText = 'Read';
+  document.getElementById('list-title-text').textContent = titleText;
+
+  if (!articles.length) {
+    body.innerHTML = `
+      <div class="empty-state">
+        <i class="fa-solid fa-inbox"></i>
+        <p>No articles to show here.<br>Try a different filter or add more feeds.</p>
+      </div>`;
+    return;
+  }
+
+  body.innerHTML = '';
+  articles.forEach(article => {
+    const feed = getFeed(article.feedId);
+    const card = document.createElement('div');
+    card.className = 'article-card' +
+      (article.read ? ' read' : '') +
+      (state.activeArticleId === article.id ? ' active' : '');
+
+    card.innerHTML = `
+      <div class="article-card-meta">
+        <span class="article-card-source" style="color:${feedColor(feed)}">${escHtml(feed?.name || '')}</span>
+        <span class="article-card-date">${formatDate(article.date)}</span>
+      </div>
+      <div class="article-card-title">${escHtml(article.title)}</div>
+      <div class="article-card-excerpt">${escHtml(article.excerpt)}</div>
+      ${!article.read ? '<div class="article-card-unread-dot"></div>' : ''}`;
+
+    card.addEventListener('click', () => {
+      selectArticle(article.id);
+    });
+
+    body.appendChild(card);
+  });
+}
+
+// ── Reader ────────────────────────────────────────────────
+function renderReader() {
+  const placeholder = document.getElementById('reader-placeholder');
+  const main = document.getElementById('reader-main');
+
+  if (!state.activeArticleId) {
+    placeholder.style.display = 'flex';
+    main.style.display = 'none';
+    return;
+  }
+
+  const article = getArticle(state.activeArticleId);
+  if (!article) { placeholder.style.display = 'flex'; main.style.display = 'none'; return; }
+
+  placeholder.style.display = 'none';
+  main.style.display = 'flex';
+
+  const feed = getFeed(article.feedId);
+  document.getElementById('reader-source-badge').textContent = feed?.name || '';
+  document.getElementById('reader-source-badge').style.background =
+    (feedColor(feed) + '22');
+  document.getElementById('reader-source-badge').style.color = feedColor(feed);
+
+  // Star button
+  const btnStar = document.getElementById('btn-star');
+  btnStar.querySelector('i').className = article.starred
+    ? 'fa-solid fa-star' : 'fa-regular fa-star';
+  btnStar.querySelector('i').style.color = article.starred ? '#f59e0b' : '';
+
+  // Read toggle
+  const btnRead = document.getElementById('btn-toggle-read');
+  btnRead.title = article.read ? 'Mark as unread' : 'Mark as read';
+  btnRead.querySelector('i').className = article.read
+    ? 'fa-solid fa-circle-check' : 'fa-regular fa-circle';
+  btnRead.querySelector('i').style.color = article.read ? 'var(--success)' : 'var(--text-muted)';
+
+  // Build body HTML
+  const bodyParagraphs = article.body.map(p => `<p>${escHtml(p)}</p>`).join('');
+  const thumbHtml = article.thumbnail
+    ? `<img class="reader-thumbnail" src="${article.thumbnail}" alt="" loading="lazy" onerror="this.style.display='none'" />`
+    : '';
+
+  document.getElementById('reader-content').innerHTML = `
+    <div class="reader-source">${escHtml(feed?.name || '')}</div>
+    <h1 class="reader-title">${escHtml(article.title)}</h1>
+    <div class="reader-meta">
+      <span><i class="fa-solid fa-user"></i> ${escHtml(article.author)}</span>
+      <span><i class="fa-solid fa-calendar"></i> ${new Date(article.date).toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'})}</span>
+      ${article.starred ? '<span><i class="fa-solid fa-star" style="color:#f59e0b"></i> Starred</span>' : ''}
+    </div>
+    ${thumbHtml}
+    <div class="reader-body">${bodyParagraphs}</div>`;
+
+  // Scroll reader to top
+  document.getElementById('reader').scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function updateBadges() {
+  const all = state.articles.length;
+  const unread = unreadCount(state.articles);
+  document.getElementById('badge-all').textContent = all;
+  const unreadBadge = document.getElementById('badge-unread');
+  if (unread > 0) {
+    unreadBadge.style.display = '';
+    unreadBadge.textContent = unread;
+  } else {
+    unreadBadge.style.display = 'none';
+  }
+}
+
+function escHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// ════════════════════════════════════════════════════════════
+//  ACTIONS
+// ════════════════════════════════════════════════════════════
+
+function selectArticle(id) {
+  state.activeArticleId = id;
+  const article = getArticle(id);
+  if (article && !article.read) {
+    article.read = true;
+  }
+  renderAll();
+}
+
+function deleteFeed(feedId) {
+  state.feeds = state.feeds.filter(f => f.id !== feedId);
+  state.articles = state.articles.filter(a => a.feedId !== feedId);
+  if (state.activeFeedId === feedId) state.activeFeedId = null;
+  showToast('Feed removed', 'success');
+  renderAll();
+}
+
+function deleteGroup(groupId) {
+  const feedIds = state.feeds.filter(f => f.groupId === groupId).map(f => f.id);
+  if (!confirm(`Delete group and its ${feedIds.length} feed(s)?`)) return;
+  state.groups = state.groups.filter(g => g.id !== groupId);
+  state.feeds = state.feeds.filter(f => f.groupId !== groupId);
+  state.articles = state.articles.filter(a => !feedIds.includes(a.feedId));
+  if (state.activeGroupId === groupId) state.activeGroupId = null;
+  showToast('Group deleted', 'success');
+  renderAll();
+}
+
+function markAllRead() {
+  const articles = getFilteredArticles();
+  articles.forEach(a => { a.read = true; });
+  showToast(`Marked ${articles.length} articles as read`);
+  renderAll();
+}
+
+function openAddFeed(presetGroupId) {
+  const select = document.getElementById('input-feed-group');
+  select.innerHTML = state.groups.map(g =>
+    `<option value="${g.id}" ${g.id === presetGroupId ? 'selected' : ''}>${escHtml(g.name)}</option>`
+  ).join('');
+  document.getElementById('input-feed-url').value = '';
+  document.getElementById('input-feed-name').value = '';
+  openModal('modal-add-feed');
+}
+
+function addFeed() {
+  const url = document.getElementById('input-feed-url').value.trim();
+  const name = document.getElementById('input-feed-name').value.trim();
+  const groupId = document.getElementById('input-feed-group').value;
+
+  if (!url) { showToast('Please enter a feed URL', 'error'); return; }
+  try { new URL(url); } catch { showToast('Invalid URL', 'error'); return; }
+
+  const feedName = name || new URL(url).hostname.replace('www.', '');
+  const colors = ['#f97316', '#8b5cf6', '#ec4899', '#ef4444', '#0ea5e9', '#14b8a6', '#a855f7', '#22c55e'];
+  const color = colors[Math.floor(Math.random() * colors.length)];
+
+  const feed = {
+    id: 'f_' + Date.now(),
+    groupId,
+    name: feedName,
+    url,
+    color,
+  };
+
+  state.feeds.push(feed);
+  state.openGroups[groupId] = true;
+
+  // Generate some placeholder articles for the new feed
+  const now = Date.now();
+  for (let i = 0; i < randomInt(2, 5); i++) {
+    state.articles.push({
+      id: `a_${feed.id}_${i}_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+      feedId: feed.id,
+      title: pick(articleTitles),
+      excerpt: pick(loremSentences),
+      body: loremSentences.slice(0, randomInt(4, 8)),
+      url,
+      thumbnail: Math.random() > 0.5 ? pick(thumbnails) : null,
+      date: now - randomInt(0, 3 * 24 * 3600 * 1000),
+      read: false,
+      starred: false,
+      author: pick(['Alex Morgan', 'Sam Rivera', 'Jordan Lee']),
+    });
+  }
+
+  closeModal('modal-add-feed');
+  showToast(`Added "${feedName}"`, 'success');
+  renderAll();
+}
+
+function addGroup() {
+  const name = document.getElementById('input-group-name').value.trim();
+  if (!name) { showToast('Please enter a group name', 'error'); return; }
+
+  const group = { id: 'g_' + Date.now(), name };
+  state.groups.push(group);
+  state.openGroups[group.id] = true;
+  closeModal('modal-add-group');
+  showToast(`Group "${name}" created`, 'success');
+  renderAll();
+}
+
+// ════════════════════════════════════════════════════════════
+//  MODAL HELPERS
+// ════════════════════════════════════════════════════════════
+
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+document.querySelectorAll('.modal-overlay').forEach(overlay => {
+  overlay.addEventListener('click', e => {
+    if (e.target === overlay) overlay.classList.remove('open');
+  });
+});
+
+// ════════════════════════════════════════════════════════════
+//  TOAST
+// ════════════════════════════════════════════════════════════
+
+function showToast(msg, type = '') {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  toast.className = 'toast' + (type ? ' ' + type : '');
+  toast.innerHTML = `<i class="fa-solid fa-${type === 'success' ? 'check' : type === 'error' ? 'xmark' : 'info'}"></i> ${escHtml(msg)}`;
+  container.appendChild(toast);
+  setTimeout(() => toast.remove(), 3000);
+}
+
+// ════════════════════════════════════════════════════════════
+//  READING PROGRESS BAR
+// ════════════════════════════════════════════════════════════
+
+document.getElementById('reader').addEventListener('scroll', function () {
+  const el = this;
+  const total = el.scrollHeight - el.clientHeight;
+  const pct = total > 0 ? (el.scrollTop / total) * 100 : 0;
+  document.getElementById('reading-progress').style.width = pct + '%';
+});
+
+// ════════════════════════════════════════════════════════════
+//  EVENT WIRING
+// ════════════════════════════════════════════════════════════
+
+// Sidebar collapse
+document.getElementById('btn-collapse').addEventListener('click', () => {
+  state.sidebarCollapsed = !state.sidebarCollapsed;
+  renderAll();
+});
+
+// Nav items
+document.querySelectorAll('.nav-item[data-filter]').forEach(el => {
+  el.addEventListener('click', () => {
+    state.filter = el.dataset.filter;
+    state.activeFeedId = null;
+    state.activeGroupId = null;
+    renderAll();
+  });
+});
+
+// Sort
+document.getElementById('sort-select').addEventListener('change', e => {
+  state.sortOrder = e.target.value;
+  renderAll();
+});
+
+// Mark all read
+document.getElementById('btn-mark-all-read').addEventListener('click', markAllRead);
+
+// Refresh (simulate)
+document.getElementById('btn-refresh').addEventListener('click', () => {
+  const btn = document.getElementById('btn-refresh').querySelector('i');
+  btn.classList.add('fa-spin');
+  setTimeout(() => {
+    btn.classList.remove('fa-spin');
+    showToast('Feeds refreshed', 'success');
+  }, 1200);
+});
+
+// Add feed
+document.getElementById('btn-add-feed').addEventListener('click', () => openAddFeed(state.groups[0]?.id));
+document.getElementById('modal-add-feed-confirm').addEventListener('click', addFeed);
+document.getElementById('modal-add-feed-cancel').addEventListener('click', () => closeModal('modal-add-feed'));
+document.getElementById('input-feed-url').addEventListener('keydown', e => { if (e.key === 'Enter') addFeed(); });
+
+// Add group
+document.getElementById('btn-add-group').addEventListener('click', () => {
+  document.getElementById('input-group-name').value = '';
+  openModal('modal-add-group');
+});
+document.getElementById('modal-add-group-confirm').addEventListener('click', addGroup);
+document.getElementById('modal-add-group-cancel').addEventListener('click', () => closeModal('modal-add-group'));
+document.getElementById('input-group-name').addEventListener('keydown', e => { if (e.key === 'Enter') addGroup(); });
+
+// Theme toggle
+document.getElementById('btn-theme').addEventListener('click', () => {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  document.body.dataset.theme = state.theme;
+  renderAll();
+});
+
+// Star
+document.getElementById('btn-star').addEventListener('click', () => {
+  const article = getArticle(state.activeArticleId);
+  if (!article) return;
+  article.starred = !article.starred;
+  showToast(article.starred ? 'Article starred' : 'Star removed');
+  renderAll();
+});
+
+// Toggle read
+document.getElementById('btn-toggle-read').addEventListener('click', () => {
+  const article = getArticle(state.activeArticleId);
+  if (!article) return;
+  article.read = !article.read;
+  showToast(article.read ? 'Marked as read' : 'Marked as unread');
+  renderAll();
+});
+
+// Open original
+document.getElementById('btn-open-original').addEventListener('click', () => {
+  const article = getArticle(state.activeArticleId);
+  if (article) window.open(article.url, '_blank', 'noopener');
+});
+
+// Search
+let searchTimer;
+document.getElementById('search-input').addEventListener('input', e => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.searchQuery = e.target.value;
+    renderAll();
+  }, 220);
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+  // j/k navigation
+  if (e.key === 'j' || e.key === 'k') {
+    const articles = getFilteredArticles();
+    if (!articles.length) return;
+    const idx = articles.findIndex(a => a.id === state.activeArticleId);
+    let next = e.key === 'j' ? idx + 1 : idx - 1;
+    if (next < 0) next = 0;
+    if (next >= articles.length) next = articles.length - 1;
+    selectArticle(articles[next].id);
+  }
+  // r = mark read/unread
+  if (e.key === 'r' && state.activeArticleId && !e.target.matches('input, select, textarea')) {
+    const article = getArticle(state.activeArticleId);
+    if (article) { article.read = !article.read; showToast(article.read ? 'Marked as read' : 'Marked as unread'); renderAll(); }
+  }
+  // s = star
+  if (e.key === 's' && state.activeArticleId && !e.target.matches('input, select, textarea')) {
+    const article = getArticle(state.activeArticleId);
+    if (article) { article.starred = !article.starred; showToast(article.starred ? 'Starred' : 'Unstarred'); renderAll(); }
+  }
+  // Escape = close modals
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
+  }
+});
+
+// Apply saved theme on load
+document.body.dataset.theme = state.theme;
+
+// ════════════════════════════════════════════════════════════
+//  INIT
+// ════════════════════════════════════════════════════════════
+renderAll();
+
+// Auto-save periodically
+setInterval(saveState, 30000);
+</script>
+</body>
+</html>

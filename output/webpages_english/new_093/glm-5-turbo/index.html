@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sudoku</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#0f172a;--surface:#1e293b;--surface2:#334155;--border:#475569;
+    --accent:#6366f1;--accent-hover:#818cf8;--accent-glow:rgba(99,102,241,.25);
+    --text:#f1f5f9;--text-muted:#94a3b8;--error:#ef4444;--error-bg:rgba(239,68,68,.15);
+    --success:#22c55e;--success-bg:rgba(34,197,94,.15);--fixed:#64748b;
+    --highlight:#334155;--highlight-strong:rgba(99,102,241,.12);
+    --cell-size:clamp(36px,8vw,54px);--grid-gap:1px;
+  }
+  html{height:100%}
+  body{
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+    background:var(--bg);color:var(--text);min-height:100%;
+    display:flex;flex-direction:column;align-items:center;
+    overflow-x:hidden;
+  }
+
+  /* ── Header ── */
+  .header{
+    width:100%;max-width:600px;padding:20px 16px 0;text-align:center;
+  }
+  .header h1{
+    font-size:1.8rem;font-weight:700;letter-spacing:.05em;
+    background:linear-gradient(135deg,var(--accent),#a78bfa);
+    -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+  }
+  .header p.sub{font-size:.85rem;color:var(--text-muted);margin-top:2px}
+
+  /* ── Difficulty selector ── */
+  .difficulty-bar{
+    display:flex;gap:6px;justify-content:center;margin-top:16px;flex-wrap:wrap;
+  }
+  .diff-btn{
+    padding:8px 18px;border:1.5px solid var(--border);border-radius:8px;
+    background:var(--surface);color:var(--text-muted);font-size:.82rem;font-weight:600;
+    cursor:pointer;transition:all .2s;text-transform:uppercase;letter-spacing:.04em;
+  }
+  .diff-btn:hover{border-color:var(--accent);color:var(--text)}
+  .diff-btn.active{
+    background:var(--accent);color:#fff;border-color:var(--accent);
+    box-shadow:0 0 14px var(--accent-glow);
+  }
+
+  /* ── Timer / info bar ── */
+  .info-bar{
+    display:flex;justify-content:space-between;align-items:center;
+    width:100%;max-width:calc(var(--cell-size)*9 + var(--grid-gap)*8 + 28px);
+    margin:14px auto 0;padding:0 4px;
+  }
+  .info-item{
+    display:flex;align-items:center;gap:6px;font-size:.85rem;color:var(--text-muted);
+  }
+  .info-item i{font-size:.9rem}
+  .info-bar .timer-value{
+    font-variant-numeric:tabular-nums;font-weight:600;color:var(--text);font-size:.95rem;
+  }
+  .info-bar .mistakes-value{color:var(--error);font-weight:600}
+
+  /* ── Sudoku Grid ── */
+  .grid-wrapper{
+    display:flex;justify-content:center;
+    padding:10px 0 0;perspective:600px;
+    animation:gridIn .5s ease-out;
+  }
+  @keyframes gridIn{from{opacity:0;transform:scale(.92) rotateX(6deg)}to{opacity:1;transform:none}}
+
+  .sudoku-grid{
+    display:grid;
+    grid-template-columns:repeat(9,var(--cell-size));
+    grid-template-rows:repeat(9,var(--cell-size));
+    gap:var(--grid-gap);
+    background:var(--border);
+    border:2.5px solid var(--accent);
+    border-radius:10px;
+    overflow:hidden;
+    box-shadow:0 0 30px var(--accent-glow), 0 8px 32px rgba(0,0,0,.4);
+  }
+  .cell{
+    width:var(--cell-size);height:var(--cell-size);
+    display:flex;align-items:center;justify-content:center;
+    background:var(--surface);
+    font-size:calc(var(--cell-size)*.44);font-weight:600;
+    cursor:pointer;transition:background .15s,box-shadow .15s;
+    position:relative;user-select:none;
+    border-right:1px solid var(--border);
+    border-bottom:1px solid var(--border);
+  }
+  /* thicker 3x3 box borders */
+  .cell:nth-child(3n){border-right:2px solid var(--accent)}
+  .cell:nth-child(9n){border-right:none}
+  .cell:nth-child(n+19):nth-child(-n+27),
+  .cell:nth-child(n+46):nth-child(-n+54){border-bottom:2px solid var(--accent)}
+  .cell:nth-child(n+73){border-bottom:2px solid var(--accent)}
+
+  .cell.fixed{color:var(--fixed);font-weight:700;cursor:default}
+  .cell.user{color:var(--text)}
+  .cell.selected{
+    background:var(--accent)!important;color:#fff;z-index:2;
+    box-shadow:inset 0 0 0 2px #fff3;
+  }
+  .cell.highlighted{background:var(--highlight-strong)}
+  .cell.same-number{background:rgba(99,102,241,.18)}
+  .cell.error{
+    color:var(--error);background:var(--error-bg);
+    animation:shake .35s ease-in-out;
+  }
+  @keyframes shake{
+    0%,100%{transform:translateX(0)}20%{transform:translateX(-4px)}40%{transform:translateX(4px)}
+    60%{transform:translateX(-3px)}80%{transform:translateX(3px)}
+  }
+  .cell.hint-reveal{
+    animation:hintPop .4s ease-out;color:var(--success);
+  }
+  @keyframes hintPop{
+    0%{transform:scale(0);opacity:0}60%{transform:scale(1.2)}100%{transform:scale(1);opacity:1}
+  }
+  .cell .notes{
+    display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
+    width:100%;height:100%;position:absolute;inset:0;
+    padding:1px;
+  }
+  .cell .notes span{
+    display:flex;align-items:center;justify-content:center;
+    font-size:calc(var(--cell-size)*.22);font-weight:500;color:var(--text-muted);line-height:1;
+  }
+
+  /* ── Controls ── */
+  .controls{
+    display:flex;gap:10px;justify-content:center;flex-wrap:wrap;
+    margin:18px auto 0;max-width:440px;padding:0 12px;
+  }
+  .ctrl-btn{
+    padding:10px 16px;border:1.5px solid var(--border);border-radius:10px;
+    background:var(--surface);color:var(--text-muted);font-size:.8rem;font-weight:600;
+    cursor:pointer;transition:all .2s;display:flex;align-items:center;gap:6px;
+  }
+  .ctrl-btn:hover{border-color:var(--accent);color:var(--text);background:var(--surface2)}
+  .ctrl-btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .ctrl-btn:disabled{opacity:.4;cursor:not-allowed}
+
+  /* ── Number Pad ── */
+  .numpad{
+    display:flex;gap:6px;justify-content:center;flex-wrap:wrap;
+    margin:16px auto 0;max-width:calc(var(--cell-size)*9 + var(--grid-gap)*8 + 16px);
+    padding:0 8px;
+  }
+  .num-btn{
+    width:calc(var(--cell-size)*1);height:calc(var(--cell-size)*1);
+    border:1.5px solid var(--border);border-radius:10px;
+    background:var(--surface);color:var(--text);font-size:calc(var(--cell-size)*.42);
+    font-weight:700;cursor:pointer;transition:all .15s;position:relative;
+  }
+  .num-btn:hover{border-color:var(--accent);background:var(--surface2);transform:translateY(-2px)}
+  .num-btn:active{transform:translateY(0)}
+  .num-btn.completed{opacity:.25;pointer-events:none}
+  .num-btn .count-badge{
+    position:absolute;top:2px;right:4px;font-size:.55rem;font-weight:600;color:var(--text-muted);
+  }
+
+  /* ── Modal Overlay ── */
+  .modal-overlay{
+    position:fixed;inset:0;background:rgba(0,0,0,.65);backdrop-filter:blur(6px);
+    display:none;align-items:center;justify-content:center;z-index:100;
+    animation:fadeIn .3s;
+  }
+  .modal-overlay.show{display:flex}
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  .modal{
+    background:var(--surface);border:1.5px solid var(--border);border-radius:20px;
+    padding:36px 32px;max-width:380px;width:90%;text-align:center;
+    animation:modalSlide .4s ease-out;
+    box-shadow:0 20px 60px rgba(0,0,0,.5),0 0 40px var(--accent-glow);
+  }
+  @keyframes modalSlide{from{opacity:0;transform:translateY(30px) scale(.95)}to{opacity:1;transform:none}}
+  .modal .icon{
+    width:72px;height:72px;border-radius:50%;margin:0 auto 16px;
+    display:flex;align-items:center;justify-content:center;font-size:2rem;
+  }
+  .modal .icon.success{background:var(--success-bg);color:var(--success)}
+  .modal .icon.failure{background:var(--error-bg);color:var(--error)}
+  .modal h2{font-size:1.4rem;margin-bottom:6px}
+  .modal p{color:var(--text-muted);font-size:.9rem;line-height:1.5;margin-bottom:8px}
+  .modal .stats{
+    display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0;
+  }
+  .modal .stat{text-align:center}
+  .modal .stat .val{font-size:1.25rem;font-weight:700;color:var(--text)}
+  .modal .stat .label{font-size:.7rem;color:var(--text-muted);margin-top:2px;text-transform:uppercase;letter-spacing:.04em}
+  .modal-btn{
+    margin-top:12px;padding:12px 32px;border:none;border-radius:10px;
+    font-size:.95rem;font-weight:700;cursor:pointer;transition:all .2s;
+  }
+  .modal-btn.primary{
+    background:var(--accent);color:#fff;
+  }
+  .modal-btn.primary:hover{background:var(--accent-hover);transform:translateY(-1px)}
+  .modal-btn.secondary{
+    background:transparent;color:var(--text-muted);border:1.5px solid var(--border);margin-left:8px;
+  }
+  .modal-btn.secondary:hover{border-color:var(--accent);color:var(--text)}
+
+  /* ── Toast ── */
+  .toast{
+    position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);
+    background:var(--surface2);color:var(--text);padding:12px 24px;border-radius:10px;
+    font-size:.85rem;font-weight:600;z-index:200;pointer-events:none;
+    transition:transform .35s ease-out,opacity .35s;opacity:0;
+    box-shadow:0 8px 24px rgba(0,0,0,.4);border:1px solid var(--border);
+  }
+  .toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+
+  /* ── Responsive ── */
+  @media(max-width:420px){
+    :root{--cell-size:38px}
+    .numpad{gap:4px}
+    .num-btn{width:34px;height:34px;font-size:.9rem;border-radius:8px}
+    .controls{gap:6px}
+    .ctrl-btn{padding:8px 12px;font-size:.75rem}
+  }
+  @media(prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>SUDOKU</h1>
+  <p class="sub">Challenge your mind</p>
+</div>
+
+<div class="difficulty-bar">
+  <button class="diff-btn active" data-diff="easy">Easy</button>
+  <button class="diff-btn" data-diff="medium">Medium</button>
+  <button class="diff-btn" data-diff="hard">Hard</button>
+  <button class="diff-btn" data-diff="expert">Expert</button>
+</div>
+
+<div class="info-bar">
+  <div class="info-item">
+    <i class="fa-regular fa-clock"></i>
+    <span class="timer-value" id="timer">00:00</span>
+  </div>
+  <div class="info-item">
+    <i class="fa-solid fa-xmark"></i>
+    Mistakes: <span class="mistakes-value" id="mistakes">0/3</span>
+  </div>
+  <div class="info-item">
+    <i class="fa-regular fa-lightbulb"></i>
+    Hints: <span id="hints-left">3</span>
+  </div>
+</div>
+
+<div class="grid-wrapper">
+  <div class="sudoku-grid" id="grid"></div>
+</div>
+
+<div class="controls">
+  <button class="ctrl-btn" id="btn-undo"><i class="fa-solid fa-rotate-left"></i>Undo</button>
+  <button class="ctrl-btn" id="btn-erase"><i class="fa-regular fa-rectangle-xmark"></i>Erase</button>
+  <button class="ctrl-btn" id="btn-notes"><i class="fa-regular fa-pen-to-square"></i>Notes</button>
+  <button class="ctrl-btn" id="btn-hint"><i class="fa-regular fa-lightbulb"></i>Hint</button>
+  <button class="ctrl-btn" id="btn-validate"><i class="fa-solid fa-check-double"></i>Validate</button>
+  <button class="ctrl-btn" id="btn-new"><i class="fa-solid fa-plus"></i>New Game</button>
+</div>
+
+<div class="numpad" id="numpad"></div>
+
+<!-- Completion Modal -->
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal" id="modal">
+    <div class="icon" id="modal-icon"><i id="modal-icon-i"></i></div>
+    <h2 id="modal-title"></h2>
+    <p id="modal-msg"></p>
+    <div class="stats" id="modal-stats"></div>
+    <button class="modal-btn primary" id="modal-play">Play Again</button>
+    <button class="modal-btn secondary" id="modal-close">Close</button>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ═══════════════════════════════════════════
+     Sudoku Generator & Solver
+     ═══════════════════════════════════════════ */
+  const BLANK=0;
+  const DIGITS=[1,2,3,4,5,6,7,8,9];
+
+  function shuffle(a){const b=[...a];for(let i=b.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]]}return b}
+
+  function isValid(board,r,c,n){
+    for(let i=0;i<9;i++){if(board[r][i]===n||board[i][c]===n)return false}
+    const br=Math.floor(r/3)*3,bc=Math.floor(c/3)*3;
+    for(let i=br;i<br+3;i++)for(let j=bc;j<bc+3;j++){if(board[i][j]===n)return false}
+    return true;
+  }
+
+  function solve(board){
+    for(let r=0;r<9;r++)for(let c=0;c<9;c++){
+      if(board[r][c]===BLANK){
+        const nums=shuffle(DIGITS);
+        for(const n of nums){
+          if(isValid(board,r,c,n)){board[r][c]=n;if(solve(board))return true;board[r][c]=BLANK}
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function generateSolution(){
+    const board=Array.from({length:9},()=>Array(9).fill(BLANK));
+    solve(board);
+    return board;
+  }
+
+  const CLUES={easy:42,medium:33,hard:26,expert:22};
+
+  function generatePuzzle(difficulty){
+    const solution=generateSolution();
+    const puzzle=solution.map(r=>[...r]);
+    let toRemove=81-CLUES[difficulty];
+    const positions=shuffle([...Array(81).keys()]);
+    for(let i=0;i<toRemove&&i<positions.length;i++){
+      const r=Math.floor(positions[i]/9),c=positions[i]%9;
+      puzzle[r][c]=BLANK;
+    }
+    return {puzzle,solution};
+  }
+
+  /* ═══════════════════════════════════════════
+     Game State
+     ═══════════════════════════════════════════ */
+  let currentDiff='easy';
+  let solution=[], puzzle=[], board=[];
+  let notes=Array.from({length:9},()=>Array.from({length:9},()=>new Set()));
+  let selectedCell=null; // {r,c}
+  let notesMode=false;
+  let mistakes=0, maxMistakes=3, hintsUsed=0, maxHints=3;
+  let history=[]; // stack of {r,c,prevVal,prevNotes}
+  let timerSec=0, timerInterval=null, gameActive=false, gameStarted=false;
+
+  /* DOM refs */
+  const $grid=document.getElementById('grid');
+  const $numpad=document.getElementById('numpad');
+  const $timer=document.getElementById('timer');
+  const $mistakes=document.getElementById('mistakes');
+  const $hintsLeft=document.getElementById('hints-left');
+  const $toast=document.getElementById('toast');
+  const $overlay=document.getElementById('modal-overlay');
+  const $modal=document.getElementById('modal');
+
+  /* ═══════════════════════════════════════════
+     UI Builders
+     ═══════════════════════════════════════════ */
+  function buildGrid(){
+    $grid.innerHTML='';
+    for(let r=0;r<9;r++)for(let c=0;c<9;c++){
+      const cell=document.createElement('div');
+      cell.classList.add('cell');
+      cell.dataset.r=r;cell.dataset.c=c;
+      cell.addEventListener('click',()=>selectCell(r,c));
+      $grid.appendChild(cell);
+    }
+  }
+
+  function buildNumpad(){
+    $numpad.innerHTML='';
+    for(let n=1;n<=9;n++){
+      const btn=document.createElement('button');
+      btn.classList.add('num-btn');
+      btn.dataset.n=n;
+      btn.textContent=n;
+      const badge=document.createElement('span');
+      badge.classList.add('count-badge');
+      badge.id='count-'+n;
+      btn.appendChild(badge);
+      btn.addEventListener('click',()=>inputNumber(n));
+      $numpad.appendChild(btn);
+    }
+  }
+
+  function renderBoard(){
+    const cells=$grid.children;
+    for(let i=0;i<81;i++){
+      const r=Math.floor(i/9),c=i%9;
+      const cell=cells[i];
+      const val=board[r][c];
+      const isFixed=puzzle[r][c]!==BLANK;
+      cell.className='cell';
+      cell.textContent='';
+      // remove any old notes div
+      const oldNotes=cell.querySelector('.notes');
+      if(oldNotes)cell.removeChild(oldNotes);
+
+      if(isFixed){
+        cell.classList.add('fixed');
+        cell.textContent=val;
+      } else if(val!==BLANK){
+        cell.classList.add('user');
+        cell.textContent=val;
+        // check conflict
+        if(val!==solution[r][c]) cell.classList.add('error');
+      } else {
+        // show notes
+        if(notes[r][c].size>0){
+          const nd=document.createElement('div');
+          nd.classList.add('notes');
+          for(let d=1;d<=9;d++){
+            const s=document.createElement('span');
+            s.textContent=notes[r][c].has(d)?d:'';
+            nd.appendChild(s);
+          }
+          cell.appendChild(nd);
+        }
+      }
+    }
+    updateHighlights();
+    updateNumpadCounts();
+    updateMistakes();
+    updateHintsLeft();
+  }
+
+  function updateHighlights(){
+    const cells=$grid.children;
+    for(let i=0;i<81;i++){
+      const r=Math.floor(i/9),c=i%9;
+      const cell=cells[i];
+      cell.classList.remove('selected','highlighted','same-number');
+      if(!selectedCell)continue;
+      const sr=selectedCell.r,sc=selectedCell.c;
+      if(r===sr&&c===sc){cell.classList.add('selected');continue}
+      // same row, col, box
+      if(r===sr||c===sc||(Math.floor(r/3)===Math.floor(sr/3)&&Math.floor(c/3)===Math.floor(sc/3))){
+        cell.classList.add('highlighted');
+      }
+      // same number
+      const selVal=board[sr][sc];
+      if(selVal!==BLANK&&board[r][c]===selVal){
+        cell.classList.add('same-number');
+      }
+    }
+  }
+
+  function updateNumpadCounts(){
+    for(let n=1;n<=9;n++){
+      let count=0;
+      for(let r=0;r<9;r++)for(let c=0;c<9;c++){if(board[r][c]===n)count++}
+      const btn=$numpad.querySelector(`[data-n="${n}"]`);
+      const badge=document.getElementById('count-'+n);
+      const remaining=9-count;
+      badge.textContent=remaining>0?remaining:'';
+      btn.classList.toggle('completed',remaining<=0);
+    }
+  }
+
+  function updateMistakes(){
+    $mistakes.textContent=mistakes+'/'+maxMistakes;
+  }
+
+  function updateHintsLeft(){
+    $hintsLeft.textContent=maxHints-hintsUsed;
+  }
+
+  /* ═══════════════════════════════════════════
+     Cell Selection
+     ═══════════════════════════════════════════ */
+  function selectCell(r,c){
+    if(!gameActive)return;
+    selectedCell={r,c};
+    updateHighlights();
+  }
+
+  /* ═══════════════════════════════════════════
+     Input
+     ═══════════════════════════════════════════ */
+  function inputNumber(n){
+    if(!gameActive||!selectedCell)return;
+    const {r,c}=selectedCell;
+    if(puzzle[r][c]!==BLANK)return; // fixed cell
+
+    if(notesMode){
+      // toggle note
+      const prev=new Set(notes[r][c]);
+      if(board[r][c]!==BLANK)return; // can't note on filled cell
+      history.push({r,c,prevVal:board[r][c],prevNotes:prev,type:'note'});
+      if(notes[r][c].has(n))notes[r][c].delete(n);else notes[r][c].add(n);
+      renderBoard();
+      return;
+    }
+
+    // place number
+    const prevVal=board[r][c];
+    const prevNotes=new Set(notes[r][c]);
+    history.push({r,c,prevVal,prevNotes,type:'place'});
+
+    board[r][c]=n;
+    notes[r][c].clear();
+
+    // Check if correct
+    if(n!==solution[r][c]){
+      mistakes++;
+      updateMistakes();
+      renderBoard();
+      // mark error visually
+      const cellIndex=r*9+c;
+      $grid.children[cellIndex].classList.add('error');
+      if(mistakes>=maxMistakes){
+        endGame(false);
+        return;
+      }
+      showToast('Wrong number!','var(--error)');
+    } else {
+      // Clear notes from peers
+      for(let i=0;i<9;i++){notes[r][i].delete(n);notes[i][c].delete(n)}
+      const br=Math.floor(r/3)*3,bc=Math.floor(c/3)*3;
+      for(let i=br;i<br+3;i++)for(let j=bc;j<bc+3;j++)notes[i][j].delete(n);
+      renderBoard();
+    }
+
+    // Start timer on first input
+    if(!gameStarted){gameStarted=true;startTimer()}
+
+    // check win
+    if(isBoardFull()){
+      if(isBoardCorrect()) endGame(true);
+    }
+  }
+
+  function eraseCell(){
+    if(!gameActive||!selectedCell)return;
+    const {r,c}=selectedCell;
+    if(puzzle[r][c]!==BLANK)return;
+    const prevVal=board[r][c];
+    const prevNotes=new Set(notes[r][c]);
+    if(prevVal===BLANK&&prevNotes.size===0)return;
+    history.push({r,c,prevVal,prevNotes,type:'erase'});
+    board[r][c]=BLANK;
+    notes[r][c].clear();
+    renderBoard();
+  }
+
+  function undo(){
+    if(!gameActive||history.length===0)return;
+    const action=history.pop();
+    board[action.r][action.c]=action.prevVal;
+    notes[action.r][action.c]=action.prevNotes;
+    selectedCell={r:action.r,c:action.c};
+    renderBoard();
+  }
+
+  /* ═══════════════════════════════════════════
+     Hints
+     ═══════════════════════════════════════════ */
+  function giveHint(){
+    if(!gameActive)return;
+    if(hintsUsed>=maxHints){showToast('No hints left!','var(--error)');return}
+    // find empty or wrong cells; prefer selected if empty
+    let tr=null,tc=null;
+    if(selectedCell){
+      const {r,c}=selectedCell;
+      if(puzzle[r][c]===BLANK&&(board[r][c]===BLANK||board[r][c]!==solution[r][c])){
+        tr=r;tc=c;
+      }
+    }
+    if(tr===null){
+      const empties=[];
+      for(let r=0;r<9;r++)for(let c=0;c<9;c++){
+        if(puzzle[r][c]===BLANK&&(board[r][c]===BLANK||board[r][c]!==solution[r][c])){
+          empties.push({r,c});
+        }
+      }
+      if(empties.length===0)return;
+      const pick=empties[Math.floor(Math.random()*empties.length)];
+      tr=pick.r;tc=pick.c;
+    }
+    hintsUsed++;
+    board[tr][tc]=solution[tr][tc];
+    notes[tr][tc].clear();
+    // Clear notes from peers
+    const n=solution[tr][tc];
+    for(let i=0;i<9;i++){notes[tr][i].delete(n);notes[i][tc].delete(n)}
+    const br=Math.floor(tr/3)*3,bc=Math.floor(tc/3)*3;
+    for(let i=br;i<br+3;i++)for(let j=bc;j<bc+3;j++)notes[i][j].delete(n);
+
+    selectedCell={r:tr,c:tc};
+    renderBoard();
+    // hint animation
+    const cellIndex=tr*9+tc;
+    const cell=$grid.children[cellIndex];
+    cell.classList.add('hint-reveal');
+    setTimeout(()=>cell.classList.remove('hint-reveal'),500);
+
+    if(!gameStarted){gameStarted=true;startTimer()}
+
+    if(isBoardFull()&&isBoardCorrect()) endGame(true);
+  }
+
+  /* ═══════════════════════════════════════════
+     Validation
+     ═══════════════════════════════════════════ */
+  function validateBoard(){
+    if(!gameActive)return;
+    let errorCount=0;
+    const cells=$grid.children;
+    for(let r=0;r<9;r++)for(let c=0;c<9;c++){
+      const idx=r*9+c;
+      cells[idx].classList.remove('error');
+      if(board[r][c]!==BLANK&&board[r][c]!==solution[r][c]){
+        cells[idx].classList.add('error');
+        errorCount++;
+      } else if(board[r][c]!==BLANK){
+        // Check row/col/box uniqueness for current board state (to catch logical conflicts even if matches solution... actually since solution is valid, matching solution means no conflict)
+      }
+    }
+    if(errorCount===0){
+      const filled=board.flat().filter(v=>v!==BLANK).length;
+      if(filled===81){
+        endGame(true);
+      } else {
+        showToast('Looking good! No errors found.','var(--success)');
+      }
+    } else {
+      showToast(errorCount+' error'+(errorCount>1?'s':'')+' found!','var(--error)');
+    }
+  }
+
+  /* ═══════════════════════════════════════════
+     Win / Lose
+     ═══════════════════════════════════════════ */
+  function isBoardFull(){
+    for(let r=0;r<9;r++)for(let c=0;c<9;c++)if(board[r][c]===BLANK)return false;
+    return true;
+  }
+
+  function isBoardCorrect(){
+    for(let r=0;r<9;r++)for(let c=0;c<9;c++)if(board[r][c]!==solution[r][c])return false;
+    return true;
+  }
+
+  function endGame(won){
+    gameActive=false;
+    stopTimer();
+    // Reveal all errors on loss
+    if(!won){
+      const cells=$grid.children;
+      for(let r=0;r<9;r++)for(let c=0;c<9;c++){
+        if(board[r][c]!==BLANK&&board[r][c]!==solution[r][c]){
+          cells[r*9+c].classList.add('error');
+        }
+      }
+    }
+    setTimeout(()=>showModal(won),won?300:600);
+  }
+
+  function showModal(won){
+    const icon=document.getElementById('modal-icon');
+    const iconI=document.getElementById('modal-icon-i');
+    const title=document.getElementById('modal-title');
+    const msg=document.getElementById('modal-msg');
+    const stats=document.getElementById('modal-stats');
+
+    icon.className='icon '+(won?'success':'failure');
+    iconI.className=won?'fa-solid fa-trophy':'fa-solid fa-heart-crack';
+    title.textContent=won?'Congratulations!':'Game Over';
+    msg.textContent=won
+      ?'You solved the '+currentDiff+' puzzle!'
+      :'You made too many mistakes. Don\'t give up!';
+
+    const diffLabels={easy:'Easy',medium:'Medium',hard:'Hard',expert:'Expert'};
+    const filled=board.flat().filter(v=>v!==BLANK).length;
+    stats.innerHTML=`
+      <div class="stat"><div class="val">${diffLabels[currentDiff]}</div><div class="label">Difficulty</div></div>
+      <div class="stat"><div class="val">${formatTime(timerSec)}</div><div class="label">Time</div></div>
+      <div class="stat"><div class="val">${mistakes}</div><div class="label">Mistakes</div></div>
+    `;
+    $overlay.classList.add('show');
+  }
+
+  function hideModal(){
+    $overlay.classList.remove('show');
+  }
+
+  /* ═══════════════════════════════════════════
+     Timer
+     ═══════════════════════════════════════════ */
+  function formatTime(s){
+    const m=Math.floor(s/60);
+    const sec=s%60;
+    return String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0');
+  }
+
+  function startTimer(){
+    stopTimer();
+    timerInterval=setInterval(()=>{timerSec++;$timer.textContent=formatTime(timerSec)},1000);
+  }
+
+  function stopTimer(){
+    if(timerInterval){clearInterval(timerInterval);timerInterval=null}
+  }
+
+  /* ═══════════════════════════════════════════
+     Toast
+     ═══════════════════════════════════════════ */
+  let toastTimeout=null;
+  function showToast(msg,color){
+    $toast.textContent=msg;
+    $toast.style.borderColor=color||'var(--border)';
+    $toast.classList.add('show');
+    clearTimeout(toastTimeout);
+    toastTimeout=setTimeout(()=>$toast.classList.remove('show'),2200);
+  }
+
+  /* ═══════════════════════════════════════════
+     New Game
+     ═══════════════════════════════════════════ */
+  function newGame(diff){
+    hideModal();
+    if(diff)currentDiff=diff;
+    const gen=generatePuzzle(currentDiff);
+    solution=gen.solution;
+    puzzle=gen.puzzle;
+    board=puzzle.map(r=>[...r]);
+    notes=Array.from({length:9},()=>Array.from({length:9},()=>new Set()));
+    selectedCell=null;
+    notesMode=false;
+    mistakes=0;hintsUsed=0;
+    history=[];
+    timerSec=0;gameActive=true;gameStarted=false;
+    stopTimer();
+    $timer.textContent='00:00';
+    document.getElementById('btn-notes').classList.remove('active');
+    renderBoard();
+    // Animate grid in
+    $grid.style.animation='none';
+    $grid.offsetHeight; // reflow
+    $grid.style.animation='';
+  }
+
+  /* ═══════════════════════════════════════════
+     Event Bindings
+     ═══════════════════════════════════════════ */
+  // Difficulty buttons
+  document.querySelectorAll('.diff-btn').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      document.querySelectorAll('.diff-btn').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      newGame(btn.dataset.diff);
+    });
+  });
+
+  // Control buttons
+  document.getElementById('btn-undo').addEventListener('click',undo);
+  document.getElementById('btn-erase').addEventListener('click',eraseCell);
+  document.getElementById('btn-notes').addEventListener('click',function(){
+    notesMode=!notesMode;
+    this.classList.toggle('active',notesMode);
+  });
+  document.getElementById('btn-hint').addEventListener('click',giveHint);
+  document.getElementById('btn-validate').addEventListener('click',validateBoard);
+  document.getElementById('btn-new').addEventListener('click',()=>newGame());
+
+  // Modal buttons
+  document.getElementById('modal-play').addEventListener('click',()=>newGame());
+  document.getElementById('modal-close').addEventListener('click',hideModal);
+  $overlay.addEventListener('click',e=>{if(e.target===$overlay)hideModal()});
+
+  // Keyboard
+  document.addEventListener('keydown',e=>{
+    if(!gameActive)return;
+    if(e.key>='1'&&e.key<='9'){inputNumber(parseInt(e.key));return}
+    if(e.key==='Backspace'||e.key==='Delete'){eraseCell();return}
+    if(e.key==='n'||e.key==='N'){
+      notesMode=!notesMode;
+      document.getElementById('btn-notes').classList.toggle('active',notesMode);
+      return;
+    }
+    if((e.key==='z'||e.key==='Z')&&(e.ctrlKey||e.metaKey)){e.preventDefault();undo();return}
+    // Arrow navigation
+    if(!selectedCell)return;
+    let {r,c}=selectedCell;
+    if(e.key==='ArrowUp'&&r>0)r--;
+    else if(e.key==='ArrowDown'&&r<8)r++;
+    else if(e.key==='ArrowLeft'&&c>0)c--;
+    else if(e.key==='ArrowRight'&&c<8)c++;
+    else return;
+    e.preventDefault();
+    selectCell(r,c);
+  });
+
+  /* ═══════════════════════════════════════════
+     Init
+     ═══════════════════════════════════════════ */
+  buildGrid();
+  buildNumpad();
+  newGame('easy');
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>管道拼图 - Pipe Puzzle</title>
+<style>
+/* ======= Reset & Base ======= */
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#080c18;--bg2:#0f172a;--card:rgba(15,23,42,.85);
+  --border:rgba(56,189,248,.2);--accent:#38bdf8;--accent-glow:rgba(56,189,248,.35);
+  --green:#4ade80;--green-glow:rgba(74,222,128,.4);
+  --text:#e2e8f0;--muted:#94a3b8;--danger:#f87171;
+  --radius:10px;--cell:60px;--gap:3px;
+}
+html{font-size:16px}
+body{
+  font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,sans-serif;
+  background:var(--bg);color:var(--text);min-height:100vh;
+  overflow-x:hidden;
+  background-image:
+    radial-gradient(ellipse at 15% 50%,rgba(56,189,248,.06) 0%,transparent 50%),
+    radial-gradient(ellipse at 85% 20%,rgba(139,92,246,.05) 0%,transparent 50%),
+    radial-gradient(ellipse at 50% 85%,rgba(16,185,129,.04) 0%,transparent 50%);
+}
+
+/* ======= Layout ======= */
+.app{max-width:520px;margin:0 auto;padding:16px;display:flex;flex-direction:column;min-height:100vh;gap:14px}
+header{text-align:center;padding:10px 0 4px}
+header h1{
+  font-size:1.7rem;font-weight:800;letter-spacing:2px;
+  background:linear-gradient(135deg,var(--accent),#818cf8,var(--green));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+}
+header p{color:var(--muted);font-size:.82rem;margin-top:2px}
+
+/* ======= Stats Bar ======= */
+.stats{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.stat{
+  background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  padding:8px 14px;text-align:center;min-width:80px;flex:1;
+  backdrop-filter:blur(8px);transition:border-color .2s;
+}
+.stat:hover{border-color:var(--accent)}
+.stat-label{font-size:.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:2px}
+.stat-value{font-size:1.3rem;font-weight:700;font-variant-numeric:tabular-nums}
+.stat-value.accent{color:var(--accent)}
+.stat-value.green{color:var(--green)}
+
+/* ======= Controls ======= */
+.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center}
+.controls select{
+  background:var(--bg2);color:var(--text);border:1px solid var(--border);
+  border-radius:var(--radius);padding:6px 10px;font-size:.85rem;cursor:pointer;
+  outline:none;transition:border-color .2s;
+}
+.controls select:focus{border-color:var(--accent)}
+.btn{
+  background:var(--card);color:var(--text);border:1px solid var(--border);
+  border-radius:var(--radius);padding:8px 16px;cursor:pointer;font-size:.85rem;
+  font-weight:600;transition:all .2s;user-select:none;
+  backdrop-filter:blur(8px);
+}
+.btn:hover{border-color:var(--accent);background:rgba(56,189,248,.08)}
+.btn:active{transform:scale(.96)}
+.btn.primary{background:linear-gradient(135deg,var(--accent),#818cf8);color:#fff;border:none}
+.btn.primary:hover{filter:brightness(1.15)}
+
+.speed-group{display:flex;gap:4px;align-items:center}
+.speed-group span{font-size:.75rem;color:var(--muted);margin-right:2px}
+.speed-group input[type=range]{
+  width:90px;accent-color:var(--accent);cursor:pointer;
+}
+
+/* ======= Board ======= */
+.board-wrap{
+  display:flex;justify-content:center;align-items:center;
+  padding:12px;background:var(--card);border:1px solid var(--border);
+  border-radius:calc(var(--radius) + 6px);backdrop-filter:blur(12px);
+  box-shadow:0 0 40px rgba(56,189,248,.04);
+}
+.board{
+  display:grid;gap:var(--gap);
+  grid-template-columns:repeat(var(--cols),var(--cell));
+  grid-template-rows:repeat(var(--rows),var(--cell));
+}
+.cell{
+  width:var(--cell);height:var(--cell);
+  position:relative;cursor:pointer;border-radius:6px;
+  transition:transform .12s ease,box-shadow .2s;
+  user-select:none;-webkit-tap-highlight-color:transparent;
+}
+.cell:hover{transform:scale(1.06);z-index:2;box-shadow:0 0 14px var(--accent-glow)}
+.cell.chained{
+  box-shadow:0 0 18px var(--accent-glow),0 0 30px rgba(56,189,248,.15);
+  z-index:3;
+}
+.cell canvas{width:100%;height:100%;display:block;border-radius:6px}
+
+/* ======= Buttons Row ======= */
+.actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.actions .btn{flex:1;min-width:100px;text-align:center}
+
+/* ======= Share Modal ======= */
+.modal-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);
+  display:flex;align-items:center;justify-content:center;z-index:100;
+  opacity:0;pointer-events:none;transition:opacity .25s;
+}
+.modal-overlay.active{opacity:1;pointer-events:auto}
+.modal{
+  background:var(--bg2);border:1px solid var(--border);border-radius:16px;
+  padding:28px 24px;max-width:360px;width:90%;text-align:center;
+  transform:scale(.92);transition:transform .25s;
+}
+.modal-overlay.active .modal{transform:scale(1)}
+.modal h2{font-size:1.2rem;margin-bottom:12px;color:var(--accent)}
+.modal p{color:var(--muted);font-size:.88rem;margin-bottom:16px;line-height:1.5}
+.modal .share-box{
+  background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);
+  padding:12px;font-size:.85rem;word-break:break-all;color:var(--text);
+  margin-bottom:16px;text-align:left;max-height:120px;overflow-y:auto;
+}
+.modal .close-btn{margin-top:4px}
+
+/* ======= Toast ======= */
+.toast{
+  position:fixed;top:20px;left:50%;transform:translateX(-50%) translateY(-60px);
+  background:var(--green);color:#052e16;font-weight:700;padding:10px 24px;
+  border-radius:999px;font-size:.95rem;z-index:200;
+  opacity:0;transition:all .4s cubic-bezier(.34,1.56,.64,1);pointer-events:none;
+  box-shadow:0 4px 20px var(--green-glow);
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ======= Water Animation ======= */
+@keyframes waterPulse{
+  0%,100%{filter:brightness(1) drop-shadow(0 0 3px var(--green-glow))}
+  50%{filter:brightness(1.2) drop-shadow(0 0 8px var(--green-glow))}
+}
+.cell.connected canvas{animation:waterPulse 2.5s ease-in-out infinite}
+
+/* ======= Win confetti ======= */
+.confetti-container{position:fixed;inset:0;pointer-events:none;z-index:150;overflow:hidden}
+.confetti{
+  position:absolute;width:10px;height:10px;border-radius:2px;opacity:0;
+  animation:confettiFall 2.5s ease-out forwards;
+}
+@keyframes confettiFall{
+  0%{opacty:1;transform:translateY(0) rotate(0deg) scale(1)}
+  80%{opacity:1}
+  100%{opacity:0;transform:translateY(100vh) rotate(720deg) scale(.4)}
+}
+
+/* ======= How to Play ======= */
+.help-section{
+  background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  padding:14px 16px;backdrop-filter:blur(8px);
+}
+.help-section h3{font-size:.9rem;color:var(--accent);margin-bottom:6px}
+.help-section ul{list-style:none;font-size:.82rem;color:var(--muted);line-height:1.7}
+.help-section ul li::before{content:"▸ ";color:var(--accent);font-weight:700}
+
+/* ======= Responsive ======= */
+@media(max-width:420px){
+  :root{--cell:48px;--gap:2px}
+  .app{padding:10px}
+  header h1{font-size:1.35rem}
+  .stat{padding:6px 8px;min-width:60px}
+  .stat-value{font-size:1.1rem}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <header>
+    <h1>PIPE PUZZLE</h1>
+    <p>点击管道旋转 · 连通水源到终点</p>
+  </header>
+
+  <!-- Stats -->
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-label">步数</div>
+      <div class="stat-value accent" id="moves">0</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">分数</div>
+      <div class="stat-value green" id="score">0</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">时间</div>
+      <div class="stat-value" id="timer">00:00</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">连通</div>
+      <div class="stat-value accent" id="connected">0%</div>
+    </div>
+  </div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <select id="sizeSelect">
+      <option value="5">5 × 5</option>
+      <option value="6">6 × 6</option>
+      <option value="7" selected>7 × 7</option>
+      <option value="8">8 × 8</option>
+    </select>
+    <div class="speed-group">
+      <span>动画</span>
+      <input type="range" id="speedSlider" min="1" max="5" value="3" step="1">
+      <span id="speedLabel"> Normal</span>
+    </div>
+  </div>
+
+  <!-- Board -->
+  <div class="board-wrap">
+    <div class="board" id="board"></div>
+  </div>
+
+  <!-- Actions -->
+  <div class="actions">
+    <button class="btn primary" id="newGameBtn">&#9654; 新游戏</button>
+    <button class="btn" id="hintBtn">&#128161; 提示</button>
+    <button class="btn" id="shareBtn">&#128279; 分享</button>
+  </div>
+
+  <!-- How to Play -->
+  <div class="help-section">
+    <h3>玩法说明</h3>
+    <ul>
+      <li>点击任意管道，它会顺时针旋转 90°</li>
+      <li>相连的管道会触发链式旋转传播</li>
+      <li>将所有管道拼接连通即可获胜，尽量减少步数</li>
+      <li>水源(绿色)在左侧，终点在右侧</li>
+    </ul>
+  </div>
+</div>
+
+<!-- Share Modal -->
+<div class="modal-overlay" id="shareModal">
+  <div class="modal">
+    <h2>&#128279; 分享成绩</h2>
+    <p>复制下方文本分享给好友吧！</p>
+    <div class="share-box" id="shareText"></div>
+    <button class="btn primary close-btn" id="copyShareBtn">&#128203; 复制到剪贴板</button>
+    <br><br>
+    <button class="btn close-btn" id="closeShareBtn">关闭</button>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- Confetti container -->
+<div class="confetti-container" id="confetti"></div>
+
+<script>
+// ============================================================
+//  Pipe Puzzle – Game Logic
+// ============================================================
+
+// --- Directions: 0=Up, 1=Right, 2=Down, 3=Left ---
+const DIR_UP = 0, DIR_RIGHT = 1, DIR_DOWN = 2, DIR_LEFT = 3;
+const DX = [0, 1, 0, -1]; // col delta
+const DY = [-1, 0, 1, 0]; // row delta
+const OPPOSITE = [2, 3, 0, 1];
+
+// Pipe base openings (before rotation), indexed by type
+// Each array lists which directions the pipe opens to
+const PIPE_DEFS = {
+  straight: [0, 2],    // vertical
+  curve:    [0, 3],    // ┘ shape
+  tee:      [0, 1, 2], // T-piece
+  cross:    [0, 1, 2, 3] // +
+};
+
+// --- State ---
+let rows, cols, grid, moves, score, timerInterval, seconds, gameWon;
+let animSpeed = 300; // ms per rotation
+let isAnimating = false;
+
+// --- DOM ---
+const boardEl      = document.getElementById('board');
+const movesEl      = document.getElementById('moves');
+const scoreEl      = document.getElementById('score');
+const timerEl      = document.getElementById('timer');
+const connectedEl  = document.getElementById('connected');
+const sizeSelect   = document.getElementById('sizeSelect');
+const speedSlider  = document.getElementById('speedSlider');
+const speedLabel   = document.getElementById('speedLabel');
+const newGameBtn   = document.getElementById('newGameBtn');
+const hintBtn      = document.getElementById('hintBtn');
+const shareBtn     = document.getElementById('shareBtn');
+const shareModal   = document.getElementById('shareModal');
+const shareText    = document.getElementById('shareText');
+const copyShareBtn = document.getElementById('copyShareBtn');
+const closeShareBtn= document.getElementById('closeShareBtn');
+const toastEl      = document.getElementById('toast');
+const confettiEl   = document.getElementById('confetti');
+
+// ============================================================
+//  Pipe Cell
+// ============================================================
+class PipeCell {
+  constructor(type, rotation) {
+    this.type = type;       // 'straight','curve','tee','cross'
+    this.base = [...PIPE_DEFS[type]]; // base openings
+    this.rotation = rotation % 4;     // 0-3
+    this.connectedDirs = new Set();   // directions currently connected
+    this.isConnected = false;
+    this.isSource = false;
+    this.isTarget = false;
+    this.el = null;
+    this.canvas = null;
+    this.ctx = null;
+  }
+
+  // Get openings after rotation
+  getOpenings() {
+    return this.base.map(d => (d + this.rotation) % 4);
+  }
+
+  hasDir(d) {
+    return this.getOpenings().includes(d);
+  }
+
+  rotate(amount = 1) {
+    this.rotation = (this.rotation + amount) % 4;
+  }
+
+  // Drawing
+  draw() {
+    const c = this.canvas, ctx = this.ctx;
+    const s = c.width, h = s / 2;
+    ctx.clearRect(0, 0, s, s);
+
+    // Background
+    ctx.fillStyle = this.isConnected ? 'rgba(16,185,129,.08)' : 'rgba(15,23,42,.5)';
+    ctx.beginPath();
+    ctx.roundRect(0, 0, s, s, 8);
+    ctx.fill();
+
+    // Border
+    ctx.strokeStyle = this.isConnected ? 'rgba(74,222,128,.35)' : 'rgba(56,189,248,.15)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(0, 0, s, s, 8);
+    ctx.stroke();
+
+    const openings = this.getOpenings();
+    const pipeW = s * 0.28;
+    const pipeColor = this.isConnected ? '#4ade80' : '#38bdf8';
+    const pipeColorDark = this.isConnected ? 'rgba(16,185,129,.6)' : 'rgba(14,116,144,.6)';
+    const glow = this.isConnected ? 'rgba(74,222,128,.25)' : 'rgba(56,189,248,.15)';
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Draw glow
+    ctx.save();
+    for (const d of openings) {
+      ctx.shadowColor = glow;
+      ctx.shadowBlur = 12;
+      this._drawArm(ctx, h, d, s, pipeW + 6, glow);
+    }
+    ctx.restore();
+
+    // Dark border layer
+    for (const d of openings) {
+      this._drawArm(ctx, h, d, s, pipeW + 2, pipeColorDark);
+    }
+
+    // Main pipe
+    for (const d of openings) {
+      this._drawArm(ctx, h, d, s, pipeW, pipeColor);
+    }
+
+    // Inner highlight
+    for (const d of openings) {
+      this._drawArm(ctx, h, d, s, pipeW * 0.5, this.isConnected ? 'rgba(187,247,208,.35)' : 'rgba(186,230,253,.25)');
+    }
+
+    // Center circle
+    const r = pipeW / 2 + 1;
+    ctx.beginPath();
+    ctx.arc(h, h, r, 0, Math.PI * 2);
+    ctx.fillStyle = pipeColorDark;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(h, h, r - 2, 0, Math.PI * 2);
+    ctx.fillStyle = pipeColor;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(h, h, r * 0.4, 0, Math.PI * 2);
+    ctx.fillStyle = this.isConnected ? 'rgba(187,247,208,.4)' : 'rgba(186,230,253,.3)';
+    ctx.fill();
+
+    // Source/target markers
+    if (this.isSource || this.isTarget) {
+      ctx.font = `bold ${s * 0.28}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = this.isSource ? '#4ade80' : '#f87171';
+      ctx.shadowColor = this.isSource ? 'rgba(74,222,128,.6)' : 'rgba(248,113,113,.6)';
+      ctx.shadowBlur = 8;
+      ctx.fillText(this.isSource ? 'S' : 'E', h, h);
+      ctx.shadowBlur = 0;
+    }
+  }
+
+  _drawArm(ctx, center, dir, size, width, color) {
+    const half = size / 2;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    if (dir === DIR_UP) {
+      ctx.rect(center - width / 2, 0, width, half);
+    } else if (dir === DIR_RIGHT) {
+      ctx.rect(center, center - width / 2, half, width);
+    } else if (dir === DIR_DOWN) {
+      ctx.rect(center - width / 2, center, width, half);
+    } else if (dir === DIR_LEFT) {
+      ctx.rect(0, center - width / 2, half, width);
+    }
+    ctx.fill();
+  }
+}
+
+// ============================================================
+//  Game Logic
+// ============================================================
+
+function initGame() {
+  clearInterval(timerInterval);
+  const size = parseInt(sizeSelect.value);
+  rows = size;
+  cols = size;
+  moves = 0;
+  score = 0;
+  seconds = 0;
+  gameWon = false;
+
+  boardEl.style.setProperty('--cols', cols);
+  boardEl.style.setProperty('--rows', rows);
+
+  generatePuzzle();
+  buildBoard();
+  updateStats();
+  updateConnections();
+
+  timerInterval = setInterval(() => {
+    if (!gameWon) {
+      seconds++;
+      timerEl.textContent = formatTime(seconds);
+    }
+  }, 1000);
+  timerEl.textContent = '00:00';
+
+  confettiEl.innerHTML = '';
+}
+
+function generatePuzzle() {
+  // Build a solved puzzle using randomized DFS, then randomize rotations
+  const dirs = [0, 1, 2, 3];
+  grid = Array.from({ length: rows }, () =>
+    Array.from({ length: cols }, () => ({
+      type: 'straight',
+      rotation: 0,
+      openings: new Set(),
+      visited: false
+    }))
+  );
+
+  // Randomized DFS from top-left to generate a spanning tree
+  const stack = [[0, 0, -1]]; // row, col, fromDir
+  grid[0][0].visited = true;
+
+  while (stack.length > 0) {
+    const [r, c, fromDir] = stack[stack.length - 1];
+    const neighbors = [];
+    for (let d = 0; d < 4; d++) {
+      const nr = r + DY[d], nc = c + DX[d];
+      if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && !grid[nr][nc].visited) {
+        neighbors.push({ r: nr, c: nc, d });
+      }
+    }
+    if (neighbors.length === 0) {
+      stack.pop();
+      continue;
+    }
+    const pick = neighbors[Math.floor(Math.random() * neighbors.length)];
+    grid[r][c].openings.add(pick.d);
+    grid[pick.r][pick.c].openings.add(OPPOSITE[pick.d]);
+    grid[pick.r][pick.c].visited = true;
+    stack.push([pick.r, pick.c, pick.d]);
+  }
+
+  // Convert each cell's openings to a pipe type and correct base rotation
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const openings = [...grid[r][c].openings].sort((a, b) => a - b);
+      const { type, rotation } = matchPipe(openings);
+      grid[r][c].type = type;
+      grid[r][c].rotation = rotation;
+    }
+  }
+
+  // Randomize rotations
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const randomRot = Math.floor(Math.random() * 4);
+      grid[r][c].rotation = (grid[r][c].rotation + randomRot) % 4;
+      // Ensure the puzzle is not already solved
+      // Could check, but the randomization almost guarantees it's scrambled
+    }
+  }
+}
+
+function matchPipe(openings) {
+  const n = openings.length;
+  if (n === 4) return { type: 'cross', rotation: 0 };
+
+  // For n=2 or n=3, try each base type and find best rotation
+  const types = n === 2 ? ['straight', 'curve'] : ['tee'];
+  for (const type of types) {
+    const base = PIPE_DEFS[type];
+    for (let rot = 0; rot < 4; rot++) {
+      const rotated = base.map(d => (d + rot) % 4).sort((a, b) => a - b);
+      if (rotated.length !== openings.length) continue;
+      if (rotated.every((v, i) => v === openings[i])) {
+        return { type, rotation: rot };
+      }
+    }
+  }
+  // Fallback: n=1 should not happen in a tree; treat as dead end (use curve with 1 opening visually)
+  // But in a spanning tree every non-leaf has degree >= 1, and leaf has degree 1
+  // We handle degree 1 as a curve with one arm showing
+  if (n === 1) {
+    return { type: 'curve', rotation: openings[0] }; // approximate
+  }
+  return { type: 'straight', rotation: 0 };
+}
+
+function buildBoard() {
+  boardEl.innerHTML = '';
+  const dpr = window.devicePixelRatio || 1;
+  const cellSize = getComputedStyle(document.documentElement).getPropertyValue('--cell');
+  const px = parseInt(cellSize) || 60;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const data = grid[r][c];
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.row = r;
+      cell.dataset.col = c;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = px * dpr;
+      canvas.height = px * dpr;
+      cell.appendChild(canvas);
+
+      boardEl.appendChild(cell);
+
+      const pipe = new PipeCell(data.type, data.rotation);
+      pipe.canvas = canvas;
+      pipe.ctx = canvas.getContext('2d');
+      pipe.ctx.scale(dpr, dpr);
+      pipe.el = cell;
+
+      // Mark source & target
+      if (r === 0 && c === 0) { pipe.isSource = true; pipe.isTarget = false; }
+      if (r === rows - 1 && c === cols - 1) { pipe.isTarget = true; pipe.isSource = false; }
+      // If same cell (1x1), mark as both? Won't happen min 5x5.
+
+      pipe.draw();
+      grid[r][c].pipe = pipe;
+
+      cell.addEventListener('click', () => handleClick(r, c));
+    }
+  }
+}
+
+function handleClick(row, col) {
+  if (isAnimating || gameWon) return;
+  isAnimating = true;
+
+  moves++;
+  movesEl.textContent = moves;
+
+  // Find chain
+  const chain = findChain(row, col);
+
+  // Animate rotations
+  animateChain(chain, () => {
+    isAnimating = false;
+    updateConnections();
+    updateStats();
+    checkWin();
+  });
+}
+
+function findChain(row, col) {
+  // BFS: find all cells connected to the clicked cell via matching openings
+  const visited = new Set();
+  const queue = [[row, col]];
+  visited.add(`${row},${col}`);
+  const chain = [];
+
+  while (queue.length > 0) {
+    const [r, c] = queue.shift();
+    chain.push([r, c]);
+    const pipe = grid[r][c].pipe;
+    const openings = pipe.getOpenings();
+
+    for (const d of openings) {
+      const nr = r + DY[d], nc = c + DX[d];
+      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+      const key = `${nr},${nc}`;
+      if (visited.has(key)) continue;
+
+      const neighbor = grid[nr][nc].pipe;
+      if (neighbor.hasDir(OPPOSITE[d])) {
+        visited.add(key);
+        queue.push([nr, nc]);
+      }
+    }
+  }
+  return chain;
+}
+
+function animateChain(chain, callback) {
+  let i = 0;
+  const totalChain = chain.length;
+
+  // Add 'chained' class for glow effect
+  chain.forEach(([r, c]) => {
+    grid[r][c].pipe.el.classList.add('chained');
+  });
+
+  function step() {
+    if (i >= totalChain) {
+      // Cleanup
+      chain.forEach(([r, c]) => {
+        grid[r][c].pipe.el.classList.remove('chained');
+      });
+      callback();
+      return;
+    }
+
+    const [r, c] = chain[i];
+    const pipe = grid[r][c].pipe;
+
+    // Quick rotation (instant logic, animated visually)
+    pipe.rotate(1);
+    pipe.draw();
+
+    i++;
+    setTimeout(step, animSpeed);
+  }
+
+  step();
+}
+
+function updateConnections() {
+  // BFS from source (0,0) to find connected cells
+  const visited = new Set();
+  const queue = [[0, 0]];
+  visited.add('0,0');
+  let count = 0;
+
+  // Reset all
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      grid[r][c].pipe.isConnected = false;
+      grid[r][c].pipe.connectedDirs = new Set();
+    }
+  }
+
+  while (queue.length > 0) {
+    const [r, c] = queue.shift();
+    grid[r][c].pipe.isConnected = true;
+    count++;
+
+    const pipe = grid[r][c].pipe;
+    const openings = pipe.getOpenings();
+
+    for (const d of openings) {
+      const nr = r + DY[d], nc = c + DX[d];
+      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+      const key = `${nr},${nc}`;
+      if (visited.has(key)) continue;
+
+      const neighbor = grid[nr][nc].pipe;
+      if (neighbor.hasDir(OPPOSITE[d])) {
+        visited.add(key);
+        queue.push([nr, nc]);
+      }
+    }
+  }
+
+  const total = rows * cols;
+  connectedEl.textContent = Math.round(count / total * 100) + '%';
+  scoreEl.textContent = calculateScore(count, total);
+
+  // Redraw connected cells
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      grid[r][c].pipe.draw();
+      grid[r][c].pipe.el.classList.toggle('connected', grid[r][c].pipe.isConnected);
+    }
+  }
+}
+
+function calculateScore(connected, total) {
+  // Score: connected% bonus - move penalty
+  const pct = (connected / total) * 100;
+  const baseScore = Math.round(pct * 10);
+  const movePenalty = moves;
+  return Math.max(0, baseScore - movePenalty);
+}
+
+function checkWin() {
+  const total = rows * cols;
+  let allConnected = true;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!grid[r][c].pipe.isConnected) { allConnected = false; break; }
+    }
+    if (!allConnected) break;
+  }
+
+  if (allConnected) {
+    gameWon = true;
+    clearInterval(timerInterval);
+    scoreEl.textContent = calculateScore(total, total);
+    showToast(`🎉 恭喜通关！ ${moves} 步 · ${formatTime(seconds)}`);
+    spawnConfetti();
+  }
+}
+
+function updateStats() {
+  movesEl.textContent = moves;
+}
+
+// ============================================================
+//  Hint System
+// ============================================================
+
+function showHint() {
+  if (gameWon || isAnimating) return;
+  // Find a cell that is not connected but could be connected if rotated
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!grid[r][c].pipe.isConnected) {
+        const el = grid[r][c].pipe.el;
+        el.style.boxShadow = '0 0 20px rgba(250,204,21,.6), 0 0 40px rgba(250,204,21,.3)';
+        setTimeout(() => {
+          el.style.boxShadow = '';
+        }, 1500);
+        return;
+      }
+    }
+  }
+}
+
+// ============================================================
+//  Share
+// ============================================================
+
+function showShare() {
+  const total = rows * cols;
+  let conn = 0;
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++)
+      if (grid[r][c].pipe.isConnected) conn++;
+
+  const text = [
+    `🔧 管道拼图 Pipe Puzzle`,
+    `📐 ${rows}×${cols} 棋盘`,
+    `🎯 分数: ${scoreEl.textContent}`,
+    `👣 步数: ${moves}`,
+    `⏱️ 用时: ${formatTime(seconds)}`,
+    `🔗 连通率: ${Math.round(conn/total*100)}%`,
+    gameWon ? '✅ 已通关！' : '❌ 尚未通关',
+    '',
+    `来挑战我吧！`
+  ].join('\n');
+
+  shareText.textContent = text;
+  shareModal.classList.add('active');
+}
+
+function closeShare() {
+  shareModal.classList.remove('active');
+}
+
+function copyShareText() {
+  navigator.clipboard.writeText(shareText.textContent).then(() => {
+    showToast('已复制到剪贴板！');
+  }).catch(() => {
+    // Fallback
+    const ta = document.createElement('textarea');
+    ta.value = shareText.textContent;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    showToast('已复制到剪贴板！');
+  });
+}
+
+// ============================================================
+//  UI Helpers
+// ============================================================
+
+function formatTime(s) {
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  setTimeout(() => toastEl.classList.remove('show'), 3000);
+}
+
+function spawnConfetti() {
+  confettiEl.innerHTML = '';
+  const colors = ['#38bdf8', '#4ade80', '#f472b6', '#facc15', '#a78bfa', '#fb923c', '#e2e8f0'];
+  for (let i = 0; i < 80; i++) {
+    const el = document.createElement('div');
+    el.className = 'confetti';
+    el.style.left = Math.random() * 100 + '%';
+    el.style.top = '-10px';
+    el.style.background = colors[Math.floor(Math.random() * colors.length)];
+    el.style.width = (Math.random() * 8 + 5) + 'px';
+    el.style.height = (Math.random() * 8 + 5) + 'px';
+    el.style.animationDuration = (Math.random() * 1.5 + 1.5) + 's';
+    el.style.animationDelay = (Math.random() * 0.8) + 's';
+    if (Math.random() > 0.5) el.style.borderRadius = '50%';
+    confettiEl.appendChild(el);
+  }
+  setTimeout(() => { confettiEl.innerHTML = ''; }, 4000);
+}
+
+// ============================================================
+//  Speed Control
+// ============================================================
+
+const SPEED_MAP = {
+  1: { ms: 500, label: ' Slow' },
+  2: { ms: 380, label: ' Mild' },
+  3: { ms: 260, label: ' Normal' },
+  4: { ms: 160, label: ' Fast' },
+  5: { ms: 80, label: ' Turbo' },
+};
+
+function updateSpeed() {
+  const val = parseInt(speedSlider.value);
+  animSpeed = SPEED_MAP[val].ms;
+  speedLabel.textContent = SPEED_MAP[val].label;
+}
+
+// ============================================================
+//  Event Bindings
+// ============================================================
+
+newGameBtn.addEventListener('click', initGame);
+hintBtn.addEventListener('click', showHint);
+shareBtn.addEventListener('click', showShare);
+closeShareBtn.addEventListener('click', closeShare);
+copyShareBtn.addEventListener('click', copyShareText);
+speedSlider.addEventListener('input', updateSpeed);
+sizeSelect.addEventListener('change', initGame);
+shareModal.addEventListener('click', (e) => {
+  if (e.target === shareModal) closeShare();
+});
+
+// Keyboard: Escape to close modal
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeShare();
+  if (e.key === 'n' || e.key === 'N') initGame();
+  if (e.key === 'h' || e.key === 'H') showHint();
+});
+
+// ============================================================
+//  Responsive canvas resize
+// ============================================================
+
+function resizeCanvases() {
+  const dpr = window.devicePixelRatio || 1;
+  const cellStyle = getComputedStyle(document.documentElement).getPropertyValue('--cell');
+  const px = parseInt(cellStyle) || 60;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const pipe = grid[r][c]?.pipe;
+      if (!pipe) continue;
+      pipe.canvas.width = px * dpr;
+      pipe.canvas.height = px * dpr;
+      pipe.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      pipe.ctx.scale(dpr, dpr);
+      pipe.draw();
+    }
+  }
+}
+
+let resizeTimeout;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimeout);
+  resizeTimeout = setTimeout(resizeCanvases, 150);
+});
+
+// ============================================================
+//  roundRect polyfill for older browsers
+// ============================================================
+
+if (!CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+    if (typeof r === 'number') r = [r, r, r, r];
+    const [tl, tr, br, bl] = r;
+    this.moveTo(x + tl, y);
+    this.lineTo(x + w - tr, y);
+    this.quadraticCurveTo(x + w, y, x + w, y + tr);
+    this.lineTo(x + w, y + h - br);
+    this.quadraticCurveTo(x + w, y + h, x + w - br, y + h);
+    this.lineTo(x + bl, y + h);
+    this.quadraticCurveTo(x, y + h, x, y + h - bl);
+    this.lineTo(x, y + tl);
+    this.quadraticCurveTo(x, y, x + tl, y);
+    this.closePath();
+  };
+}
+
+// ============================================================
+//  Start
+// ============================================================
+
+updateSpeed();
+initGame();
+</script>
+</body>
+</html>

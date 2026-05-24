@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Markdown Editor</title>
+<!-- Marked.js for Markdown parsing -->
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<!-- highlight.js for code block syntax highlighting -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<style>
+  /* ── Reset & Base ─────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #1e1e2e;
+    --surface: #282a36;
+    --surface-alt: #313244;
+    --border: #45475a;
+    --text: #cdd6f4;
+    --text-dim: #a6adc8;
+    --accent: #89b4fa;
+    --accent-hover: #74c7ec;
+    --green: #a6e3a1;
+    --red: #f38ba8;
+    --yellow: #f9e2af;
+    --mauve: #cba6f7;
+    --toolbar-h: 46px;
+    --status-h: 28px;
+    --radius: 6px;
+    --font-mono: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
+    --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  }
+
+  html, body {
+    height: 100%;
+    font-family: var(--font-sans);
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+  }
+
+  /* ── Layout Shell ─────────────────────────────────── */
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  /* ── Header / Toolbar ─────────────────────────────── */
+  header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    height: var(--toolbar-h);
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  header::-webkit-scrollbar { display: none; }
+
+  .toolbar-brand {
+    font-weight: 700;
+    font-size: 15px;
+    color: var(--accent);
+    letter-spacing: .4px;
+    margin-right: 8px;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .toolbar-divider {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+    margin: 0 4px;
+    flex-shrink: 0;
+  }
+
+  .tb {
+    /* toolbar button */
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 15px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background .15s, color .15s;
+    position: relative;
+  }
+  .tb:hover { background: var(--surface-alt); color: var(--text); }
+  .tb:active { transform: scale(.92); }
+  .tb[data-tooltip]:hover::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    bottom: -30px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #11111b;
+    color: var(--text);
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+    z-index: 100;
+    pointer-events: none;
+  }
+
+  .spacer { flex: 1; }
+
+  .tb-label {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 0 10px;
+    width: auto;
+  }
+  .tb-label.green  { color: var(--green); }
+  .tb-label.green:hover  { background: rgba(166,227,161,.12); }
+  .tb-label.mauve { color: var(--mauve); }
+  .tb-label.mauve:hover { background: rgba(203,166,247,.12); }
+
+  /* ── Main Panes ───────────────────────────────────── */
+  main {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .pane {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .pane-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px;
+    height: 34px;
+    background: var(--surface-alt);
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: var(--text-dim);
+    user-select: none;
+    flex-shrink: 0;
+  }
+  .pane-header .dot {
+    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  }
+  .dot-edit  { background: var(--accent); }
+  .dot-prev  { background: var(--green); }
+
+  #editor {
+    flex: 1;
+    resize: none;
+    border: none;
+    outline: none;
+    padding: 16px 20px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 1.7;
+    tab-size: 2;
+    overflow-y: auto;
+  }
+  #editor::placeholder { color: var(--border); }
+
+  #preview {
+    flex: 1;
+    padding: 20px 28px;
+    overflow-y: auto;
+    background: var(--bg);
+    scroll-behavior: smooth;
+  }
+
+  /* ── Gutter (resize handle) ───────────────────────── */
+  .gutter {
+    width: 5px;
+    background: var(--border);
+    cursor: col-resize;
+    flex-shrink: 0;
+    transition: background .15s;
+    position: relative;
+    z-index: 10;
+  }
+  .gutter:hover, .gutter.active { background: var(--accent); }
+
+  /* ── Status Bar ───────────────────────────────────── */
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    height: var(--status-h);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--text-dim);
+    flex-shrink: 0;
+    user-select: none;
+  }
+  footer span + span { margin-left: 14px; }
+  .status-right { display: flex; gap: 14px; }
+  .status-right span { display: inline-flex; align-items: center; gap: 4px; }
+
+  /* ── Preview Typography ───────────────────────────── */
+  #preview h1 { font-size: 2em; margin: .6em 0 .4em; border-bottom: 1px solid var(--border); padding-bottom: .25em; color: var(--accent); }
+  #preview h2 { font-size: 1.5em; margin: .6em 0 .3em; border-bottom: 1px solid var(--border); padding-bottom: .2em; }
+  #preview h3 { font-size: 1.25em; margin: .5em 0 .3em; }
+  #preview h4 { font-size: 1.1em; margin: .4em 0 .2em; }
+  #preview h5, #preview h6 { font-size: 1em; margin: .4em 0 .2em; color: var(--text-dim); }
+  #preview p  { margin: .6em 0; line-height: 1.75; }
+  #preview a  { color: var(--accent); text-decoration: none; }
+  #preview a:hover { text-decoration: underline; }
+  #preview img { max-width: 100%; border-radius: var(--radius); margin: .6em 0; }
+  #preview ul, #preview ol { padding-left: 1.8em; margin: .5em 0; }
+  #preview li { margin: .25em 0; line-height: 1.7; }
+  #preview li > ul, #preview li > ol { margin: .15em 0; }
+  #preview blockquote {
+    border-left: 3px solid var(--mauve);
+    padding: .4em 1em;
+    margin: .6em 0;
+    background: rgba(203,166,247,.06);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    color: var(--text-dim);
+  }
+  #preview hr { border: none; border-top: 1px solid var(--border); margin: 1.4em 0; }
+
+  #preview code {
+    font-family: var(--font-mono);
+    font-size: .88em;
+    background: var(--surface-alt);
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: var(--mauve);
+  }
+  #preview pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    overflow-x: auto;
+    margin: .8em 0;
+    font-size: .87em;
+    line-height: 1.6;
+  }
+  #preview pre code { background: none; padding: 0; color: inherit; }
+
+  #preview table { width: 100%; border-collapse: collapse; margin: .8em 0; }
+  #preview th, #preview td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; }
+  #preview th { background: var(--surface-alt); font-weight: 600; }
+  #preview tr:nth-child(even) td { background: rgba(255,255,255,.02); }
+
+  #preview input[type="checkbox"] { margin-right: 6px; accent-color: var(--accent); }
+
+  /* ── Fullscreen Mode ──────────────────────────────── */
+  #app.fullscreen header,
+  #app.fullscreen footer,
+  #app.fullscreen .pane-header { display: none; }
+  #app.fullscreen .gutter { display: none; }
+  #app.fullscreen main { flex-direction: column; }
+  #app.fullscreen .pane { display: none; }
+  #app.fullscreen .pane.active { display: flex; }
+
+  /* ── View Toggle (edit / preview / split) ────────── */
+  .view-group { display: flex; gap: 2px; }
+  .view-group .tb.active { background: var(--surface-alt); color: var(--accent); }
+
+  /* ── Word-count badge ─────────────────────────────── */
+  .badge {
+    background: var(--surface-alt);
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+  }
+
+  /* ── Toast ──────────────────────────────────────────── */
+  .toast {
+    position: fixed;
+    bottom: 48px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--green);
+    color: #11111b;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 20px;
+    border-radius: var(--radius);
+    opacity: 0;
+    transition: opacity .25s, transform .25s;
+    pointer-events: none;
+    z-index: 999;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ── Keyboard Shortcut Hints ──────────────────────── */
+  .shortcut-hint {
+    font-size: 10px;
+    color: var(--border);
+    margin-left: 2px;
+  }
+
+  /* ── Responsive ───────────────────────────────────── */
+  @media (max-width: 640px) {
+    main { flex-direction: column; }
+    .gutter { width: 100%; height: 5px; cursor: row-resize; }
+    .pane-editor { flex: 1; }
+    .pane-preview { flex: 1; }
+  }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- ═══ TOOLBAR ═══ -->
+  <header id="toolbar">
+    <span class="toolbar-brand">M↓</span>
+    <div class="toolbar-divider"></div>
+
+    <!-- Heading group -->
+    <button class="tb" data-tooltip="Heading 1 (Ctrl+1)" data-action="h1"><b>H1</b></button>
+    <button class="tb" data-tooltip="Heading 2 (Ctrl+2)" data-action="h2"><b>H2</b></button>
+    <button class="tb" data-tooltip="Heading 3 (Ctrl+3)" data-action="h3"><b>H3</b></button>
+
+    <div class="toolbar-divider"></div>
+
+    <!-- Inline formatting -->
+    <button class="tb" data-tooltip="Bold (Ctrl+B)" data-action="bold"><b>B</b></button>
+    <button class="tb" data-tooltip="Italic (Ctrl+I)" data-action="italic"><i>I</i></button>
+    <button class="tb" data-tooltip="Strikethrough" data-action="strike"><s>S</s></button>
+    <button class="tb" data-tooltip="Inline Code" data-action="code">&lt;/&gt;</button>
+
+    <div class="toolbar-divider"></div>
+
+    <!-- Block elements -->
+    <button class="tb" data-tooltip="Link (Ctrl+K)" data-action="link">&#128279;</button>
+    <button class="tb" data-tooltip="Image" data-action="image">&#128247;</button>
+    <button class="tb" data-tooltip="Code Block" data-action="codeblock">{ }</button>
+    <button class="tb" data-tooltip="Blockquote" data-action="quote">&#8220; &#8221;</button>
+    <button class="tb" data-tooltip="Unordered List" data-action="ul">&#8226; List</button>
+    <button class="tb" data-tooltip="Ordered List" data-action="ol">1. List</button>
+    <button class="tb" data-tooltip="Task List" data-action="task">&#9745;</button>
+    <button class="tb" data-tooltip="Table" data-action="table">&#9638;</button>
+    <button class="tb" data-tooltip="Horizontal Rule" data-action="hr">&#8213;</button>
+
+    <div class="toolbar-divider"></div>
+
+    <span class="spacer"></span>
+
+    <!-- View modes -->
+    <div class="view-group">
+      <button class="tb" data-tooltip="Split View" data-view="split" id="viewSplit">&#9634;</button>
+      <button class="tb" data-tooltip="Editor Only" data-view="edit" id="viewEdit">&#9998;</button>
+      <button class="tb" data-tooltip="Preview Only" data-view="preview" id="viewPreview">&#128065;</button>
+    </div>
+
+    <div class="toolbar-divider"></div>
+
+    <!-- Actions -->
+    <button class="tb tb-label mauve" data-tooltip="Fullscreen (F11)" data-action="fullscreen">&#x26F6; Fullscreen</button>
+    <button class="tb tb-label green" data-tooltip="Export HTML (Ctrl+S)" data-action="export">&#8595; HTML</button>
+  </header>
+
+  <!-- ═══ MAIN PANES ═══ -->
+  <main id="main">
+    <div class="pane pane-editor" id="paneEditor">
+      <div class="pane-header"><span class="dot dot-edit"></span> Editor</div>
+      <textarea id="editor" placeholder="Start writing Markdown..." spellcheck="false"></textarea>
+    </div>
+
+    <div class="gutter" id="gutter"></div>
+
+    <div class="pane pane-preview" id="panePreview">
+      <div class="pane-header"><span class="dot dot-prev"></span> Preview</div>
+      <div id="preview"></div>
+    </div>
+  </main>
+
+  <!-- ═══ STATUS BAR ═══ -->
+  <footer>
+    <div>
+      <span id="statWords">0 words</span>
+      <span id="statChars">0 chars</span>
+      <span id="statLines">0 lines</span>
+    </div>
+    <div class="status-right">
+      <span id="statCursor">Ln 1, Col 1</span>
+      <span class="badge">Markdown</span>
+    </div>
+  </footer>
+</div>
+
+<!-- Toast notification -->
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ── Config ──────────────────────────────────────── */
+  marked.setOptions({
+    gfm: true,
+    breaks: true,
+    highlight: function (code, lang) {
+      if (lang && hljs.getLanguage(lang)) {
+        try { return hljs.highlight(code, { language: lang }).value; } catch (_) {}
+      }
+      try { return hljs.highlightAuto(code).value; } catch (_) {}
+      return code;
+    }
+  });
+
+  /* ── DOM refs ────────────────────────────────────── */
+  const editor    = document.getElementById('editor');
+  const preview   = document.getElementById('preview');
+  const app       = document.getElementById('app');
+  const gutter    = document.getElementById('gutter');
+  const mainEl    = document.getElementById('main');
+  const paneEdit  = document.getElementById('paneEditor');
+  const panePrev  = document.getElementById('panePreview');
+  const toastEl   = document.getElementById('toast');
+
+  const statWords  = document.getElementById('statWords');
+  const statChars  = document.getElementById('statChars');
+  const statLines  = document.getElementById('statLines');
+  const statCursor = document.getElementById('statCursor');
+
+  const viewSplit   = document.getElementById('viewSplit');
+  const viewEditBtn = document.getElementById('viewEdit');
+  const viewPrevBtn = document.getElementById('viewPreview');
+
+  /* ── Default content ─────────────────────────────── */
+  const defaultContent = `# Welcome to the Markdown Editor
+
+Start writing in the **editor** pane on the left and see the
+rendered preview on the right in real time.
+
+## Features
+
+- **Live preview** as you type
+- Toolbar buttons for quick formatting
+- Keyboard shortcuts (Ctrl+B, Ctrl+I, Ctrl+K …)
+- Export to a standalone HTML file
+- Fullscreen editing mode (F11)
+- Syntax-highlighted code blocks
+- Word, character & line counts
+
+## Code Example
+
+\`\`\`javascript
+function greet(name) {
+  return \`Hello, \${name}!\`;
+}
+console.log(greet("World"));
+\`\`\`
+
+## Table
+
+| Shortcut | Action |
+|----------|--------|
+| Ctrl+B   | Bold   |
+| Ctrl+I   | Italic |
+| Ctrl+K   | Link   |
+| Ctrl+S   | Export |
+| F11      | Fullscreen |
+
+> "Simplicity is the ultimate sophistication."
+> — Leonardo da Vinci
+
+---
+
+Happy writing!
+`;
+
+  /* ── State ───────────────────────────────────────── */
+  let isFullscreen = false;
+  let activeView   = 'split'; // split | edit | preview
+
+  /* ── Initialise ──────────────────────────────────── */
+  editor.value = localStorage.getItem('md-editor-content') || defaultContent;
+  renderPreview();
+  updateStats();
+  setView('split');
+
+  /* ── Real-time preview ───────────────────────────── */
+  editor.addEventListener('input', () => {
+    renderPreview();
+    updateStats();
+    persist();
+  });
+
+  editor.addEventListener('scroll', syncScroll);
+
+  function renderPreview() {
+    preview.innerHTML = marked.parse(editor.value);
+    hljs.highlightAll();
+  }
+
+  function persist() {
+    try { localStorage.setItem('md-editor-content', editor.value); } catch (_) {}
+  }
+
+  /* ── Scroll sync ─────────────────────────────────── */
+  function syncScroll() {
+    const pct = editor.scrollTop / (editor.scrollHeight - editor.clientHeight || 1);
+    preview.scrollTop = pct * (preview.scrollHeight - preview.clientHeight);
+  }
+
+  /* ── Stats ───────────────────────────────────────── */
+  function updateStats() {
+    const text = editor.value;
+    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    statWords.textContent  = words + ' word' + (words !== 1 ? 's' : '');
+    statChars.textContent  = text.length + ' char' + (text.length !== 1 ? 's' : '');
+    statLines.textContent  = text.split('\n').length + ' line' + (text.split('\n').length !== 1 ? 's' : '');
+  }
+
+  editor.addEventListener('keyup', updateCursor);
+  editor.addEventListener('click', updateCursor);
+
+  function updateCursor() {
+    const pos = editor.selectionStart;
+    const lines = editor.value.substring(0, pos).split('\n');
+    statCursor.textContent = 'Ln ' + lines.length + ', Col ' + lines[lines.length - 1].length;
+  }
+
+  /* ── Toolbar Actions ─────────────────────────────── */
+  document.getElementById('toolbar').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+    if (action === 'fullscreen') { toggleFullscreen(); return; }
+    if (action === 'export')      { exportHTML(); return; }
+    insertMarkdown(action);
+  });
+
+  /* ── View toggles ────────────────────────────────── */
+  viewSplit.addEventListener('click',   () => setView('split'));
+  viewEditBtn.addEventListener('click', () => setView('edit'));
+  viewPrevBtn.addEventListener('click', () => setView('preview'));
+
+  function setView(mode) {
+    activeView = mode;
+    app.classList.remove('fullscreen');
+    isFullscreen = false;
+
+    paneEdit.style.display = '';
+    panePrev.style.display = '';
+    gutter.style.display   = '';
+    mainEl.style.flexDirection = '';
+
+    if (mode === 'split') {
+      /* default – both visible */
+    } else if (mode === 'edit') {
+      panePrev.style.display = 'none';
+      gutter.style.display   = 'none';
+    } else if (mode === 'preview') {
+      paneEdit.style.display = 'none';
+      gutter.style.display   = 'none';
+    }
+
+    viewSplit.classList.toggle('active', mode === 'split');
+    viewEditBtn.classList.toggle('active', mode === 'edit');
+    viewPrevBtn.classList.toggle('active', mode === 'preview');
+    editor.focus();
+  }
+
+  /* ── Fullscreen toggle ───────────────────────────── */
+  function toggleFullscreen() {
+    isFullscreen = !isFullscreen;
+    if (isFullscreen) {
+      app.classList.add('fullscreen');
+      paneEdit.classList.add('active');
+      panePrev.classList.add('active');
+      editor.focus();
+    } else {
+      app.classList.remove('fullscreen');
+      paneEdit.classList.remove('active');
+      panePrev.classList.remove('active');
+      setView('split');
+    }
+  }
+
+  /* ── Markdown insertion helpers ──────────────────── */
+  function insertMarkdown(action) {
+    const start = editor.selectionStart;
+    const end   = editor.selectionEnd;
+    const sel   = editor.value.substring(start, end);
+    let before = '', after = '', newCursorOffset, block = false, placeholder = 'text';
+
+    switch (action) {
+      case 'h1':    before = '# ';   placeholder = 'Heading 1'; break;
+      case 'h2':    before = '## ';  placeholder = 'Heading 2'; break;
+      case 'h3':    before = '### '; placeholder = 'Heading 3'; break;
+      case 'bold':  before = '**'; after = '**'; placeholder = 'bold text'; break;
+      case 'italic':before = '*';  after = '*';  placeholder = 'italic text'; break;
+      case 'strike':before = '~~'; after = '~~'; placeholder = 'strikethrough'; break;
+      case 'code':  before = '`';  after = '`';  placeholder = 'code'; break;
+      case 'link':
+        before = '['; after = '](url)';
+        placeholder = sel || 'link text';
+        break;
+      case 'image':
+        before = '!['; after = '](url)';
+        placeholder = 'alt text';
+        break;
+      case 'codeblock':
+        block = true;
+        before = '```javascript\n'; after = '\n```';
+        placeholder = '// your code here';
+        break;
+      case 'quote':
+        block = true;
+        before = '> ';
+        placeholder = 'blockquote';
+        break;
+      case 'ul':
+        block = true;
+        before = '- ';
+        placeholder = 'list item';
+        break;
+      case 'ol':
+        block = true;
+        before = '1. ';
+        placeholder = 'list item';
+        break;
+      case 'task':
+        block = true;
+        before = '- [ ] ';
+        placeholder = 'task item';
+        break;
+      case 'table':
+        block = true;
+        before = '| Header 1 | Header 2 | Header 3 |\n|----------|----------|----------|\n| Cell 1   | Cell 2   | Cell 3   |\n| Cell 4   | Cell 5   | Cell 6   |\n';
+        placeholder = '';
+        break;
+      case 'hr':
+        block = true;
+        before = '\n---\n';
+        placeholder = '';
+        break;
+      default: return;
+    }
+
+    const replacement = sel || placeholder;
+    const insert = before + replacement + after;
+
+    editor.focus();
+
+    if (block && sel === '') {
+      // Insert on new line
+      const lineStart = editor.value.lastIndexOf('\n', start - 1) + 1;
+      editor.setSelectionRange(lineStart, end);
+      const selectedLineText = editor.value.substring(lineStart, end);
+      const newLineText = before + (selectedLineText || placeholder) + after;
+      document.execCommand('insertText', false, newLineText);
+      // Select the placeholder
+      const startPos = lineStart + before.length;
+      const endPos = startPos + (selectedLineText || placeholder).length;
+      editor.setSelectionRange(startPos, endPos);
+    } else {
+      editor.setSelectionRange(start, end);
+      document.execCommand('insertText', false, insert);
+      // Select placeholder for easy overwrite
+      const selStart = start + before.length;
+      const selEnd = selStart + replacement.length;
+      editor.setSelectionRange(selStart, selEnd);
+    }
+
+    renderPreview();
+    updateStats();
+    persist();
+  }
+
+  /* ── Export HTML ──────────────────────────────────── */
+  function exportHTML() {
+    const titleMatch = editor.value.match(/^#\s+(.+)/m);
+    const title = titleMatch ? titleMatch[1] : 'Markdown Document';
+
+    const htmlContent = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${escapeHTML(title)}</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 40px 24px;
+    background: #1e1e2e;
+    color: #cdd6f4;
+    line-height: 1.7;
+  }
+  h1 { font-size: 2em; border-bottom: 1px solid #45475a; padding-bottom: .25em; color: #89b4fa; }
+  h2 { font-size: 1.5em; border-bottom: 1px solid #45475a; padding-bottom: .2em; }
+  h3 { font-size: 1.25em; }
+  a { color: #89b4fa; }
+  code { font-family: 'Fira Code', Consolas, monospace; background: #313244; padding: 2px 6px; border-radius: 4px; color: #cba6f7; font-size: .88em; }
+  pre { background: #282a36; border: 1px solid #45475a; border-radius: 6px; padding: 14px 18px; overflow-x: auto; margin: .8em 0; }
+  pre code { background: none; padding: 0; color: inherit; }
+  blockquote { border-left: 3px solid #cba6f7; padding: .4em 1em; margin: .6em 0; background: rgba(203,166,247,.06); border-radius: 0 6px 6px 0; }
+  hr { border: none; border-top: 1px solid #45475a; margin: 1.4em 0; }
+  table { width: 100%; border-collapse: collapse; margin: .8em 0; }
+  th, td { border: 1px solid #45475a; padding: 8px 12px; text-align: left; }
+  th { background: #313244; }
+  img { max-width: 100%; border-radius: 6px; }
+  ul, ol { padding-left: 1.8em; }
+</style>
+</head>
+<body>
+${preview.innerHTML}
+</body>
+</html>`;
+
+    const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = title.replace(/[^a-z0-9]/gi, '_').toLowerCase() + '.html';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Exported as HTML');
+  }
+
+  function escapeHTML(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  /* ── Toast ────────────────────────────────────────── */
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    setTimeout(() => toastEl.classList.remove('show'), 2000);
+  }
+
+  /* ── Keyboard Shortcuts ───────────────────────────── */
+  document.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key === 'b') { e.preventDefault(); insertMarkdown('bold'); }
+    if (mod && e.key === 'i') { e.preventDefault(); insertMarkdown('italic'); }
+    if (mod && e.key === 'k') { e.preventDefault(); insertMarkdown('link'); }
+    if (mod && e.key === 's') { e.preventDefault(); exportHTML(); }
+    if (mod && e.key === '1') { e.preventDefault(); insertMarkdown('h1'); }
+    if (mod && e.key === '2') { e.preventDefault(); insertMarkdown('h2'); }
+    if (mod && e.key === '3') { e.preventDefault(); insertMarkdown('h3'); }
+    if (e.key === 'F11')     { e.preventDefault(); toggleFullscreen(); }
+    if (e.key === 'Escape' && isFullscreen) { toggleFullscreen(); }
+
+    // Tab inserts spaces instead of moving focus
+    if (e.key === 'Tab' && document.activeElement === editor) {
+      e.preventDefault();
+      document.execCommand('insertText', false, '  ');
+    }
+  });
+
+  /* ── Gutter Drag Resize ───────────────────────────── */
+  let isDragging = false;
+
+  gutter.addEventListener('mousedown', (e) => {
+    isDragging = true;
+    gutter.classList.add('active');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    e.preventDefault();
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    const rect = mainEl.getBoundingClientRect();
+    const pct = ((e.clientX - rect.left) / rect.width) * 100;
+    const clamped = Math.min(Math.max(pct, 20), 80);
+    paneEdit.style.flex = 'none';
+    paneEdit.style.width = clamped + '%';
+    panePrev.style.flex = '1';
+    gutter.style.flex = 'none';
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (!isDragging) return;
+    isDragging = false;
+    gutter.classList.remove('active');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
+
+  /* ── Drag & Drop file open ────────────────────────── */
+  editor.addEventListener('dragover', (e) => e.preventDefault());
+  editor.addEventListener('drop', (e) => {
+    const file = e.dataTransfer.files[0];
+    if (file && (file.name.endsWith('.md') || file.name.endsWith('.txt') || file.name.endsWith('.markdown'))) {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        editor.value = ev.target.result;
+        renderPreview();
+        updateStats();
+        persist();
+        showToast('Loaded ' + file.name);
+      };
+      reader.readAsText(file);
+    }
+    e.preventDefault();
+  });
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Server Monitoring Dashboard</title>
+    <!-- ECharts CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #0b0f19;
+            --panel-bg: #111827;
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+            --border-color: #1f2937;
+            --accent: #3b82f6;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            height: 60px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 20px;
+            background-color: var(--panel-bg);
+            border-bottom: 1px solid var(--border-color);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            z-index: 10;
+        }
+
+        .header-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: var(--accent);
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .header-title::before {
+            content: '';
+            display: block;
+            width: 12px;
+            height: 12px;
+            background-color: var(--success);
+            border-radius: 50%;
+            box-shadow: 0 0 10px var(--success);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+            70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+
+        .header-time {
+            font-size: 1.2rem;
+            color: var(--text-muted);
+            font-family: monospace;
+            background: #1f2937;
+            padding: 4px 12px;
+            border-radius: 4px;
+        }
+
+        .dashboard {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 350px 1fr;
+            grid-template-rows: 1fr 1fr;
+            gap: 20px;
+            padding: 20px;
+            height: calc(100vh - 60px);
+        }
+
+        .left-column {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            grid-row: 1 / span 2;
+        }
+
+        .panel {
+            background-color: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+
+        .panel-header {
+            font-size: 1.1rem;
+            font-weight: 600;
+            margin-bottom: 15px;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+        }
+
+        .panel-header::before {
+            content: '';
+            display: inline-block;
+            width: 4px;
+            height: 16px;
+            background-color: var(--accent);
+            margin-right: 10px;
+            border-radius: 2px;
+        }
+
+        /* Server Status */
+        .server-list {
+            flex: 1;
+            overflow-y: auto;
+            padding-right: 5px;
+        }
+
+        .server-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px;
+            border-bottom: 1px solid var(--border-color);
+            transition: background-color 0.2s;
+        }
+
+        .server-item:hover {
+            background-color: rgba(31, 41, 55, 0.5);
+        }
+
+        .server-item:last-child {
+            border-bottom: none;
+        }
+
+        .server-info {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .server-name {
+            font-weight: 600;
+            font-size: 0.95rem;
+        }
+
+        .server-ip {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            font-family: monospace;
+        }
+
+        .status-badge {
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .status-online { background-color: rgba(16, 185, 129, 0.15); color: var(--success); border: 1px solid rgba(16, 185, 129, 0.3); }
+        .status-warning { background-color: rgba(245, 158, 11, 0.15); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.3); }
+        .status-offline { background-color: rgba(239, 68, 68, 0.15); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.3); }
+
+        /* Alerts */
+        .alert-list {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding-right: 5px;
+        }
+
+        .alert-item {
+            padding: 12px;
+            border-radius: 6px;
+            background-color: rgba(31, 41, 55, 0.4);
+            border-left: 4px solid var(--text-muted);
+            animation: slideIn 0.3s ease-out forwards;
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateX(-10px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        .alert-item.critical { border-left-color: var(--danger); background-color: rgba(239, 68, 68, 0.05); }
+        .alert-item.warning { border-left-color: var(--warning); background-color: rgba(245, 158, 11, 0.05); }
+        .alert-item.info { border-left-color: var(--accent); background-color: rgba(59, 130, 246, 0.05); }
+
+        .alert-time {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-bottom: 6px;
+            font-family: monospace;
+        }
+
+        .alert-message {
+            font-size: 0.9rem;
+            line-height: 1.4;
+        }
+
+        /* Charts */
+        .chart-container {
+            flex: 1;
+            width: 100%;
+            height: 100%;
+            min-height: 0;
+            position: relative;
+        }
+
+        /* Scrollbar styling */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: var(--panel-bg); }
+        ::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="header-title">NOC Monitor Dashboard</div>
+        <div class="header-time" id="clock">00:00:00</div>
+    </header>
+
+    <div class="dashboard">
+        <!-- Left Column (Spans 2 rows) -->
+        <div class="left-column">
+            <!-- Server Status -->
+            <div class="panel" style="flex: 1;">
+                <div class="panel-header">Server Status</div>
+                <div class="server-list" id="server-list">
+                    <!-- Populated by JS -->
+                </div>
+            </div>
+
+            <!-- Alert List -->
+            <div class="panel" style="flex: 1;">
+                <div class="panel-header">Recent Alerts</div>
+                <div class="alert-list" id="alert-list">
+                    <!-- Populated by JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column - Top Chart -->
+        <div class="panel">
+            <div class="panel-header">Real-Time CPU & Memory Usage (Cluster Average)</div>
+            <div class="chart-container" id="usage-chart"></div>
+        </div>
+
+        <!-- Right Column - Bottom Chart -->
+        <div class="panel">
+            <div class="panel-header">API Endpoint Response Time Heatmap (ms)</div>
+            <div class="chart-container" id="heatmap-chart"></div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. Clock functionality ---
+        function updateClock() {
+            const now = new Date();
+            document.getElementById('clock').textContent = now.toLocaleTimeString('en-US', { hour12: false });
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+
+        // --- 2. Server Status Data & Rendering ---
+        const servers = [
+            { id: 'web-front-01', ip: '10.0.1.101', status: 'online' },
+            { id: 'web-front-02', ip: '10.0.1.102', status: 'online' },
+            { id: 'web-front-03', ip: '10.0.1.103', status: 'warning' },
+            { id: 'db-master', ip: '10.0.2.201', status: 'online' },
+            { id: 'db-replica-1', ip: '10.0.2.202', status: 'online' },
+            { id: 'cache-redis-01', ip: '10.0.3.50', status: 'online' },
+            { id: 'worker-node-01', ip: '10.0.4.151', status: 'offline' },
+            { id: 'worker-node-02', ip: '10.0.4.152', status: 'online' },
+            { id: 'search-elastic-01', ip: '10.0.5.10', status: 'warning' }
+        ];
+
+        function renderServers() {
+            const container = document.getElementById('server-list');
+            container.innerHTML = servers.map(server => `
+                <div class="server-item">
+                    <div class="server-info">
+                        <span class="server-name">${server.id}</span>
+                        <span class="server-ip">${server.ip}</span>
+                    </div>
+                    <span class="status-badge status-${server.status}">${server.status}</span>
+                </div>
+            `).join('');
+        }
+
+        // Randomly alter server status to simulate real-time monitoring
+        setInterval(() => {
+            if (Math.random() > 0.6) {
+                const idx = Math.floor(Math.random() * servers.length);
+                const r = Math.random();
+                if (r > 0.92) servers[idx].status = 'offline';
+                else if (r > 0.7) servers[idx].status = 'warning';
+                else servers[idx].status = 'online';
+                renderServers();
+            }
+        }, 3000);
+        renderServers();
+
+        // --- 3. Alerts Data & Rendering ---
+        const alerts = [
+            { time: new Date(Date.now() - 120000).toLocaleTimeString(), level: 'critical', msg: 'worker-node-01 connection lost' },
+            { time: new Date(Date.now() - 300000).toLocaleTimeString(), level: 'warning', msg: 'search-elastic-01 JVM heap > 85%' },
+            { time: new Date(Date.now() - 1800000).toLocaleTimeString(), level: 'info', msg: 'Automated database backup completed successfully' },
+            { time: new Date(Date.now() - 3600000).toLocaleTimeString(), level: 'info', msg: 'Cluster scaling policy executed: +1 web node' }
+        ];
+
+        function renderAlerts() {
+            const container = document.getElementById('alert-list');
+            container.innerHTML = alerts.map(alert => `
+                <div class="alert-item ${alert.level}">
+                    <div class="alert-time">${alert.time}</div>
+                    <div class="alert-message">${alert.msg}</div>
+                </div>
+            `).join('');
+        }
+
+        const alertTemplates = [
+            { level: 'warning', msg: 'High CPU latency detected on web-front-03' },
+            { level: 'critical', msg: 'Database replication lag > 30s' },
+            { level: 'info', msg: 'Auto-scaling group expanded by 1 instance' },
+            { level: 'warning', msg: 'Disk space running low on cache-redis-01' },
+            { level: 'info', msg: 'Nginx configuration reload triggered' },
+            { level: 'critical', msg: 'API error rate exceeded 5% threshold' },
+            { level: 'warning', msg: 'Unusual traffic spike detected from region EU' }
+        ];
+
+        // Randomly add new alerts
+        setInterval(() => {
+            if (Math.random() > 0.6) {
+                const template = alertTemplates[Math.floor(Math.random() * alertTemplates.length)];
+                alerts.unshift({
+                    time: new Date().toLocaleTimeString(),
+                    level: template.level,
+                    msg: template.msg
+                });
+                if (alerts.length > 30) alerts.pop();
+                renderAlerts();
+            }
+        }, 5000);
+        renderAlerts();
+
+        // --- 4. ECharts Setup - Common Dark Theme ---
+        // Registering a dark theme manually to ensure consistency without needing external theme file
+        const darkTheme = {
+            backgroundColor: 'transparent',
+            textStyle: { color: '#9ca3af' },
+            title: { textStyle: { color: '#f3f4f6' } },
+            line: { itemStyle: { borderWidth: 2 } },
+            categoryAxis: {
+                axisLine: { lineStyle: { color: '#374151' } },
+                axisLabel: { color: '#9ca3af' },
+                splitLine: { show: false }
+            },
+            valueAxis: {
+                axisLine: { show: false },
+                axisLabel: { color: '#9ca3af' },
+                splitLine: { lineStyle: { color: '#1f2937' } }
+            }
+        };
+        echarts.registerTheme('noc-dark', darkTheme);
+
+        // --- 5. CPU & Memory Usage Chart (Real-time Line Chart) ---
+        const usageChart = echarts.init(document.getElementById('usage-chart'), 'noc-dark');
+
+        let timeData = [];
+        let cpuData = [];
+        let memData = [];
+        let now = new Date();
+        for (let i = 0; i < 60; i++) {
+            timeData.push(now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute:'2-digit', second:'2-digit' }));
+            cpuData.push(Math.round(40 + Math.random() * 20));
+            memData.push(Math.round(60 + Math.random() * 10));
+            now = new Date(now.getTime() - 1000);
+        }
+        timeData.reverse();
+        cpuData.reverse();
+        memData.reverse();
+
+        const usageOption = {
+            tooltip: { trigger: 'axis', backgroundColor: 'rgba(17, 24, 39, 0.9)', borderColor: '#374151', textStyle: { color: '#f3f4f6' } },
+            legend: { data: ['CPU %', 'Memory %'], right: 10, top: 0, textStyle: { color: '#9ca3af' } },
+            grid: { left: '2%', right: '2%', bottom: '2%', top: '15%', containLabel: true },
+            xAxis: { type: 'category', boundaryGap: false, data: timeData },
+            yAxis: { type: 'value', max: 100 },
+            series: [
+                {
+                    name: 'CPU %',
+                    type: 'line',
+                    smooth: true,
+                    symbol: 'none',
+                    itemStyle: { color: '#3b82f6' },
+                    areaStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            { offset: 0, color: 'rgba(59, 130, 246, 0.4)' },
+                            { offset: 1, color: 'rgba(59, 130, 246, 0.0)' }
+                        ])
+                    },
+                    data: cpuData
+                },
+                {
+                    name: 'Memory %',
+                    type: 'line',
+                    smooth: true,
+                    symbol: 'none',
+                    itemStyle: { color: '#10b981' },
+                    areaStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            { offset: 0, color: 'rgba(16, 185, 129, 0.4)' },
+                            { offset: 1, color: 'rgba(16, 185, 129, 0.0)' }
+                        ])
+                    },
+                    data: memData
+                }
+            ]
+        };
+        usageChart.setOption(usageOption);
+
+        // Update loop for usage chart
+        setInterval(() => {
+            const currentTime = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute:'2-digit', second:'2-digit' });
+
+            let lastCpu = cpuData[cpuData.length - 1];
+            let nextCpu = lastCpu + (Math.random() - 0.5) * 15;
+            if (nextCpu > 95) nextCpu = 95;
+            if (nextCpu < 10) nextCpu = 10;
+
+            let lastMem = memData[memData.length - 1];
+            let nextMem = lastMem + (Math.random() - 0.5) * 5;
+            if (nextMem > 90) nextMem = 90;
+            if (nextMem < 40) nextMem = 40;
+
+            timeData.shift();
+            timeData.push(currentTime);
+            cpuData.shift();
+            cpuData.push(Math.round(nextCpu));
+            memData.shift();
+            memData.push(Math.round(nextMem));
+
+            usageChart.setOption({
+                xAxis: { data: timeData },
+                series: [{ data: cpuData }, { data: memData }]
+            });
+        }, 1000);
+
+        // --- 6. Response Time Heatmap Chart ---
+        const heatmapChart = echarts.init(document.getElementById('heatmap-chart'), 'noc-dark');
+
+        const hours = ['12a', '1a', '2a', '3a', '4a', '5a', '6a', '7a', '8a', '9a', '10a', '11a', '12p', '1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p', '9p', '10p', '11p'];
+        const endpoints = ['/api/v1/users', '/api/v1/orders', '/api/v1/products', '/auth/login', '/checkout/process', '/search/query', '/metrics'];
+
+        let heatmapData = [];
+        for (let i = 0; i < endpoints.length; i++) {
+            for (let j = 0; j < hours.length; j++) {
+                let val = Math.floor(Math.random() * 40) + 15; // Base latency
+                if (j >= 8 && j <= 18) val += Math.floor(Math.random() * 80); // Working hours spike
+                if (i === 3 || i === 4) val += Math.floor(Math.random() * 150); // Complex endpoints
+                heatmapData.push([j, i, val]);
+            }
+        }
+
+        const heatmapOption = {
+            tooltip: {
+                position: 'top',
+                backgroundColor: 'rgba(17, 24, 39, 0.9)',
+                borderColor: '#374151',
+                textStyle: { color: '#f3f4f6' },
+                formatter: function (params) {
+                    return `<strong>${endpoints[params.value[1]]}</strong><br/>` +
+                           `Time: ${hours[params.value[0]]}<br/>` +
+                           `Latency: <span style="color:${params.value[2] > 200 ? '#ef4444' : (params.value[2] > 100 ? '#f59e0b' : '#10b981')}">${params.value[2]} ms</span>`;
+                }
+            },
+            grid: { left: '2%', right: '2%', bottom: '2%', top: '5%', containLabel: true },
+            xAxis: {
+                type: 'category',
+                data: hours,
+                splitArea: { show: true, areaStyle: { color: ['rgba(255,255,255,0.01)','rgba(255,255,255,0.03)'] } }
+            },
+            yAxis: {
+                type: 'category',
+                data: endpoints,
+                splitArea: { show: true }
+            },
+            visualMap: {
+                min: 0,
+                max: 300,
+                calculable: true,
+                orient: 'horizontal',
+                left: 'center',
+                bottom: '0%',
+                show: false, // Hide the visual map legend to save space
+                inRange: {
+                    color: ['#10b981', '#f59e0b', '#ef4444'] // Green -> Yellow -> Red
+                }
+            },
+            series: [{
+                name: 'Response Time',
+                type: 'heatmap',
+                data: heatmapData,
+                label: { show: false },
+                itemStyle: {
+                    borderColor: '#111827',
+                    borderWidth: 1
+                },
+                emphasis: {
+                    itemStyle: {
+                        borderColor: '#f3f4f6',
+                        borderWidth: 1,
+                        shadowBlur: 10,
+                        shadowColor: 'rgba(0, 0, 0, 0.5)'
+                    }
+                }
+            }]
+        };
+        heatmapChart.setOption(heatmapOption);
+
+        // Randomly update heatmap data to simulate live activity
+        setInterval(() => {
+            let updated = false;
+            for(let k=0; k < 8; k++) { // Update a few random cells
+                const idx = Math.floor(Math.random() * heatmapData.length);
+                const i = heatmapData[idx][1];
+                const j = heatmapData[idx][0];
+                let val = Math.floor(Math.random() * 40) + 15;
+                if (j >= 8 && j <= 18) val += Math.floor(Math.random() * 80);
+                if (i === 3 || i === 4) val += Math.floor(Math.random() * 150);
+                // Introduce occasional massive spikes
+                if (Math.random() > 0.95) val += 200;
+
+                heatmapData[idx][2] = val;
+                updated = true;
+            }
+            if (updated) {
+                heatmapChart.setOption({ series: [{ data: heatmapData }] });
+            }
+        }, 1500);
+
+        // --- 7. Responsive handling ---
+        window.addEventListener('resize', () => {
+            usageChart.resize();
+            heatmapChart.resize();
+        });
+    </script>
+</body>
+</html>

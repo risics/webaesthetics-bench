@@ -1,0 +1,1286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AlertWatch — Server Alert Management</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d1117;
+      --surface:   #161b22;
+      --surface2:  #1e2632;
+      --border:    #30363d;
+      --text:      #e6edf3;
+      --muted:     #8b949e;
+      --accent:    #388bfd;
+      --red:       #f85149;
+      --orange:    #e3702a;
+      --yellow:    #d29922;
+      --green:     #3fb950;
+      --blue:      #388bfd;
+      --purple:    #bc8cff;
+      --radius:    8px;
+      --shadow:    0 4px 16px rgba(0,0,0,.45);
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* ── Header ── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 56px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 17px;
+      letter-spacing: -.3px;
+    }
+    .logo-icon {
+      width: 28px; height: 28px;
+      background: linear-gradient(135deg, #f85149, #e3702a);
+      border-radius: 7px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px;
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .badge-live {
+      background: rgba(63,185,80,.18);
+      color: var(--green);
+      border: 1px solid rgba(63,185,80,.4);
+      padding: 2px 9px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .5px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: background .15s, border-color .15s;
+      white-space: nowrap;
+    }
+    .btn:hover { background: #2a3441; border-color: #555e6b; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { background: #58a6ff; border-color: #58a6ff; }
+    .btn-danger { background: rgba(248,81,73,.15); border-color: var(--red); color: var(--red); }
+    .btn-danger:hover { background: rgba(248,81,73,.25); }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
+
+    /* ── Layout ── */
+    .app { display: flex; height: calc(100vh - 56px); overflow: hidden; }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      width: 220px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 16px 0;
+      overflow-y: auto;
+    }
+    .sidebar-section { margin-bottom: 24px; }
+    .sidebar-label {
+      padding: 0 16px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .8px;
+      color: var(--muted);
+    }
+    .sidebar-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 16px;
+      cursor: pointer;
+      border-radius: 0;
+      transition: background .1s;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+    .sidebar-item:hover { background: var(--surface2); color: var(--text); }
+    .sidebar-item.active { background: rgba(56,139,253,.12); color: var(--accent); border-right: 2px solid var(--accent); }
+    .sidebar-item .icon { margin-right: 8px; font-size: 14px; }
+    .sidebar-count {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 20px;
+      background: var(--surface2);
+    }
+    .count-crit { background: rgba(248,81,73,.2); color: var(--red); }
+    .count-warn { background: rgba(210,153,34,.2); color: var(--yellow); }
+    .count-ok   { background: rgba(63,185,80,.2);  color: var(--green); }
+
+    /* ── Main ── */
+    .main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* ── Stats row ── */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 14px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      cursor: pointer;
+      transition: border-color .15s, transform .1s;
+      position: relative;
+      overflow: hidden;
+    }
+    .stat-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+    }
+    .stat-card.all::before     { background: var(--accent); }
+    .stat-card.critical::before{ background: var(--red); }
+    .stat-card.warning::before { background: var(--yellow); }
+    .stat-card.info::before    { background: var(--blue); }
+    .stat-card.resolved::before{ background: var(--green); }
+    .stat-card:hover { border-color: #555e6b; transform: translateY(-1px); }
+    .stat-card.active { border-color: var(--accent); }
+    .stat-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 6px; }
+    .stat-value { font-size: 28px; font-weight: 700; line-height: 1; }
+    .stat-value.red    { color: var(--red); }
+    .stat-value.yellow { color: var(--yellow); }
+    .stat-value.blue   { color: var(--blue); }
+    .stat-value.green  { color: var(--green); }
+    .stat-value.white  { color: var(--text); }
+    .stat-delta { font-size: 11px; margin-top: 4px; color: var(--muted); }
+    .stat-delta .up   { color: var(--red); }
+    .stat-delta .down { color: var(--green); }
+
+    /* ── Toolbar ── */
+    .toolbar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 6px 12px;
+      flex: 1;
+      min-width: 200px;
+    }
+    .search-box input {
+      background: none;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 13.5px;
+      width: 100%;
+    }
+    .search-box input::placeholder { color: var(--muted); }
+    .filter-select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 6px 10px;
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+      outline: none;
+    }
+    .filter-select:focus { border-color: var(--accent); }
+    .toolbar-spacer { flex: 1; }
+    .batch-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      background: rgba(56,139,253,.08);
+      border: 1px solid rgba(56,139,253,.3);
+      border-radius: var(--radius);
+      font-size: 12.5px;
+      color: var(--accent);
+    }
+    .batch-actions span { font-weight: 600; }
+
+    /* ── Alert Table ── */
+    .alert-table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    thead { background: var(--surface2); }
+    th {
+      padding: 10px 14px;
+      text-align: left;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .5px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      white-space: nowrap;
+      user-select: none;
+    }
+    th:hover { color: var(--text); }
+    th .sort-icon { margin-left: 4px; opacity: .4; }
+    th.sorted .sort-icon { opacity: 1; color: var(--accent); }
+    td {
+      padding: 11px 14px;
+      border-bottom: 1px solid rgba(48,54,61,.6);
+      vertical-align: middle;
+      font-size: 13px;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr.alert-row { cursor: pointer; transition: background .1s; }
+    tr.alert-row:hover { background: rgba(255,255,255,.03); }
+    tr.alert-row.selected { background: rgba(56,139,253,.07); }
+    .cb { width: 36px; }
+    input[type="checkbox"] {
+      width: 15px; height: 15px;
+      cursor: pointer;
+      accent-color: var(--accent);
+    }
+
+    /* Severity badges */
+    .sev {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 20px;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .3px;
+    }
+    .sev-critical { background: rgba(248,81,73,.15);  color: var(--red);    border: 1px solid rgba(248,81,73,.3); }
+    .sev-warning  { background: rgba(210,153,34,.15); color: var(--yellow); border: 1px solid rgba(210,153,34,.3); }
+    .sev-info     { background: rgba(56,139,253,.12); color: var(--blue);   border: 1px solid rgba(56,139,253,.3); }
+    .sev-resolved { background: rgba(63,185,80,.12);  color: var(--green);  border: 1px solid rgba(63,185,80,.3); }
+    .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .dot-critical { background: var(--red);    box-shadow: 0 0 5px var(--red); }
+    .dot-warning  { background: var(--yellow); box-shadow: 0 0 5px var(--yellow); }
+    .dot-info     { background: var(--blue);   box-shadow: 0 0 5px var(--blue); }
+    .dot-resolved { background: var(--green); }
+
+    .server-cell { font-weight: 600; color: var(--text); }
+    .server-host { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+    .metric-cell .metric-val { font-weight: 600; font-size: 14px; }
+    .metric-cell .metric-bar { height: 3px; background: var(--border); border-radius: 2px; margin-top: 4px; width: 80px; }
+    .metric-cell .metric-fill { height: 100%; border-radius: 2px; transition: width .3s; }
+    .time-cell { color: var(--muted); font-size: 12.5px; }
+    .ack-badge {
+      display: inline-block;
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 4px;
+      background: rgba(188,140,255,.12);
+      color: var(--purple);
+      border: 1px solid rgba(188,140,255,.3);
+    }
+
+    /* ── Detail panel (modal) ── */
+    .overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.65);
+      backdrop-filter: blur(3px);
+      z-index: 200;
+      display: none;
+      align-items: flex-start;
+      justify-content: flex-end;
+    }
+    .overlay.open { display: flex; }
+    .detail-panel {
+      width: 620px;
+      height: 100%;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      overflow-y: auto;
+      animation: slideIn .2s ease;
+      display: flex;
+      flex-direction: column;
+    }
+    @keyframes slideIn {
+      from { transform: translateX(100%); opacity: 0; }
+      to   { transform: translateX(0);   opacity: 1; }
+    }
+    .detail-header {
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+      z-index: 10;
+    }
+    .detail-title { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+    .detail-meta { font-size: 12px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+    .detail-meta span { display: flex; align-items: center; gap: 4px; }
+    .detail-body { padding: 24px; flex: 1; display: flex; flex-direction: column; gap: 20px; }
+    .detail-section { display: flex; flex-direction: column; gap: 10px; }
+    .detail-section-title { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .info-item { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; }
+    .info-item-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .4px; }
+    .info-item-val { font-size: 15px; font-weight: 600; }
+    .chart-box {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .chart-title { font-size: 12px; color: var(--muted); margin-bottom: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
+    .chart-canvas-wrap { position: relative; height: 140px; }
+    .timeline {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+    .tl-item {
+      display: flex;
+      gap: 12px;
+      padding: 10px 0;
+      border-left: 2px solid var(--border);
+      padding-left: 16px;
+      position: relative;
+      font-size: 12.5px;
+    }
+    .tl-item::before {
+      content: '';
+      position: absolute;
+      left: -5px;
+      top: 14px;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      border: 2px solid var(--surface);
+    }
+    .tl-item.crit::before  { background: var(--red); }
+    .tl-item.warn::before  { background: var(--yellow); }
+    .tl-item.info::before  { background: var(--blue); }
+    .tl-item.ok::before    { background: var(--green); }
+    .tl-time { color: var(--muted); min-width: 72px; font-size: 11.5px; padding-top: 1px; }
+    .tl-msg  { color: var(--text); }
+    .detail-actions {
+      padding: 16px 24px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: var(--surface);
+      position: sticky;
+      bottom: 0;
+    }
+    .close-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 20px;
+      cursor: pointer;
+      line-height: 1;
+      padding: 2px;
+      border-radius: 4px;
+      transition: color .1s;
+      flex-shrink: 0;
+    }
+    .close-btn:hover { color: var(--text); }
+
+    /* ── Toast ── */
+    .toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 999; display: flex; flex-direction: column; gap: 8px; }
+    .toast {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 16px;
+      font-size: 13px;
+      min-width: 220px;
+      box-shadow: var(--shadow);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      animation: toastIn .2s ease;
+    }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+    .toast-success { border-color: rgba(63,185,80,.4); }
+    .toast-warn    { border-color: rgba(210,153,34,.4); }
+    .toast-err     { border-color: rgba(248,81,73,.4); }
+
+    /* ── Empty state ── */
+    .empty-state { text-align: center; padding: 60px 20px; color: var(--muted); }
+    .empty-state .icon { font-size: 40px; margin-bottom: 12px; opacity: .5; }
+    .empty-state p { font-size: 14px; }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #444d56; }
+
+    /* ── Responsive ── */
+    @media (max-width: 1100px) {
+      .stats-row { grid-template-columns: repeat(3, 1fr); }
+      .sidebar { width: 180px; }
+    }
+    @media (max-width: 800px) {
+      .sidebar { display: none; }
+      .stats-row { grid-template-columns: repeat(2, 1fr); }
+      .detail-panel { width: 100%; }
+    }
+
+    /* ── Pulse animation for critical ── */
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: .4; }
+    }
+    .pulse { animation: pulse 1.6s ease-in-out infinite; }
+  </style>
+</head>
+<body>
+
+<!-- ═══════════ HEADER ═══════════ -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">🔔</div>
+    AlertWatch
+  </div>
+  <div class="header-right">
+    <span class="badge-live">● LIVE</span>
+    <button class="btn btn-sm" onclick="simulateNewAlert()">⚡ Simulate Alert</button>
+    <button class="btn btn-primary btn-sm" onclick="showToast('Settings saved', 'success')">⚙ Settings</button>
+  </div>
+</header>
+
+<!-- ═══════════ LAYOUT ═══════════ -->
+<div class="app">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-label">Views</div>
+      <div class="sidebar-item active" onclick="setSidebarFilter('all', this)">
+        <span><span class="icon">📋</span> All Alerts</span>
+        <span class="sidebar-count" id="sb-all">—</span>
+      </div>
+      <div class="sidebar-item" onclick="setSidebarFilter('critical', this)">
+        <span><span class="icon">🔴</span> Critical</span>
+        <span class="sidebar-count count-crit" id="sb-critical">—</span>
+      </div>
+      <div class="sidebar-item" onclick="setSidebarFilter('warning', this)">
+        <span><span class="icon">🟡</span> Warning</span>
+        <span class="sidebar-count count-warn" id="sb-warning">—</span>
+      </div>
+      <div class="sidebar-item" onclick="setSidebarFilter('info', this)">
+        <span><span class="icon">🔵</span> Info</span>
+        <span class="sidebar-count" id="sb-info">—</span>
+      </div>
+      <div class="sidebar-item" onclick="setSidebarFilter('resolved', this)">
+        <span><span class="icon">🟢</span> Resolved</span>
+        <span class="sidebar-count count-ok" id="sb-resolved">—</span>
+      </div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">Services</div>
+      <div class="sidebar-item" onclick="setSidebarService('web', this)">
+        <span><span class="icon">🌐</span> Web Servers</span>
+        <span class="sidebar-count" id="sb-web">—</span>
+      </div>
+      <div class="sidebar-item" onclick="setSidebarService('db', this)">
+        <span><span class="icon">🗄️</span> Databases</span>
+        <span class="sidebar-count" id="sb-db">—</span>
+      </div>
+      <div class="sidebar-item" onclick="setSidebarService('cache', this)">
+        <span><span class="icon">⚡</span> Cache</span>
+        <span class="sidebar-count" id="sb-cache">—</span>
+      </div>
+      <div class="sidebar-item" onclick="setSidebarService('worker', this)">
+        <span><span class="icon">⚙️</span> Workers</span>
+        <span class="sidebar-count" id="sb-worker">—</span>
+      </div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">Quick Actions</div>
+      <div class="sidebar-item" onclick="ackAll()">
+        <span><span class="icon">✅</span> Ack All Critical</span>
+      </div>
+      <div class="sidebar-item" onclick="resolveAll()">
+        <span><span class="icon">🗑️</span> Resolve Warned</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="main">
+
+    <!-- Stats Row -->
+    <div class="stats-row">
+      <div class="stat-card all active" id="stat-all" onclick="filterBySeverity('all', this)">
+        <div class="stat-label">Total Alerts</div>
+        <div class="stat-value white" id="cnt-all">0</div>
+        <div class="stat-delta">Last 24 hours</div>
+      </div>
+      <div class="stat-card critical" id="stat-critical" onclick="filterBySeverity('critical', this)">
+        <div class="stat-label">Critical</div>
+        <div class="stat-value red" id="cnt-critical">0</div>
+        <div class="stat-delta"><span class="up" id="delta-critical"></span></div>
+      </div>
+      <div class="stat-card warning" id="stat-warning" onclick="filterBySeverity('warning', this)">
+        <div class="stat-label">Warning</div>
+        <div class="stat-value yellow" id="cnt-warning">0</div>
+        <div class="stat-delta"><span class="up" id="delta-warning"></span></div>
+      </div>
+      <div class="stat-card info" id="stat-info" onclick="filterBySeverity('info', this)">
+        <div class="stat-label">Info</div>
+        <div class="stat-value blue" id="cnt-info">0</div>
+        <div class="stat-delta">Informational</div>
+      </div>
+      <div class="stat-card resolved" id="stat-resolved" onclick="filterBySeverity('resolved', this)">
+        <div class="stat-label">Resolved</div>
+        <div class="stat-value green" id="cnt-resolved">0</div>
+        <div class="stat-delta"><span class="down" id="delta-resolved"></span></div>
+      </div>
+    </div>
+
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <div class="search-box">
+        <span style="color:var(--muted)">🔍</span>
+        <input type="text" id="search-input" placeholder="Search alerts, servers, messages…" oninput="applyFilters()" />
+      </div>
+      <select class="filter-select" id="severity-filter" onchange="applyFilters()">
+        <option value="all">All Severities</option>
+        <option value="critical">Critical</option>
+        <option value="warning">Warning</option>
+        <option value="info">Info</option>
+        <option value="resolved">Resolved</option>
+      </select>
+      <select class="filter-select" id="service-filter" onchange="applyFilters()">
+        <option value="all">All Services</option>
+        <option value="web">Web Servers</option>
+        <option value="db">Databases</option>
+        <option value="cache">Cache</option>
+        <option value="worker">Workers</option>
+      </select>
+      <select class="filter-select" id="time-filter" onchange="applyFilters()">
+        <option value="all">All Time</option>
+        <option value="1h">Last 1 Hour</option>
+        <option value="6h">Last 6 Hours</option>
+        <option value="24h">Last 24 Hours</option>
+      </select>
+      <div class="toolbar-spacer"></div>
+      <div class="batch-actions" id="batch-bar" style="display:none">
+        <span id="sel-count">0</span> selected
+        <button class="btn btn-sm" onclick="batchAck()">✅ Acknowledge</button>
+        <button class="btn btn-sm" onclick="batchResolve()">🟢 Resolve</button>
+        <button class="btn btn-sm btn-danger" onclick="batchDelete()">🗑 Delete</button>
+        <button class="btn btn-sm" onclick="clearSelection()">✕ Clear</button>
+      </div>
+    </div>
+
+    <!-- Alert Table -->
+    <div class="alert-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="cb"><input type="checkbox" id="select-all" onchange="toggleSelectAll(this)" /></th>
+            <th onclick="sortBy('severity')">Severity <span class="sort-icon">↕</span></th>
+            <th onclick="sortBy('server')">Server <span class="sort-icon">↕</span></th>
+            <th onclick="sortBy('message')">Message <span class="sort-icon">↕</span></th>
+            <th onclick="sortBy('metric')">Metric <span class="sort-icon">↕</span></th>
+            <th onclick="sortBy('time')">Time <span class="sort-icon">↕</span></th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="alert-body">
+          <!-- populated by JS -->
+        </tbody>
+      </table>
+      <div class="empty-state" id="empty-state" style="display:none">
+        <div class="icon">📭</div>
+        <p>No alerts match the current filters.</p>
+      </div>
+    </div>
+
+  </main>
+</div><!-- .app -->
+
+<!-- ═══════════ DETAIL PANEL ═══════════ -->
+<div class="overlay" id="overlay" onclick="closeDetail(event)">
+  <div class="detail-panel" id="detail-panel">
+    <div class="detail-header">
+      <div>
+        <div class="detail-title" id="dp-title">—</div>
+        <div class="detail-meta">
+          <span id="dp-sev"></span>
+          <span>🖥 <span id="dp-server">—</span></span>
+          <span>🕐 <span id="dp-time">—</span></span>
+        </div>
+      </div>
+      <button class="close-btn" onclick="closeDetailPanel()">✕</button>
+    </div>
+    <div class="detail-body">
+
+      <div class="detail-section">
+        <div class="detail-section-title">Alert Details</div>
+        <div class="info-grid" id="dp-info-grid"><!-- filled by JS --></div>
+      </div>
+
+      <div class="detail-section">
+        <div class="detail-section-title">Performance (last 60 min)</div>
+        <div class="chart-box">
+          <div class="chart-title" id="dp-chart-label">CPU Usage %</div>
+          <div class="chart-canvas-wrap">
+            <canvas id="detail-chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="detail-section">
+        <div class="detail-section-title">Event Timeline</div>
+        <div class="timeline" id="dp-timeline"></div>
+      </div>
+
+    </div>
+    <div class="detail-actions">
+      <button class="btn btn-primary" id="dp-ack-btn" onclick="detailAck()">✅ Acknowledge</button>
+      <button class="btn" id="dp-resolve-btn" onclick="detailResolve()">🟢 Resolve</button>
+      <button class="btn" onclick="detailEscalate()">🚨 Escalate</button>
+      <button class="btn btn-danger btn-sm" onclick="detailDelete()">🗑 Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════ TOAST CONTAINER ═══════════ -->
+<div class="toast-container" id="toast-container"></div>
+
+<!-- ═══════════ JAVASCRIPT ═══════════ -->
+<script>
+// ─── Data ───────────────────────────────────────────────────────────────────
+const SERVERS = [
+  { id: 'web-01', name: 'web-01', host: '10.0.1.11', type: 'web' },
+  { id: 'web-02', name: 'web-02', host: '10.0.1.12', type: 'web' },
+  { id: 'web-03', name: 'web-03', host: '10.0.1.13', type: 'web' },
+  { id: 'db-01',  name: 'db-01',  host: '10.0.2.21', type: 'db'  },
+  { id: 'db-02',  name: 'db-02',  host: '10.0.2.22', type: 'db'  },
+  { id: 'cache-01', name: 'redis-01', host: '10.0.3.31', type: 'cache' },
+  { id: 'worker-01', name: 'worker-01', host: '10.0.4.41', type: 'worker' },
+  { id: 'worker-02', name: 'worker-02', host: '10.0.4.42', type: 'worker' },
+];
+
+const MESSAGES = {
+  critical: [
+    { msg: 'CPU usage exceeded 95% threshold', metric: 'CPU', unit: '%' },
+    { msg: 'Disk usage at 98% — storage critical', metric: 'Disk', unit: '%' },
+    { msg: 'Memory OOM — process killed', metric: 'Memory', unit: '%' },
+    { msg: 'Service down — health check failed', metric: 'Uptime', unit: 's' },
+    { msg: 'Replication lag exceeded 30s', metric: 'Lag', unit: 's' },
+  ],
+  warning: [
+    { msg: 'CPU usage above 80% for 10 minutes', metric: 'CPU', unit: '%' },
+    { msg: 'Disk usage at 75%', metric: 'Disk', unit: '%' },
+    { msg: 'Memory usage at 85%', metric: 'Memory', unit: '%' },
+    { msg: 'High query latency: avg 2.3s', metric: 'Latency', unit: 'ms' },
+    { msg: 'Connection pool near limit (90%)', metric: 'Connections', unit: '%' },
+    { msg: 'Cache hit rate dropped below 60%', metric: 'Cache Hit', unit: '%' },
+  ],
+  info: [
+    { msg: 'Scheduled maintenance window starting', metric: 'N/A', unit: '' },
+    { msg: 'Deployment completed successfully', metric: 'N/A', unit: '' },
+    { msg: 'SSL certificate expires in 30 days', metric: 'Cert', unit: 'd' },
+    { msg: 'Log rotation triggered', metric: 'N/A', unit: '' },
+    { msg: 'Auto-scaling event: +2 instances', metric: 'Instances', unit: '' },
+  ],
+  resolved: [
+    { msg: 'CPU returned to normal levels', metric: 'CPU', unit: '%' },
+    { msg: 'Disk space freed after cleanup', metric: 'Disk', unit: '%' },
+    { msg: 'Service recovered after restart', metric: 'Uptime', unit: 's' },
+    { msg: 'Replication caught up', metric: 'Lag', unit: 's' },
+  ],
+};
+
+let alertIdCounter = 1;
+let alerts = [];
+let filteredAlerts = [];
+let selectedIds = new Set();
+let currentFilter = { severity: 'all', service: 'all', search: '', time: 'all' };
+let sortState = { col: 'time', dir: -1 };
+let currentDetailId = null;
+let detailChart = null;
+let liveTimerId = null;
+
+function genAlerts() {
+  const now = Date.now();
+  const raw = [];
+  const counts = { critical: 7, warning: 10, info: 5, resolved: 8 };
+
+  for (const [sev, cnt] of Object.entries(counts)) {
+    for (let i = 0; i < cnt; i++) {
+      const srv = SERVERS[Math.floor(Math.random() * SERVERS.length)];
+      const msgPool = MESSAGES[sev];
+      const msgObj = msgPool[Math.floor(Math.random() * msgPool.length)];
+      const ageMs = Math.floor(Math.random() * 23 * 3600000);
+      const metricVal = sev === 'critical' ? 85 + Math.floor(Math.random() * 15)
+                       : sev === 'warning'  ? 65 + Math.floor(Math.random() * 20)
+                       : sev === 'resolved' ? 20 + Math.floor(Math.random() * 40)
+                       : null;
+      raw.push({
+        id: alertIdCounter++,
+        severity: sev,
+        server: srv.name,
+        host: srv.host,
+        serviceType: srv.type,
+        message: msgObj.msg,
+        metricName: msgObj.metric,
+        metricVal: metricVal,
+        metricUnit: msgObj.unit,
+        time: now - ageMs,
+        acked: sev === 'resolved' ? true : Math.random() < 0.3,
+        ackedBy: 'ops-team',
+        tags: [srv.type, sev],
+      });
+    }
+  }
+  raw.sort((a, b) => b.time - a.time);
+  return raw;
+}
+
+// ─── Init ───────────────────────────────────────────────────────────────────
+alerts = genAlerts();
+applyFilters();
+updateCounts();
+startLiveUpdates();
+
+function startLiveUpdates() {
+  liveTimerId = setInterval(() => {
+    // tick times for display
+    const rows = document.querySelectorAll('.time-cell');
+    rows.forEach(r => {
+      const id = parseInt(r.dataset.id);
+      const a = alerts.find(x => x.id === id);
+      if (a) r.textContent = timeAgo(a.time);
+    });
+  }, 10000);
+}
+
+// ─── Filtering & Sorting ─────────────────────────────────────────────────────
+function applyFilters() {
+  const sev  = document.getElementById('severity-filter').value;
+  const svc  = document.getElementById('service-filter').value;
+  const srch = document.getElementById('search-input').value.toLowerCase();
+  const t    = document.getElementById('time-filter').value;
+  const now  = Date.now();
+  const timeLimit = { '1h': 3600000, '6h': 21600000, '24h': 86400000 };
+
+  filteredAlerts = alerts.filter(a => {
+    if (sev !== 'all' && a.severity !== sev) return false;
+    if (svc !== 'all' && a.serviceType !== svc) return false;
+    if (t !== 'all' && (now - a.time) > timeLimit[t]) return false;
+    if (srch && !(a.server.toLowerCase().includes(srch) ||
+                  a.message.toLowerCase().includes(srch) ||
+                  a.host.toLowerCase().includes(srch))) return false;
+    return true;
+  });
+
+  // sort
+  filteredAlerts.sort((a, b) => {
+    const sevOrd = { critical: 0, warning: 1, info: 2, resolved: 3 };
+    let va, vb;
+    if (sortState.col === 'severity') { va = sevOrd[a.severity]; vb = sevOrd[b.severity]; }
+    else if (sortState.col === 'server')  { va = a.server;  vb = b.server; }
+    else if (sortState.col === 'message') { va = a.message; vb = b.message; }
+    else if (sortState.col === 'metric')  { va = a.metricVal ?? -1; vb = b.metricVal ?? -1; }
+    else { va = a.time; vb = b.time; }
+    if (va < vb) return sortState.dir;
+    if (va > vb) return -sortState.dir;
+    return 0;
+  });
+
+  renderTable();
+  updateCounts();
+}
+
+function sortBy(col) {
+  if (sortState.col === col) sortState.dir *= -1;
+  else { sortState.col = col; sortState.dir = -1; }
+  document.querySelectorAll('th').forEach(th => th.classList.remove('sorted'));
+  const ths = document.querySelectorAll('thead th');
+  const cols = ['cb','severity','server','message','metric','time','status','actions'];
+  const idx = cols.indexOf(col);
+  if (idx >= 0 && ths[idx]) ths[idx].classList.add('sorted');
+  applyFilters();
+}
+
+function filterBySeverity(sev, card) {
+  document.querySelectorAll('.stat-card').forEach(c => c.classList.remove('active'));
+  card.classList.add('active');
+  document.getElementById('severity-filter').value = sev;
+  currentFilter.severity = sev;
+  applyFilters();
+}
+
+function setSidebarFilter(sev, el) {
+  document.querySelectorAll('.sidebar-item').forEach(i => i.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('severity-filter').value = sev;
+  document.getElementById('service-filter').value = 'all';
+  applyFilters();
+}
+
+function setSidebarService(svc, el) {
+  document.querySelectorAll('.sidebar-item').forEach(i => i.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('service-filter').value = svc;
+  document.getElementById('severity-filter').value = 'all';
+  applyFilters();
+}
+
+// ─── Render Table ────────────────────────────────────────────────────────────
+function renderTable() {
+  const tbody = document.getElementById('alert-body');
+  const empty = document.getElementById('empty-state');
+  if (filteredAlerts.length === 0) {
+    tbody.innerHTML = '';
+    empty.style.display = 'block';
+    return;
+  }
+  empty.style.display = 'none';
+
+  tbody.innerHTML = filteredAlerts.map(a => {
+    const sevClass = `sev-${a.severity}`;
+    const dotClass = `dot-${a.severity}`;
+    const isPulse  = a.severity === 'critical' && !a.acked ? 'pulse' : '';
+    const metricBar = a.metricVal !== null
+      ? `<div class="metric-val">${a.metricVal}${a.metricUnit}</div>
+         <div class="metric-bar"><div class="metric-fill" style="width:${Math.min(a.metricVal,100)}%;background:${metricColor(a.severity)}"></div></div>`
+      : `<span style="color:var(--muted);font-size:12px">—</span>`;
+    const aLabel = a.acked ? `<span class="ack-badge">ACK'd</span>` : '';
+
+    return `<tr class="alert-row ${selectedIds.has(a.id) ? 'selected' : ''}" onclick="handleRowClick(event,${a.id})">
+      <td class="cb"><input type="checkbox" ${selectedIds.has(a.id) ? 'checked' : ''} onclick="toggleSelect(event,${a.id})" /></td>
+      <td><span class="sev ${sevClass}"><span class="dot ${dotClass} ${isPulse}"></span>${capitalize(a.severity)}</span></td>
+      <td>
+        <div class="server-cell">${a.server}</div>
+        <div class="server-host">${a.host}</div>
+      </td>
+      <td style="max-width:260px">${a.message}</td>
+      <td class="metric-cell">${metricBar}</td>
+      <td class="time-cell" data-id="${a.id}">${timeAgo(a.time)}</td>
+      <td>${aLabel}</td>
+      <td onclick="event.stopPropagation()">
+        <div style="display:flex;gap:6px">
+          ${a.severity !== 'resolved' && !a.acked
+            ? `<button class="btn btn-sm" onclick="quickAck(${a.id})">✅</button>` : ''}
+          ${a.severity !== 'resolved'
+            ? `<button class="btn btn-sm" onclick="quickResolve(${a.id})">🟢</button>` : ''}
+          <button class="btn btn-sm btn-danger" onclick="quickDelete(${a.id})">🗑</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+
+  updateSelectAllCheckbox();
+}
+
+function metricColor(sev) {
+  return { critical: 'var(--red)', warning: 'var(--yellow)', info: 'var(--blue)', resolved: 'var(--green)' }[sev] || 'var(--accent)';
+}
+
+// ─── Selection ───────────────────────────────────────────────────────────────
+function toggleSelect(evt, id) {
+  evt.stopPropagation();
+  if (selectedIds.has(id)) selectedIds.delete(id);
+  else selectedIds.add(id);
+  updateBatchBar();
+  applyFilters();
+}
+
+function toggleSelectAll(cb) {
+  if (cb.checked) filteredAlerts.forEach(a => selectedIds.add(a.id));
+  else filteredAlerts.forEach(a => selectedIds.delete(a.id));
+  updateBatchBar();
+  applyFilters();
+}
+
+function updateSelectAllCheckbox() {
+  const cb = document.getElementById('select-all');
+  if (!cb) return;
+  const vis = filteredAlerts.map(a => a.id);
+  const selVis = vis.filter(id => selectedIds.has(id));
+  cb.indeterminate = selVis.length > 0 && selVis.length < vis.length;
+  cb.checked = vis.length > 0 && selVis.length === vis.length;
+}
+
+function updateBatchBar() {
+  const bar = document.getElementById('batch-bar');
+  document.getElementById('sel-count').textContent = selectedIds.size;
+  bar.style.display = selectedIds.size > 0 ? 'flex' : 'none';
+}
+
+function clearSelection() {
+  selectedIds.clear();
+  updateBatchBar();
+  applyFilters();
+}
+
+// ─── Batch Operations ─────────────────────────────────────────────────────────
+function batchAck() {
+  let cnt = 0;
+  selectedIds.forEach(id => {
+    const a = alerts.find(x => x.id === id);
+    if (a && !a.acked && a.severity !== 'resolved') { a.acked = true; cnt++; }
+  });
+  showToast(`Acknowledged ${cnt} alert(s)`, 'success');
+  clearSelection();
+}
+
+function batchResolve() {
+  let cnt = 0;
+  selectedIds.forEach(id => {
+    const a = alerts.find(x => x.id === id);
+    if (a && a.severity !== 'resolved') { a.severity = 'resolved'; a.acked = true; cnt++; }
+  });
+  showToast(`Resolved ${cnt} alert(s)`, 'success');
+  clearSelection();
+}
+
+function batchDelete() {
+  const cnt = selectedIds.size;
+  alerts = alerts.filter(a => !selectedIds.has(a.id));
+  showToast(`Deleted ${cnt} alert(s)`, 'warn');
+  clearSelection();
+}
+
+// ─── Quick row actions ────────────────────────────────────────────────────────
+function quickAck(id) {
+  const a = alerts.find(x => x.id === id);
+  if (a) { a.acked = true; showToast(`Alert on ${a.server} acknowledged`, 'success'); applyFilters(); }
+}
+function quickResolve(id) {
+  const a = alerts.find(x => x.id === id);
+  if (a) { a.severity = 'resolved'; a.acked = true; showToast(`Alert on ${a.server} resolved`, 'success'); applyFilters(); updateCounts(); }
+}
+function quickDelete(id) {
+  const a = alerts.find(x => x.id === id);
+  alerts = alerts.filter(x => x.id !== id);
+  if (currentDetailId === id) closeDetailPanel();
+  showToast(`Deleted alert for ${a?.server}`, 'warn');
+  applyFilters();
+  updateCounts();
+}
+
+// ─── Sidebar quick actions ────────────────────────────────────────────────────
+function ackAll() {
+  let cnt = 0;
+  alerts.forEach(a => { if (a.severity === 'critical' && !a.acked) { a.acked = true; cnt++; } });
+  showToast(`Acknowledged ${cnt} critical alert(s)`, 'success');
+  applyFilters();
+}
+function resolveAll() {
+  let cnt = 0;
+  alerts.forEach(a => { if (a.severity === 'warning') { a.severity = 'resolved'; a.acked = true; cnt++; } });
+  showToast(`Resolved ${cnt} warning alert(s)`, 'success');
+  applyFilters(); updateCounts();
+}
+
+// ─── Detail panel ─────────────────────────────────────────────────────────────
+function handleRowClick(evt, id) {
+  if (evt.target.type === 'checkbox' || evt.target.tagName === 'BUTTON') return;
+  openDetail(id);
+}
+
+function openDetail(id) {
+  const a = alerts.find(x => x.id === id);
+  if (!a) return;
+  currentDetailId = id;
+
+  document.getElementById('dp-title').textContent = a.message;
+  document.getElementById('dp-server').textContent = `${a.server} (${a.host})`;
+  document.getElementById('dp-time').textContent = timeAgo(a.time);
+  document.getElementById('dp-sev').innerHTML = `<span class="sev sev-${a.severity}">${capitalize(a.severity)}</span>`;
+
+  // Info grid
+  document.getElementById('dp-info-grid').innerHTML = [
+    ['Server',    a.server],
+    ['IP Address',a.host],
+    ['Service',   capitalize(a.serviceType)],
+    ['Severity',  capitalize(a.severity)],
+    ['Metric',    a.metricVal !== null ? `${a.metricVal}${a.metricUnit}` : 'N/A'],
+    ['Triggered', new Date(a.time).toLocaleString()],
+    ['Duration',  msToHuman(Date.now() - a.time)],
+    ['Ack\'d',    a.acked ? 'Yes — ' + a.ackedBy : 'No'],
+  ].map(([k,v]) => `<div class="info-item"><div class="info-item-label">${k}</div><div class="info-item-val">${v}</div></div>`).join('');
+
+  // Chart
+  drawDetailChart(a);
+
+  // Timeline
+  document.getElementById('dp-timeline').innerHTML = buildTimeline(a);
+
+  // Action buttons
+  document.getElementById('dp-ack-btn').style.display = (!a.acked && a.severity !== 'resolved') ? 'inline-flex' : 'none';
+  document.getElementById('dp-resolve-btn').style.display = a.severity !== 'resolved' ? 'inline-flex' : 'none';
+
+  document.getElementById('overlay').classList.add('open');
+}
+
+function buildTimeline(a) {
+  const events = [];
+  const base = a.time;
+  if (a.severity === 'resolved') {
+    events.push({ cls:'ok',   t: base + 45*60000, msg: 'Alert resolved — metric normalized' });
+    events.push({ cls:'warn', t: base + 30*60000, msg: 'Operator acknowledged alert' });
+    events.push({ cls:'warn', t: base + 15*60000, msg: 'Threshold exceeded for 15 minutes' });
+  } else if (a.severity === 'critical') {
+    events.push({ cls:'crit', t: base + 20*60000, msg: 'Escalated to on-call engineer' });
+    events.push({ cls:'crit', t: base + 10*60000, msg: 'Second threshold breach detected' });
+    events.push({ cls:'info', t: base + 5*60000,  msg: 'Alert notification sent' });
+  } else {
+    events.push({ cls:'info', t: base + 10*60000, msg: 'Alert notification dispatched' });
+  }
+  events.push({ cls: a.severity === 'critical' ? 'crit' : a.severity === 'warning' ? 'warn' : a.severity === 'resolved' ? 'ok' : 'info',
+                t: base, msg: 'Alert triggered — ' + a.message });
+
+  events.sort((a,b) => b.t - a.t);
+  return events.map(e => `
+    <div class="tl-item ${e.cls}">
+      <span class="tl-time">${timeAgo(e.t)}</span>
+      <span class="tl-msg">${e.msg}</span>
+    </div>`).join('');
+}
+
+function drawDetailChart(a) {
+  const ctx = document.getElementById('detail-chart').getContext('2d');
+  if (detailChart) { detailChart.destroy(); detailChart = null; }
+
+  // Generate fake sparkline data
+  const pts = 60;
+  const labels = Array.from({length: pts}, (_, i) => i === pts-1 ? 'now' : `-${pts-1-i}m`);
+  const baseline = a.severity === 'critical' ? 60 : a.severity === 'warning' ? 45 : 30;
+  const peak = a.metricVal || baseline + 10;
+  const data = Array.from({length: pts}, (_, i) => {
+    const progress = i / (pts - 1);
+    const trend = baseline + (peak - baseline) * Math.pow(progress, 1.5);
+    return Math.max(0, Math.min(100, trend + (Math.random() - 0.5) * 8));
+  });
+
+  const sevColor = { critical: '#f85149', warning: '#d29922', info: '#388bfd', resolved: '#3fb950' }[a.severity];
+  const label = a.metricName !== 'N/A' ? `${a.metricName} (${a.metricUnit})` : 'Activity';
+  document.getElementById('dp-chart-label').textContent = label;
+
+  detailChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        data,
+        borderColor: sevColor,
+        backgroundColor: sevColor + '18',
+        borderWidth: 2,
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        fill: true,
+        tension: 0.4,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 400 },
+      interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, tooltip: {
+        backgroundColor: '#1e2632',
+        borderColor: '#30363d',
+        borderWidth: 1,
+        titleColor: '#8b949e',
+        bodyColor: '#e6edf3',
+        callbacks: {
+          label: ctx => ` ${ctx.parsed.y.toFixed(1)}${a.metricUnit || ''}`
+        }
+      }},
+      scales: {
+        x: { display: false },
+        y: {
+          min: 0, max: 100,
+          grid: { color: 'rgba(48,54,61,.6)' },
+          ticks: { color: '#8b949e', font: { size: 10 }, callback: v => `${v}${a.metricUnit || ''}` }
+        }
+      }
+    }
+  });
+}
+
+function closeDetailPanel() {
+  document.getElementById('overlay').classList.remove('open');
+  currentDetailId = null;
+}
+function closeDetail(evt) {
+  if (evt.target === document.getElementById('overlay')) closeDetailPanel();
+}
+
+function detailAck() {
+  if (!currentDetailId) return;
+  quickAck(currentDetailId);
+  document.getElementById('dp-ack-btn').style.display = 'none';
+}
+function detailResolve() {
+  if (!currentDetailId) return;
+  quickResolve(currentDetailId);
+  closeDetailPanel();
+}
+function detailEscalate() {
+  showToast('Alert escalated to on-call engineer', 'warn');
+}
+function detailDelete() {
+  if (!currentDetailId) return;
+  quickDelete(currentDetailId);
+  closeDetailPanel();
+}
+
+// ─── Stats / Counts ───────────────────────────────────────────────────────────
+function updateCounts() {
+  const cnt = { all: alerts.length, critical: 0, warning: 0, info: 0, resolved: 0 };
+  const svcCnt = { web: 0, db: 0, cache: 0, worker: 0 };
+  alerts.forEach(a => {
+    cnt[a.severity]++;
+    svcCnt[a.serviceType] = (svcCnt[a.serviceType] || 0) + 1;
+  });
+
+  for (const k of Object.keys(cnt)) {
+    const el = document.getElementById(`cnt-${k}`);
+    if (el) el.textContent = cnt[k];
+    const sb = document.getElementById(`sb-${k}`);
+    if (sb) sb.textContent = cnt[k];
+  }
+  for (const k of Object.keys(svcCnt)) {
+    const sb = document.getElementById(`sb-${k}`);
+    if (sb) sb.textContent = svcCnt[k];
+  }
+
+  document.getElementById('delta-critical').innerHTML = cnt.critical > 0 ? `▲ ${cnt.critical} active` : '✓ None active';
+  document.getElementById('delta-warning').innerHTML  = cnt.warning  > 0 ? `▲ ${cnt.warning} active`  : '✓ None active';
+  document.getElementById('delta-resolved').innerHTML = `▼ ${cnt.resolved} resolved`;
+}
+
+// ─── Simulate live alert ───────────────────────────────────────────────────────
+function simulateNewAlert() {
+  const sevs = ['critical', 'warning', 'info'];
+  const sev = sevs[Math.floor(Math.random() * sevs.length)];
+  const srv = SERVERS[Math.floor(Math.random() * SERVERS.length)];
+  const msgPool = MESSAGES[sev];
+  const msgObj = msgPool[Math.floor(Math.random() * msgPool.length)];
+  const metricVal = sev === 'critical' ? 88 + Math.floor(Math.random()*10)
+                  : sev === 'warning'  ? 70 + Math.floor(Math.random()*15) : null;
+  alerts.unshift({
+    id: alertIdCounter++,
+    severity: sev,
+    server: srv.name,
+    host: srv.host,
+    serviceType: srv.type,
+    message: msgObj.msg,
+    metricName: msgObj.metric,
+    metricVal,
+    metricUnit: msgObj.unit,
+    time: Date.now(),
+    acked: false,
+    ackedBy: 'ops-team',
+    tags: [srv.type, sev],
+  });
+  applyFilters();
+  updateCounts();
+  const sevLabel = capitalize(sev);
+  showToast(`New ${sevLabel} alert on ${srv.name}`, sev === 'critical' ? 'err' : sev === 'warning' ? 'warn' : 'success');
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function timeAgo(ms) {
+  const diff = Date.now() - ms;
+  if (diff < 60000) return 'just now';
+  if (diff < 3600000) return `${Math.floor(diff/60000)}m ago`;
+  if (diff < 86400000) return `${Math.floor(diff/3600000)}h ago`;
+  return `${Math.floor(diff/86400000)}d ago`;
+}
+
+function msToHuman(ms) {
+  if (ms < 60000) return `${Math.floor(ms/1000)}s`;
+  if (ms < 3600000) return `${Math.floor(ms/60000)}m ${Math.floor((ms%60000)/1000)}s`;
+  return `${Math.floor(ms/3600000)}h ${Math.floor((ms%3600000)/60000)}m`;
+}
+
+function capitalize(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+
+function showToast(msg, type = 'success') {
+  const icons = { success: '✅', warn: '⚠️', err: '🔴' };
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.innerHTML = `<span>${icons[type]}</span> ${msg}`;
+  container.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 300); }, 3000);
+}
+
+// Keyboard shortcut: Escape closes panel
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeDetailPanel();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,1553 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>API Test Workbench - API接口测试工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+        /* Method colors */
+        .method-get { color: #22c55e; }
+        .method-post { color: #f59e0b; }
+        .method-put { color: #3b82f6; }
+        .method-delete { color: #ef4444; }
+        .method-patch { color: #a855f7; }
+
+        /* Editor styles */
+        .editor-area {
+            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+            font-size: 13px;
+            line-height: 1.5;
+            tab-size: 2;
+        }
+
+        /* Tab active state */
+        .tab-active {
+            border-bottom: 2px solid #3b82f6;
+            color: #3b82f6;
+        }
+
+        /* Response status */
+        .status-success { color: #22c55e; }
+        .status-redirect { color: #f59e0b; }
+        .status-client-error { color: #ef4444; }
+        .status-server-error { color: #dc2626; }
+
+        /* Resizer */
+        .resizer {
+            background: #334155;
+            cursor: col-resize;
+            width: 4px;
+            transition: background 0.2s;
+        }
+        .resizer:hover { background: #3b82f6; }
+
+        /* Collection item hover */
+        .collection-item:hover { background: #334155; }
+        .collection-item.active { background: #1e40af; }
+
+        /* Loading spinner */
+        .spinner {
+            border: 2px solid #475569;
+            border-top: 2px solid #3b82f6;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Modal */
+        .modal-overlay {
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(4px);
+        }
+
+        /* Tooltip */
+        .tooltip {
+            position: relative;
+        }
+        .tooltip::after {
+            content: attr(data-tip);
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #1e293b;
+            color: #e2e8f0;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            white-space: nowrap;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+        }
+        .tooltip:hover::after { opacity: 1; }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-200 h-screen overflow-hidden">
+    <div id="app" class="flex flex-col h-full">
+        <!-- Header -->
+        <header class="bg-slate-800 border-b border-slate-700 px-4 py-2 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <i class="fas fa-paper-plane text-blue-500 text-xl"></i>
+                <h1 class="text-lg font-semibold">API Test Workbench</h1>
+            </div>
+            <div class="flex items-center gap-3">
+                <!-- Environment Selector -->
+                <div class="relative">
+                    <select id="envSelector" class="bg-slate-700 border border-slate-600 rounded px-3 py-1.5 text-sm appearance-none pr-8 cursor-pointer hover:bg-slate-600 transition">
+                        <option value="">No Environment</option>
+                    </select>
+                    <i class="fas fa-chevron-down absolute right-2 top-1/2 -translate-y-1/2 text-xs pointer-events-none"></i>
+                </div>
+                <button onclick="openEnvManager()" class="p-2 hover:bg-slate-700 rounded transition" title="环境变量管理">
+                    <i class="fas fa-cog"></i>
+                </button>
+                <button onclick="openImportModal()" class="p-2 hover:bg-slate-700 rounded transition" title="导入/导出">
+                    <i class="fas fa-file-import"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <div class="flex flex-1 overflow-hidden">
+            <!-- Sidebar -->
+            <aside id="sidebar" class="w-64 bg-slate-800 border-r border-slate-700 flex flex-col overflow-hidden">
+                <!-- Sidebar Tabs -->
+                <div class="flex border-b border-slate-700">
+                    <button onclick="switchSidebarTab('collections')" id="tab-collections" class="flex-1 py-2 text-sm font-medium tab-active">
+                        <i class="fas fa-folder mr-1"></i>集合
+                    </button>
+                    <button onclick="switchSidebarTab('history')" id="tab-history" class="flex-1 py-2 text-sm font-medium text-slate-400 hover:text-slate-200">
+                        <i class="fas fa-history mr-1"></i>历史
+                    </button>
+                    <button onclick="switchSidebarTab('favorites')" id="tab-favorites" class="flex-1 py-2 text-sm font-medium text-slate-400 hover:text-slate-200">
+                        <i class="fas fa-star mr-1"></i>收藏
+                    </button>
+                </div>
+
+                <!-- Collections Panel -->
+                <div id="panel-collections" class="flex-1 overflow-auto">
+                    <div class="p-2">
+                        <button onclick="createNewCollection()" class="w-full bg-blue-600 hover:bg-blue-700 text-white rounded py-1.5 text-sm transition">
+                            <i class="fas fa-plus mr-1"></i>新建集合
+                        </button>
+                    </div>
+                    <div id="collectionsList" class="py-1"></div>
+                </div>
+
+                <!-- History Panel -->
+                <div id="panel-history" class="flex-1 overflow-auto hidden">
+                    <div class="p-2">
+                        <button onclick="clearHistory()" class="w-full bg-slate-700 hover:bg-slate-600 rounded py-1.5 text-sm transition">
+                            <i class="fas fa-trash mr-1"></i>清空历史
+                        </button>
+                    </div>
+                    <div id="historyList" class="py-1"></div>
+                </div>
+
+                <!-- Favorites Panel -->
+                <div id="panel-favorites" class="flex-1 overflow-auto hidden">
+                    <div id="favoritesList" class="py-1"></div>
+                </div>
+            </aside>
+
+            <!-- Resizer -->
+            <div class="resizer" id="sidebarResizer"></div>
+
+            <!-- Main Workspace -->
+            <main class="flex-1 flex flex-col overflow-hidden bg-slate-900">
+                <!-- Request Bar -->
+                <div class="bg-slate-800 border-b border-slate-700 p-3">
+                    <div class="flex gap-2">
+                        <select id="methodSelect" class="bg-slate-700 border border-slate-600 rounded px-3 py-2 font-mono font-semibold min-w-[100px]">
+                            <option value="GET" class="method-get">GET</option>
+                            <option value="POST" class="method-post">POST</option>
+                            <option value="PUT" class="method-put">PUT</option>
+                            <option value="DELETE" class="method-delete">DELETE</option>
+                            <option value="PATCH" class="method-patch">PATCH</option>
+                            <option value="HEAD">HEAD</option>
+                            <option value="OPTIONS">OPTIONS</option>
+                        </select>
+                        <input type="text" id="urlInput" placeholder="Enter request URL"
+                            class="flex-1 bg-slate-700 border border-slate-600 rounded px-3 py-2 font-mono text-sm placeholder-slate-500">
+                        <button onclick="saveToFavorite()" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 rounded transition" title="收藏">
+                            <i class="far fa-star"></i>
+                        </button>
+                        <button onclick="sendRequest()" id="sendBtn" class="px-6 py-2 bg-green-600 hover:bg-green-700 rounded font-semibold transition flex items-center gap-2">
+                            <i class="fas fa-paper-plane"></i>发送
+                        </button>
+                    </div>
+                    <div class="mt-2 text-xs text-slate-500">
+                        <span>快捷键: Ctrl+Enter 发送请求 | Ctrl+S 保存到集合</span>
+                    </div>
+                </div>
+
+                <!-- Request/Response Split -->
+                <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+                    <!-- Request Section -->
+                    <div class="lg:w-1/2 flex flex-col border-r border-slate-700 overflow-hidden">
+                        <!-- Request Tabs -->
+                        <div class="flex border-b border-slate-700 bg-slate-800">
+                            <button onclick="switchRequestTab('params')" id="reqtab-params" class="px-4 py-2 text-sm tab-active">Params</button>
+                            <button onclick="switchRequestTab('headers')" id="reqtab-headers" class="px-4 py-2 text-sm text-slate-400 hover:text-slate-200">Headers</button>
+                            <button onclick="switchRequestTab('body')" id="reqtab-body" class="px-4 py-2 text-sm text-slate-400 hover:text-slate-200">Body</button>
+                            <button onclick="switchRequestTab('auth')" id="reqtab-auth" class="px-4 py-2 text-sm text-slate-400 hover:text-slate-200">Auth</button>
+                        </div>
+
+                        <!-- Params Panel -->
+                        <div id="reqpanel-params" class="flex-1 overflow-auto p-3 bg-slate-850">
+                            <div class="flex justify-between items-center mb-2">
+                                <span class="text-sm text-slate-400">Query Parameters</span>
+                                <button onclick="addParam()" class="text-xs px-2 py-1 bg-slate-700 hover:bg-slate-600 rounded">
+                                    <i class="fas fa-plus mr-1"></i>添加
+                                </button>
+                            </div>
+                            <div id="paramsList" class="space-y-1"></div>
+                        </div>
+
+                        <!-- Headers Panel -->
+                        <div id="reqpanel-headers" class="flex-1 overflow-auto p-3 bg-slate-850 hidden">
+                            <div class="flex justify-between items-center mb-2">
+                                <span class="text-sm text-slate-400">Headers</span>
+                                <button onclick="addHeader()" class="text-xs px-2 py-1 bg-slate-700 hover:bg-slate-600 rounded">
+                                    <i class="fas fa-plus mr-1"></i>添加
+                                </button>
+                            </div>
+                            <div id="headersList" class="space-y-1"></div>
+                        </div>
+
+                        <!-- Body Panel -->
+                        <div id="reqpanel-body" class="flex-1 overflow-auto p-3 bg-slate-850 hidden">
+                            <div class="flex gap-2 mb-2">
+                                <select id="bodyType" onchange="switchBodyType()" class="bg-slate-700 border border-slate-600 rounded px-2 py-1 text-sm">
+                                    <option value="none">None</option>
+                                    <option value="json">JSON</option>
+                                    <option value="form-data">Form-Data</option>
+                                    <option value="x-www-form-urlencoded">x-www-form-urlencoded</option>
+                                    <option value="raw">Raw</option>
+                                </select>
+                                <button onclick="formatBody()" class="text-xs px-2 py-1 bg-slate-700 hover:bg-slate-600 rounded">
+                                    <i class="fas fa-magic mr-1"></i>格式化
+                                </button>
+                            </div>
+                            <div id="bodyEditor" class="hidden">
+                                <textarea id="bodyContent" class="w-full h-64 bg-slate-800 border border-slate-600 rounded p-3 editor-area resize-none focus:outline-none focus:border-blue-500" placeholder="Request body..."></textarea>
+                            </div>
+                            <div id="formDataEditor" class="hidden space-y-1">
+                                <button onclick="addFormDataEntry()" class="text-xs px-2 py-1 bg-slate-700 hover:bg-slate-600 rounded mb-2">
+                                    <i class="fas fa-plus mr-1"></i>添加字段
+                                </button>
+                                <div id="formDataList"></div>
+                            </div>
+                        </div>
+
+                        <!-- Auth Panel -->
+                        <div id="reqpanel-auth" class="flex-1 overflow-auto p-3 bg-slate-850 hidden">
+                            <div class="mb-3">
+                                <label class="text-sm text-slate-400 block mb-2">认证类型</label>
+                                <select id="authType" onchange="switchAuthType()" class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2">
+                                    <option value="none">No Auth</option>
+                                    <option value="bearer">Bearer Token</option>
+                                    <option value="basic">Basic Auth</option>
+                                    <option value="api-key">API Key</option>
+                                </select>
+                            </div>
+                            <div id="authConfig"></div>
+                        </div>
+                    </div>
+
+                    <!-- Response Section -->
+                    <div class="lg:w-1/2 flex flex-col overflow-hidden">
+                        <!-- Response Header -->
+                        <div class="flex items-center justify-between border-b border-slate-700 bg-slate-800 px-3 py-2">
+                            <div class="flex items-center gap-3">
+                                <span class="text-sm text-slate-400">Response</span>
+                                <div id="responseStatus" class="text-sm"></div>
+                                <div id="responseTime" class="text-sm text-slate-400"></div>
+                                <div id="responseSize" class="text-sm text-slate-400"></div>
+                            </div>
+                            <div class="flex gap-2">
+                                <button onclick="copyResponse()" class="p-1.5 hover:bg-slate-700 rounded text-sm" title="复制">
+                                    <i class="fas fa-copy"></i>
+                                </button>
+                                <button onclick="clearResponse()" class="p-1.5 hover:bg-slate-700 rounded text-sm" title="清除">
+                                    <i class="fas fa-eraser"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Response Tabs -->
+                        <div class="flex border-b border-slate-700">
+                            <button onclick="switchResponseTab('body')" id="restab-body" class="px-4 py-2 text-sm tab-active">Body</button>
+                            <button onclick="switchResponseTab('headers')" id="restab-headers" class="px-4 py-2 text-sm text-slate-400 hover:text-slate-200">Headers</button>
+                            <button onclick="switchResponseTab('cookies')" id="restab-cookies" class="px-4 py-2 text-sm text-slate-400 hover:text-slate-200">Cookies</button>
+                        </div>
+
+                        <!-- Response Body -->
+                        <div id="respanel-body" class="flex-1 overflow-auto p-3">
+                            <div id="responseLoading" class="hidden flex items-center justify-center h-full">
+                                <div class="spinner"></div>
+                            </div>
+                            <pre id="responseBody" class="editor-area text-sm bg-slate-800 border border-slate-700 rounded p-3 min-h-full whitespace-pre-wrap break-words"></pre>
+                        </div>
+
+                        <!-- Response Headers -->
+                        <div id="respanel-headers" class="flex-1 overflow-auto p-3 hidden">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="text-slate-400 border-b border-slate-700">
+                                        <th class="text-left py-2">Name</th>
+                                        <th class="text-left py-2">Value</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="responseHeaders"></tbody>
+                            </table>
+                        </div>
+
+                        <!-- Response Cookies -->
+                        <div id="respanel-cookies" class="flex-1 overflow-auto p-3 hidden">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="text-slate-400 border-b border-slate-700">
+                                        <th class="text-left py-2">Name</th>
+                                        <th class="text-left py-2">Value</th>
+                                        <th class="text-left py-2">Domain</th>
+                                        <th class="text-left py-2">Path</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="responseCookies"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <!-- Environment Manager Modal -->
+    <div id="envModal" class="fixed inset-0 modal-overlay z-50 hidden flex items-center justify-center">
+        <div class="bg-slate-800 rounded-lg shadow-xl w-[600px] max-h-[80vh] flex flex-col">
+            <div class="flex items-center justify-between p-4 border-b border-slate-700">
+                <h2 class="text-lg font-semibold">环境变量管理</h2>
+                <button onclick="closeEnvManager()" class="p-1 hover:bg-slate-700 rounded">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="flex flex-1 overflow-hidden">
+                <!-- Env List -->
+                <div class="w-48 border-r border-slate-700 p-2">
+                    <button onclick="createNewEnv()" class="w-full bg-blue-600 hover:bg-blue-700 rounded py-1.5 text-sm mb-2">
+                        <i class="fas fa-plus mr-1"></i>新建环境
+                    </button>
+                    <div id="envList" class="space-y-1"></div>
+                </div>
+                <!-- Env Editor -->
+                <div class="flex-1 p-4 overflow-auto">
+                    <div id="envEditor">
+                        <div class="text-slate-500 text-center py-8">选择一个环境进行编辑</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Collection Modal -->
+    <div id="collectionModal" class="fixed inset-0 modal-overlay z-50 hidden flex items-center justify-center">
+        <div class="bg-slate-800 rounded-lg shadow-xl w-[400px]">
+            <div class="flex items-center justify-between p-4 border-b border-slate-700">
+                <h2 class="text-lg font-semibold" id="collectionModalTitle">新建集合</h2>
+                <button onclick="closeCollectionModal()" class="p-1 hover:bg-slate-700 rounded">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="p-4">
+                <div class="mb-3">
+                    <label class="block text-sm text-slate-400 mb-1">名称</label>
+                    <input type="text" id="collectionName" class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2">
+                </div>
+                <div class="mb-3">
+                    <label class="block text-sm text-slate-400 mb-1">描述</label>
+                    <textarea id="collectionDesc" rows="2" class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2 resize-none"></textarea>
+                </div>
+                <div class="flex justify-end gap-2">
+                    <button onclick="closeCollectionModal()" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded">取消</button>
+                    <button onclick="saveCollection()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Save Request Modal -->
+    <div id="saveRequestModal" class="fixed inset-0 modal-overlay z-50 hidden flex items-center justify-center">
+        <div class="bg-slate-800 rounded-lg shadow-xl w-[400px]">
+            <div class="flex items-center justify-between p-4 border-b border-slate-700">
+                <h2 class="text-lg font-semibold">保存请求</h2>
+                <button onclick="closeSaveRequestModal()" class="p-1 hover:bg-slate-700 rounded">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="p-4">
+                <div class="mb-3">
+                    <label class="block text-sm text-slate-400 mb-1">请求名称</label>
+                    <input type="text" id="requestName" class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2">
+                </div>
+                <div class="mb-3">
+                    <label class="block text-sm text-slate-400 mb-1">选择集合</label>
+                    <select id="targetCollection" class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2">
+                    </select>
+                </div>
+                <div class="flex justify-end gap-2">
+                    <button onclick="closeSaveRequestModal()" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded">取消</button>
+                    <button onclick="confirmSaveRequest()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Import Modal -->
+    <div id="importModal" class="fixed inset-0 modal-overlay z-50 hidden flex items-center justify-center">
+        <div class="bg-slate-800 rounded-lg shadow-xl w-[500px]">
+            <div class="flex items-center justify-between p-4 border-b border-slate-700">
+                <h2 class="text-lg font-semibold">导入/导出</h2>
+                <button onclick="closeImportModal()" class="p-1 hover:bg-slate-700 rounded">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="p-4">
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <h3 class="font-medium mb-2">导入</h3>
+                        <input type="file" id="importFile" accept=".json" class="hidden" onchange="handleImport(event)">
+                        <button onclick="document.getElementById('importFile').click()" class="w-full bg-slate-700 hover:bg-slate-600 rounded py-3">
+                            <i class="fas fa-file-import mr-2"></i>从文件导入
+                        </button>
+                    </div>
+                    <div>
+                        <h3 class="font-medium mb-2">导出</h3>
+                        <button onclick="exportAll()" class="w-full bg-slate-700 hover:bg-slate-600 rounded py-3">
+                            <i class="fas fa-file-export mr-2"></i>导出所有数据
+                        </button>
+                    </div>
+                </div>
+                <div class="mt-4">
+                    <button onclick="exportCurl()" class="w-full bg-slate-700 hover:bg-slate-600 rounded py-2">
+                        <i class="fas fa-terminal mr-2"></i>复制为 cURL
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== State Management ====================
+        const state = {
+            collections: [],
+            history: [],
+            favorites: [],
+            environments: [],
+            currentEnv: null,
+            currentRequest: {
+                method: 'GET',
+                url: '',
+                params: [],
+                headers: [],
+                body: '',
+                bodyType: 'none',
+                auth: { type: 'none' }
+            },
+            response: null,
+            editingCollectionId: null,
+            editingEnvId: null
+        };
+
+        // ==================== Initialization ====================
+        function init() {
+            loadFromStorage();
+            renderCollections();
+            renderHistory();
+            renderFavorites();
+            renderEnvironments();
+            addDefaultParams();
+            addDefaultHeaders();
+            setupEventListeners();
+        }
+
+        function loadFromStorage() {
+            const data = localStorage.getItem('apiWorkbench');
+            if (data) {
+                const parsed = JSON.parse(data);
+                Object.assign(state, parsed);
+            }
+        }
+
+        function saveToStorage() {
+            localStorage.setItem('apiWorkbench', JSON.stringify({
+                collections: state.collections,
+                history: state.history,
+                favorites: state.favorites,
+                environments: state.environments,
+                currentEnv: state.currentEnv
+            }));
+        }
+
+        function setupEventListeners() {
+            // Keyboard shortcuts
+            document.addEventListener('keydown', (e) => {
+                if (e.ctrlKey && e.key === 'Enter') {
+                    e.preventDefault();
+                    sendRequest();
+                }
+                if (e.ctrlKey && e.key === 's') {
+                    e.preventDefault();
+                    openSaveRequestModal();
+                }
+            });
+
+            // URL input enter
+            document.getElementById('urlInput').addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    sendRequest();
+                }
+            });
+
+            // Method change
+            document.getElementById('methodSelect').addEventListener('change', (e) => {
+                updateMethodColor();
+            });
+
+            // Sidebar resizer
+            setupResizer();
+
+            updateMethodColor();
+        }
+
+        function setupResizer() {
+            const resizer = document.getElementById('sidebarResizer');
+            const sidebar = document.getElementById('sidebar');
+            let isResizing = false;
+
+            resizer.addEventListener('mousedown', (e) => {
+                isResizing = true;
+                document.body.style.cursor = 'col-resize';
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (!isResizing) return;
+                const newWidth = Math.max(200, Math.min(400, e.clientX));
+                sidebar.style.width = newWidth + 'px';
+            });
+
+            document.addEventListener('mouseup', () => {
+                isResizing = false;
+                document.body.style.cursor = '';
+            });
+        }
+
+        // ==================== UI Helpers ====================
+        function updateMethodColor() {
+            const select = document.getElementById('methodSelect');
+            const method = select.value.toLowerCase();
+            select.className = `bg-slate-700 border border-slate-600 rounded px-3 py-2 font-mono font-semibold min-w-[100px] method-${method}`;
+        }
+
+        function switchSidebarTab(tab) {
+            ['collections', 'history', 'favorites'].forEach(t => {
+                document.getElementById(`tab-${t}`).classList.remove('tab-active');
+                document.getElementById(`tab-${t}`).classList.add('text-slate-400');
+                document.getElementById(`panel-${t}`).classList.add('hidden');
+            });
+            document.getElementById(`tab-${tab}`).classList.add('tab-active');
+            document.getElementById(`tab-${tab}`).classList.remove('text-slate-400');
+            document.getElementById(`panel-${tab}`).classList.remove('hidden');
+        }
+
+        function switchRequestTab(tab) {
+            ['params', 'headers', 'body', 'auth'].forEach(t => {
+                document.getElementById(`reqtab-${t}`).classList.remove('tab-active');
+                document.getElementById(`reqtab-${t}`).classList.add('text-slate-400');
+                document.getElementById(`reqpanel-${t}`).classList.add('hidden');
+            });
+            document.getElementById(`reqtab-${tab}`).classList.add('tab-active');
+            document.getElementById(`reqtab-${tab}`).classList.remove('text-slate-400');
+            document.getElementById(`reqpanel-${tab}`).classList.remove('hidden');
+        }
+
+        function switchResponseTab(tab) {
+            ['body', 'headers', 'cookies'].forEach(t => {
+                document.getElementById(`restab-${t}`).classList.remove('tab-active');
+                document.getElementById(`restab-${t}`).classList.add('text-slate-400');
+                document.getElementById(`respanel-${t}`).classList.add('hidden');
+            });
+            document.getElementById(`restab-${tab}`).classList.add('tab-active');
+            document.getElementById(`restab-${tab}`).classList.remove('text-slate-400');
+            document.getElementById(`respanel-${tab}`).classList.remove('hidden');
+        }
+
+        // ==================== Params & Headers ====================
+        function addDefaultParams() {
+            if (state.currentRequest.params.length === 0) {
+                addParam();
+            } else {
+                renderParams();
+            }
+        }
+
+        function addDefaultHeaders() {
+            if (state.currentRequest.headers.length === 0) {
+                addHeader();
+            } else {
+                renderHeaders();
+            }
+        }
+
+        function addParam() {
+            state.currentRequest.params.push({ key: '', value: '', enabled: true });
+            renderParams();
+        }
+
+        function removeParam(index) {
+            state.currentRequest.params.splice(index, 1);
+            renderParams();
+        }
+
+        function renderParams() {
+            const container = document.getElementById('paramsList');
+            container.innerHTML = state.currentRequest.params.map((param, i) => `
+                <div class="flex gap-2 items-center">
+                    <input type="checkbox" ${param.enabled ? 'checked' : ''} onchange="toggleParam(${i})" class="mt-0.5">
+                    <input type="text" value="${escapeHtml(param.key)}" placeholder="Key"
+                        onchange="updateParam(${i}, 'key', this.value)"
+                        class="flex-1 bg-slate-700 border border-slate-600 rounded px-2 py-1 text-sm">
+                    <input type="text" value="${escapeHtml(param.value)}" placeholder="Value"
+                        onchange="updateParam(${i}, 'value', this.value)"
+                        class="flex-1 bg-slate-700 border border-slate-600 rounded px-2 py-1 text-sm">
+                    <button onclick="removeParam(${i})" class="p-1 hover:bg-slate-700 rounded text-red-400">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function updateParam(index, field, value) {
+            state.currentRequest.params[index][field] = value;
+        }
+
+        function toggleParam(index) {
+            state.currentRequest.params[index].enabled = !state.currentRequest.params[index].enabled;
+        }
+
+        function addHeader() {
+            state.currentRequest.headers.push({ key: '', value: '', enabled: true });
+            renderHeaders();
+        }
+
+        function removeHeader(index) {
+            state.currentRequest.headers.splice(index, 1);
+            renderHeaders();
+        }
+
+        function renderHeaders() {
+            const container = document.getElementById('headersList');
+            container.innerHTML = state.currentRequest.headers.map((header, i) => `
+                <div class="flex gap-2 items-center">
+                    <input type="checkbox" ${header.enabled ? 'checked' : ''} onchange="toggleHeader(${i})" class="mt-0.5">
+                    <input type="text" value="${escapeHtml(header.key)}" placeholder="Key"
+                        onchange="updateHeader(${i}, 'key', this.value)"
+                        class="flex-1 bg-slate-700 border border-slate-600 rounded px-2 py-1 text-sm">
+                    <input type="text" value="${escapeHtml(header.value)}" placeholder="Value"
+                        onchange="updateHeader(${i}, 'value', this.value)"
+                        class="flex-1 bg-slate-700 border border-slate-600 rounded px-2 py-1 text-sm">
+                    <button onclick="removeHeader(${i})" class="p-1 hover:bg-slate-700 rounded text-red-400">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function updateHeader(index, field, value) {
+            state.currentRequest.headers[index][field] = value;
+        }
+
+        function toggleHeader(index) {
+            state.currentRequest.headers[index].enabled = !state.currentRequest.headers[index].enabled;
+        }
+
+        // ==================== Body ====================
+        function switchBodyType() {
+            const type = document.getElementById('bodyType').value;
+            state.currentRequest.bodyType = type;
+
+            document.getElementById('bodyEditor').classList.add('hidden');
+            document.getElementById('formDataEditor').classList.add('hidden');
+
+            if (type === 'json' || type === 'raw') {
+                document.getElementById('bodyEditor').classList.remove('hidden');
+            } else if (type === 'form-data' || type === 'x-www-form-urlencoded') {
+                document.getElementById('formDataEditor').classList.remove('hidden');
+                renderFormData();
+            }
+        }
+
+        function renderFormData() {
+            const container = document.getElementById('formDataList');
+            if (!state.currentRequest.formData) {
+                state.currentRequest.formData = [{ key: '', value: '', type: 'text' }];
+            }
+            container.innerHTML = state.currentRequest.formData.map((item, i) => `
+                <div class="flex gap-2 items-center">
+                    <input type="text" value="${escapeHtml(item.key)}" placeholder="Key"
+                        onchange="updateFormData(${i}, 'key', this.value)"
+                        class="flex-1 bg-slate-700 border border-slate-600 rounded px-2 py-1 text-sm">
+                    <input type="text" value="${escapeHtml(item.value)}" placeholder="Value"
+                        onchange="updateFormData(${i}, 'value', this.value)"
+                        class="flex-1 bg-slate-700 border border-slate-600 rounded px-2 py-1 text-sm">
+                    <button onclick="removeFormDataEntry(${i})" class="p-1 hover:bg-slate-700 rounded text-red-400">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function addFormDataEntry() {
+            if (!state.currentRequest.formData) {
+                state.currentRequest.formData = [];
+            }
+            state.currentRequest.formData.push({ key: '', value: '', type: 'text' });
+            renderFormData();
+        }
+
+        function removeFormDataEntry(index) {
+            state.currentRequest.formData.splice(index, 1);
+            renderFormData();
+        }
+
+        function updateFormData(index, field, value) {
+            state.currentRequest.formData[index][field] = value;
+        }
+
+        function formatBody() {
+            const textarea = document.getElementById('bodyContent');
+            try {
+                const parsed = JSON.parse(textarea.value);
+                textarea.value = JSON.stringify(parsed, null, 2);
+            } catch (e) {
+                alert('JSON格式不正确');
+            }
+        }
+
+        // ==================== Auth ====================
+        function switchAuthType() {
+            const type = document.getElementById('authType').value;
+            state.currentRequest.auth.type = type;
+
+            const container = document.getElementById('authConfig');
+            if (type === 'none') {
+                container.innerHTML = '';
+            } else if (type === 'bearer') {
+                container.innerHTML = `
+                    <label class="block text-sm text-slate-400 mb-1">Token</label>
+                    <input type="text" id="bearerToken" placeholder="Bearer Token"
+                        class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2">
+                `;
+            } else if (type === 'basic') {
+                container.innerHTML = `
+                    <div class="mb-3">
+                        <label class="block text-sm text-slate-400 mb-1">Username</label>
+                        <input type="text" id="basicUser" placeholder="Username"
+                            class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2">
+                    </div>
+                    <div>
+                        <label class="block text-sm text-slate-400 mb-1">Password</label>
+                        <input type="password" id="basicPass" placeholder="Password"
+                            class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2">
+                    </div>
+                `;
+            } else if (type === 'api-key') {
+                container.innerHTML = `
+                    <div class="mb-3">
+                        <label class="block text-sm text-slate-400 mb-1">Key</label>
+                        <input type="text" id="apiKeyName" placeholder="X-API-Key"
+                            class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2">
+                    </div>
+                    <div>
+                        <label class="block text-sm text-slate-400 mb-1">Value</label>
+                        <input type="text" id="apiKeyValue" placeholder="API Key Value"
+                            class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2">
+                    </div>
+                `;
+            }
+        }
+
+        // ==================== Send Request ====================
+        async function sendRequest() {
+            const url = document.getElementById('urlInput').value.trim();
+            if (!url) {
+                alert('请输入URL');
+                return;
+            }
+
+            const method = document.getElementById('methodSelect').value;
+            const btn = document.getElementById('sendBtn');
+            const loading = document.getElementById('responseLoading');
+            const responseBody = document.getElementById('responseBody');
+
+            btn.disabled = true;
+            btn.innerHTML = '<div class="spinner"></div> 发送中...';
+            loading.classList.remove('hidden');
+            responseBody.textContent = '';
+
+            const startTime = performance.now();
+
+            try {
+                // Build URL with params
+                let finalUrl = applyVariables(url);
+                const params = state.currentRequest.params.filter(p => p.enabled && p.key);
+                if (params.length > 0) {
+                    const searchParams = new URLSearchParams();
+                    params.forEach(p => searchParams.append(p.key, p.value));
+                    finalUrl += (finalUrl.includes('?') ? '&' : '?') + searchParams.toString();
+                }
+
+                // Build headers
+                const headers = {};
+                state.currentRequest.headers.filter(h => h.enabled && h.key).forEach(h => {
+                    headers[h.key] = applyVariables(h.value);
+                });
+
+                // Add auth headers
+                const authType = document.getElementById('authType').value;
+                if (authType === 'bearer') {
+                    const token = document.getElementById('bearerToken')?.value;
+                    if (token) headers['Authorization'] = `Bearer ${applyVariables(token)}`;
+                } else if (authType === 'basic') {
+                    const user = document.getElementById('basicUser')?.value;
+                    const pass = document.getElementById('basicPass')?.value;
+                    if (user && pass) {
+                        headers['Authorization'] = `Basic ${btoa(applyVariables(user) + ':' + applyVariables(pass))}`;
+                    }
+                } else if (authType === 'api-key') {
+                    const keyName = document.getElementById('apiKeyName')?.value;
+                    const keyValue = document.getElementById('apiKeyValue')?.value;
+                    if (keyName && keyValue) {
+                        headers[keyName] = applyVariables(keyValue);
+                    }
+                }
+
+                // Build body
+                let body = null;
+                const bodyType = document.getElementById('bodyType').value;
+                if (['POST', 'PUT', 'PATCH'].includes(method) && bodyType !== 'none') {
+                    if (bodyType === 'json') {
+                        body = document.getElementById('bodyContent').value;
+                        if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
+                    } else if (bodyType === 'x-www-form-urlencoded') {
+                        const formData = state.currentRequest.formData || [];
+                        const formParams = new URLSearchParams();
+                        formData.forEach(item => {
+                            if (item.key) formParams.append(item.key, item.value);
+                        });
+                        body = formParams.toString();
+                        if (!headers['Content-Type']) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+                    } else if (bodyType === 'raw') {
+                        body = document.getElementById('bodyContent').value;
+                    }
+                }
+
+                const response = await fetch(finalUrl, { method, headers, body });
+                const endTime = performance.now();
+
+                // Update state
+                state.response = {
+                    status: response.status,
+                    statusText: response.statusText,
+                    headers: Object.fromEntries(response.headers.entries()),
+                    time: Math.round(endTime - startTime),
+                    body: await response.text()
+                };
+
+                // Update UI
+                updateResponseUI();
+                addToHistory(method, url);
+
+            } catch (error) {
+                const endTime = performance.now();
+                responseBody.innerHTML = `<span class="text-red-400">请求失败: ${escapeHtml(error.message)}</span>`;
+                document.getElementById('responseStatus').innerHTML = '';
+                document.getElementById('responseTime').textContent = `${Math.round(endTime - startTime)} ms`;
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-paper-plane"></i> 发送';
+                loading.classList.add('hidden');
+            }
+        }
+
+        function updateResponseUI() {
+            const res = state.response;
+
+            // Status
+            const statusClass = res.status < 300 ? 'status-success' :
+                               res.status < 400 ? 'status-redirect' :
+                               res.status < 500 ? 'status-client-error' : 'status-server-error';
+            document.getElementById('responseStatus').innerHTML =
+                `<span class="${statusClass} font-semibold">${res.status} ${res.statusText}</span>`;
+
+            // Time & Size
+            document.getElementById('responseTime').textContent = `${res.time} ms`;
+            document.getElementById('responseSize').textContent = formatBytes(res.body.length);
+
+            // Body
+            const responseBody = document.getElementById('responseBody');
+            try {
+                const parsed = JSON.parse(res.body);
+                responseBody.textContent = JSON.stringify(parsed, null, 2);
+                responseBody.innerHTML = syntaxHighlight(responseBody.textContent);
+            } catch {
+                responseBody.textContent = res.body;
+            }
+
+            // Headers
+            const headersTable = document.getElementById('responseHeaders');
+            headersTable.innerHTML = Object.entries(res.headers).map(([key, value]) => `
+                <tr class="border-b border-slate-700">
+                    <td class="py-2 pr-4 text-blue-400">${escapeHtml(key)}</td>
+                    <td class="py-2">${escapeHtml(value)}</td>
+                </tr>
+            `).join('');
+        }
+
+        function syntaxHighlight(json) {
+            json = escapeHtml(json);
+            return json.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, function (match) {
+                let cls = 'text-orange-400';
+                if (/^"/.test(match)) {
+                    if (/:$/.test(match)) {
+                        cls = 'text-purple-400';
+                    } else {
+                        cls = 'text-green-400';
+                    }
+                }
+                return '<span class="' + cls + '">' + match + '</span>';
+            });
+        }
+
+        function copyResponse() {
+            if (state.response) {
+                navigator.clipboard.writeText(state.response.body);
+                alert('已复制到剪贴板');
+            }
+        }
+
+        function clearResponse() {
+            state.response = null;
+            document.getElementById('responseBody').textContent = '';
+            document.getElementById('responseStatus').innerHTML = '';
+            document.getElementById('responseTime').textContent = '';
+            document.getElementById('responseSize').textContent = '';
+            document.getElementById('responseHeaders').innerHTML = '';
+            document.getElementById('responseCookies').innerHTML = '';
+        }
+
+        // ==================== Variables ====================
+        function applyVariables(text) {
+            if (!text) return text;
+            let result = text;
+            if (state.currentEnv) {
+                const env = state.environments.find(e => e.id === state.currentEnv);
+                if (env && env.variables) {
+                    env.variables.forEach(v => {
+                        const regex = new RegExp(`\\{\\{${v.key}\\}\\}`, 'g');
+                        result = result.replace(regex, v.value);
+                    });
+                }
+            }
+            return result;
+        }
+
+        // ==================== Collections ====================
+        function renderCollections() {
+            const container = document.getElementById('collectionsList');
+            container.innerHTML = state.collections.map(collection => `
+                <div class="mb-1">
+                    <div class="flex items-center justify-between px-2 py-1.5 hover:bg-slate-700 rounded cursor-pointer group" onclick="toggleCollection('${collection.id}')">
+                        <div class="flex items-center gap-2">
+                            <i class="fas fa-chevron-${collection.expanded ? 'down' : 'right'} text-xs text-slate-500"></i>
+                            <i class="fas fa-folder text-yellow-500 text-sm"></i>
+                            <span class="text-sm">${escapeHtml(collection.name)}</span>
+                        </div>
+                        <div class="hidden group-hover:flex gap-1">
+                            <button onclick="event.stopPropagation(); editCollection('${collection.id}')" class="p-1 hover:bg-slate-600 rounded">
+                                <i class="fas fa-edit text-xs"></i>
+                            </button>
+                            <button onclick="event.stopPropagation(); deleteCollection('${collection.id}')" class="p-1 hover:bg-slate-600 rounded text-red-400">
+                                <i class="fas fa-trash text-xs"></i>
+                            </button>
+                        </div>
+                    </div>
+                    ${collection.expanded ? `
+                        <div class="ml-4 border-l border-slate-700 pl-2">
+                            ${collection.requests ? collection.requests.map((req, i) => `
+                                <div class="collection-item flex items-center justify-between px-2 py-1 rounded cursor-pointer" onclick="loadRequest('${collection.id}', ${i})">
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-xs font-mono method-${req.method.toLowerCase()}">${req.method}</span>
+                                        <span class="text-sm truncate">${escapeHtml(req.name)}</span>
+                                    </div>
+                                </div>
+                            `).join('') : ''}
+                            <button onclick="event.stopPropagation(); saveRequestToCollection('${collection.id}')" class="w-full text-left px-2 py-1 text-xs text-slate-500 hover:text-slate-300 hover:bg-slate-700 rounded">
+                                <i class="fas fa-plus mr-1"></i>添加请求
+                            </button>
+                        </div>
+                    ` : ''}
+                </div>
+            `).join('');
+        }
+
+        function toggleCollection(id) {
+            const collection = state.collections.find(c => c.id === id);
+            if (collection) {
+                collection.expanded = !collection.expanded;
+                renderCollections();
+                saveToStorage();
+            }
+        }
+
+        function createNewCollection() {
+            state.editingCollectionId = null;
+            document.getElementById('collectionModalTitle').textContent = '新建集合';
+            document.getElementById('collectionName').value = '';
+            document.getElementById('collectionDesc').value = '';
+            document.getElementById('collectionModal').classList.remove('hidden');
+        }
+
+        function editCollection(id) {
+            const collection = state.collections.find(c => c.id === id);
+            if (collection) {
+                state.editingCollectionId = id;
+                document.getElementById('collectionModalTitle').textContent = '编辑集合';
+                document.getElementById('collectionName').value = collection.name;
+                document.getElementById('collectionDesc').value = collection.description || '';
+                document.getElementById('collectionModal').classList.remove('hidden');
+            }
+        }
+
+        function closeCollectionModal() {
+            document.getElementById('collectionModal').classList.add('hidden');
+        }
+
+        function saveCollection() {
+            const name = document.getElementById('collectionName').value.trim();
+            if (!name) {
+                alert('请输入集合名称');
+                return;
+            }
+
+            if (state.editingCollectionId) {
+                const collection = state.collections.find(c => c.id === state.editingCollectionId);
+                if (collection) {
+                    collection.name = name;
+                    collection.description = document.getElementById('collectionDesc').value;
+                }
+            } else {
+                state.collections.push({
+                    id: generateId(),
+                    name,
+                    description: document.getElementById('collectionDesc').value,
+                    requests: [],
+                    expanded: true
+                });
+            }
+
+            closeCollectionModal();
+            renderCollections();
+            saveToStorage();
+        }
+
+        function deleteCollection(id) {
+            if (confirm('确定要删除这个集合吗？')) {
+                state.collections = state.collections.filter(c => c.id !== id);
+                renderCollections();
+                saveToStorage();
+            }
+        }
+
+        function saveRequestToCollection(collectionId) {
+            const collection = state.collections.find(c => c.id === collectionId);
+            if (!collection) return;
+
+            if (!collection.requests) collection.requests = [];
+
+            const request = getCurrentRequestConfig();
+            request.name = request.name || `${request.method} ${new URL(request.url || 'http://example.com').pathname}`;
+
+            collection.requests.push(request);
+            renderCollections();
+            saveToStorage();
+        }
+
+        function loadRequest(collectionId, requestIndex) {
+            const collection = state.collections.find(c => c.id === collectionId);
+            if (!collection || !collection.requests) return;
+
+            const request = collection.requests[requestIndex];
+            if (!request) return;
+
+            // Load request into UI
+            document.getElementById('methodSelect').value = request.method || 'GET';
+            document.getElementById('urlInput').value = request.url || '';
+            updateMethodColor();
+
+            state.currentRequest.params = request.params || [{ key: '', value: '', enabled: true }];
+            state.currentRequest.headers = request.headers || [{ key: '', value: '', enabled: true }];
+            renderParams();
+            renderHeaders();
+
+            if (request.body) {
+                document.getElementById('bodyContent').value = request.body;
+            }
+        }
+
+        function getCurrentRequestConfig() {
+            return {
+                method: document.getElementById('methodSelect').value,
+                url: document.getElementById('urlInput').value,
+                params: [...state.currentRequest.params],
+                headers: [...state.currentRequest.headers],
+                body: document.getElementById('bodyContent').value,
+                bodyType: document.getElementById('bodyType').value,
+                auth: { ...state.currentRequest.auth }
+            };
+        }
+
+        // ==================== History ====================
+        function addToHistory(method, url) {
+            const entry = {
+                id: generateId(),
+                method,
+                url,
+                timestamp: Date.now(),
+                request: getCurrentRequestConfig()
+            };
+
+            state.history.unshift(entry);
+            if (state.history.length > 100) {
+                state.history = state.history.slice(0, 100);
+            }
+
+            renderHistory();
+            saveToStorage();
+        }
+
+        function renderHistory() {
+            const container = document.getElementById('historyList');
+            container.innerHTML = state.history.map(entry => `
+                <div class="collection-item flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer" onclick="loadHistoryItem('${entry.id}')">
+                    <span class="text-xs font-mono method-${entry.method.toLowerCase()}">${entry.method}</span>
+                    <span class="text-sm truncate flex-1" title="${escapeHtml(entry.url)}">${escapeHtml(entry.url)}</span>
+                    <span class="text-xs text-slate-500">${formatTime(entry.timestamp)}</span>
+                </div>
+            `).join('');
+        }
+
+        function loadHistoryItem(id) {
+            const entry = state.history.find(h => h.id === id);
+            if (!entry) return;
+
+            document.getElementById('methodSelect').value = entry.method;
+            document.getElementById('urlInput').value = entry.url;
+            updateMethodColor();
+
+            if (entry.request) {
+                state.currentRequest.params = entry.request.params || [{ key: '', value: '', enabled: true }];
+                state.currentRequest.headers = entry.request.headers || [{ key: '', value: '', enabled: true }];
+                renderParams();
+                renderHeaders();
+
+                if (entry.request.body) {
+                    document.getElementById('bodyContent').value = entry.request.body;
+                }
+            }
+        }
+
+        function clearHistory() {
+            if (confirm('确定要清空所有历史记录吗？')) {
+                state.history = [];
+                renderHistory();
+                saveToStorage();
+            }
+        }
+
+        // ==================== Favorites ====================
+        function saveToFavorite() {
+            const request = getCurrentRequestConfig();
+            request.id = generateId();
+            request.name = `${request.method} ${request.url}`;
+            request.timestamp = Date.now();
+
+            state.favorites.push(request);
+            renderFavorites();
+            saveToStorage();
+            alert('已添加到收藏夹');
+        }
+
+        function renderFavorites() {
+            const container = document.getElementById('favoritesList');
+            if (state.favorites.length === 0) {
+                container.innerHTML = '<div class="text-center text-slate-500 py-8">暂无收藏</div>';
+                return;
+            }
+
+            container.innerHTML = state.favorites.map(fav => `
+                <div class="collection-item flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer group" onclick="loadFavorite('${fav.id}')">
+                    <i class="fas fa-star text-yellow-500 text-xs"></i>
+                    <span class="text-xs font-mono method-${fav.method.toLowerCase()}">${fav.method}</span>
+                    <span class="text-sm truncate flex-1">${escapeHtml(fav.name)}</span>
+                    <button onclick="event.stopPropagation(); removeFavorite('${fav.id}')" class="hidden group-hover:block p-1 hover:bg-slate-600 rounded text-red-400">
+                        <i class="fas fa-times text-xs"></i>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function loadFavorite(id) {
+            const fav = state.favorites.find(f => f.id === id);
+            if (!fav) return;
+
+            document.getElementById('methodSelect').value = fav.method;
+            document.getElementById('urlInput').value = fav.url;
+            updateMethodColor();
+
+            state.currentRequest.params = fav.params || [{ key: '', value: '', enabled: true }];
+            state.currentRequest.headers = fav.headers || [{ key: '', value: '', enabled: true }];
+            renderParams();
+            renderHeaders();
+
+            if (fav.body) {
+                document.getElementById('bodyContent').value = fav.body;
+            }
+        }
+
+        function removeFavorite(id) {
+            state.favorites = state.favorites.filter(f => f.id !== id);
+            renderFavorites();
+            saveToStorage();
+        }
+
+        // ==================== Environments ====================
+        function renderEnvironments() {
+            const selector = document.getElementById('envSelector');
+            const current = state.currentEnv;
+
+            selector.innerHTML = '<option value="">No Environment</option>' +
+                state.environments.map(env => `<option value="${env.id}" ${env.id === current ? 'selected' : ''}>${escapeHtml(env.name)}</option>`).join('');
+        }
+
+        function openEnvManager() {
+            renderEnvList();
+            document.getElementById('envModal').classList.remove('hidden');
+        }
+
+        function closeEnvManager() {
+            document.getElementById('envModal').classList.add('hidden');
+            state.editingEnvId = null;
+        }
+
+        function renderEnvList() {
+            const container = document.getElementById('envList');
+            container.innerHTML = state.environments.map(env => `
+                <div class="flex items-center justify-between px-2 py-1.5 rounded cursor-pointer group ${env.id === state.editingEnvId ? 'bg-slate-700' : 'hover:bg-slate-700'}" onclick="selectEnv('${env.id}')">
+                    <span class="text-sm">${escapeHtml(env.name)}</span>
+                    <button onclick="event.stopPropagation(); deleteEnv('${env.id}')" class="hidden group-hover:block p-1 hover:bg-slate-600 rounded text-red-400">
+                        <i class="fas fa-trash text-xs"></i>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function createNewEnv() {
+            const name = prompt('环境名称:');
+            if (!name) return;
+
+            const env = {
+                id: generateId(),
+                name,
+                variables: []
+            };
+
+            state.environments.push(env);
+            state.editingEnvId = env.id;
+            renderEnvList();
+            renderEnvEditor();
+            saveToStorage();
+        }
+
+        function selectEnv(id) {
+            state.editingEnvId = id;
+            renderEnvList();
+            renderEnvEditor();
+        }
+
+        function deleteEnv(id) {
+            if (confirm('确定要删除这个环境吗？')) {
+                state.environments = state.environments.filter(e => e.id !== id);
+                if (state.currentEnv === id) {
+                    state.currentEnv = null;
+                    document.getElementById('envSelector').value = '';
+                }
+                if (state.editingEnvId === id) {
+                    state.editingEnvId = null;
+                    document.getElementById('envEditor').innerHTML = '<div class="text-slate-500 text-center py-8">选择一个环境进行编辑</div>';
+                }
+                renderEnvList();
+                renderEnvironments();
+                saveToStorage();
+            }
+        }
+
+        function renderEnvEditor() {
+            const container = document.getElementById('envEditor');
+            const env = state.environments.find(e => e.id === state.editingEnvId);
+
+            if (!env) {
+                container.innerHTML = '<div class="text-slate-500 text-center py-8">选择一个环境进行编辑</div>';
+                return;
+            }
+
+            container.innerHTML = `
+                <div class="mb-4">
+                    <label class="block text-sm text-slate-400 mb-1">环境名称</label>
+                    <input type="text" value="${escapeHtml(env.name)}" onchange="updateEnvName(this.value)"
+                        class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2">
+                </div>
+                <div class="mb-2 flex justify-between items-center">
+                    <span class="text-sm text-slate-400">变量</span>
+                    <button onclick="addEnvVar()" class="text-xs px-2 py-1 bg-slate-700 hover:bg-slate-600 rounded">
+                        <i class="fas fa-plus mr-1"></i>添加变量
+                    </button>
+                </div>
+                <div id="envVarsList" class="space-y-1">
+                    ${env.variables.map((v, i) => `
+                        <div class="flex gap-2 items-center">
+                            <input type="text" value="${escapeHtml(v.key)}" placeholder="变量名"
+                                onchange="updateEnvVar(${i}, 'key', this.value)"
+                                class="flex-1 bg-slate-700 border border-slate-600 rounded px-2 py-1 text-sm">
+                            <input type="text" value="${escapeHtml(v.value)}" placeholder="值"
+                                onchange="updateEnvVar(${i}, 'value', this.value)"
+                                class="flex-1 bg-slate-700 border border-slate-600 rounded px-2 py-1 text-sm">
+                            <button onclick="removeEnvVar(${i})" class="p-1 hover:bg-slate-700 rounded text-red-400">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    `).join('')}
+                </div>
+                <div class="mt-4 p-3 bg-slate-700 rounded text-sm">
+                    <div class="text-slate-400 mb-1">使用方式</div>
+                    <code class="text-green-400">{&#123;变量名&#125;}</code>
+                </div>
+            `;
+        }
+
+        function updateEnvName(name) {
+            const env = state.environments.find(e => e.id === state.editingEnvId);
+            if (env) {
+                env.name = name;
+                renderEnvironments();
+                saveToStorage();
+            }
+        }
+
+        function addEnvVar() {
+            const env = state.environments.find(e => e.id === state.editingEnvId);
+            if (env) {
+                if (!env.variables) env.variables = [];
+                env.variables.push({ key: '', value: '' });
+                renderEnvEditor();
+                saveToStorage();
+            }
+        }
+
+        function updateEnvVar(index, field, value) {
+            const env = state.environments.find(e => e.id === state.editingEnvId);
+            if (env && env.variables[index]) {
+                env.variables[index][field] = value;
+                saveToStorage();
+            }
+        }
+
+        function removeEnvVar(index) {
+            const env = state.environments.find(e => e.id === state.editingEnvId);
+            if (env) {
+                env.variables.splice(index, 1);
+                renderEnvEditor();
+                saveToStorage();
+            }
+        }
+
+        document.getElementById('envSelector').addEventListener('change', function() {
+            state.currentEnv = this.value || null;
+            saveToStorage();
+        });
+
+        // ==================== Import/Export ====================
+        function openImportModal() {
+            document.getElementById('importModal').classList.remove('hidden');
+        }
+
+        function closeImportModal() {
+            document.getElementById('importModal').classList.add('hidden');
+        }
+
+        function handleImport(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (data.collections) state.collections.push(...data.collections);
+                    if (data.environments) state.environments.push(...data.environments);
+                    if (data.history) state.history.push(...data.history);
+                    if (data.favorites) state.favorites.push(...data.favorites);
+
+                    renderCollections();
+                    renderEnvironments();
+                    renderHistory();
+                    renderFavorites();
+                    saveToStorage();
+                    alert('导入成功！');
+                } catch (err) {
+                    alert('导入失败：' + err.message);
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+            closeImportModal();
+        }
+
+        function exportAll() {
+            const data = {
+                collections: state.collections,
+                environments: state.environments,
+                history: state.history,
+                favorites: state.favorites,
+                exportTime: new Date().toISOString()
+            };
+
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `api-workbench-export-${Date.now()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            closeImportModal();
+        }
+
+        function exportCurl() {
+            const method = document.getElementById('methodSelect').value;
+            const url = document.getElementById('urlInput').value;
+
+            let curl = `curl -X ${method} '${url}'`;
+
+            // Add headers
+            state.currentRequest.headers.filter(h => h.enabled && h.key).forEach(h => {
+                curl += ` \\\n  -H '${h.key}: ${h.value}'`;
+            });
+
+            // Add body
+            const bodyType = document.getElementById('bodyType').value;
+            if (['POST', 'PUT', 'PATCH'].includes(method) && bodyType !== 'none') {
+                const body = document.getElementById('bodyContent').value;
+                if (body) {
+                    curl += ` \\\n  -d '${body.replace(/'/g, "'\\''")}'`;
+                }
+            }
+
+            navigator.clipboard.writeText(curl);
+            alert('已复制到剪贴板');
+        }
+
+        // ==================== Save Request Modal ====================
+        function openSaveRequestModal() {
+            const select = document.getElementById('targetCollection');
+            select.innerHTML = state.collections.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+
+            document.getElementById('requestName').value = `${document.getElementById('methodSelect').value} Request`;
+            document.getElementById('saveRequestModal').classList.remove('hidden');
+        }
+
+        function closeSaveRequestModal() {
+            document.getElementById('saveRequestModal').classList.add('hidden');
+        }
+
+        function confirmSaveRequest() {
+            const name = document.getElementById('requestName').value.trim();
+            const collectionId = document.getElementById('targetCollection').value;
+
+            if (!name) {
+                alert('请输入请求名称');
+                return;
+            }
+
+            const collection = state.collections.find(c => c.id === collectionId);
+            if (collection) {
+                if (!collection.requests) collection.requests = [];
+                collection.requests.push({
+                    ...getCurrentRequestConfig(),
+                    name
+                });
+                renderCollections();
+                saveToStorage();
+                closeSaveRequestModal();
+            }
+        }
+
+        // ==================== Utilities ====================
+        function generateId() {
+            return Date.now().toString(36) + Math.random().toString(36).substr(2);
+        }
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function formatBytes(bytes) {
+            if (bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        function formatTime(timestamp) {
+            const date = new Date(timestamp);
+            const now = new Date();
+            const diff = now - date;
+
+            if (diff < 60000) return '刚刚';
+            if (diff < 3600000) return Math.floor(diff / 60000) + '分钟前';
+            if (diff < 86400000) return Math.floor(diff / 3600000) + '小时前';
+            return date.toLocaleDateString();
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>

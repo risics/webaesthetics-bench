@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Server Alert Management</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        [v-cloak] { display: none; }
+        .modal {
+            background-color: rgba(0,0,0,0.5);
+        }
+        /* Custom scrollbar for logs */
+        .logs-container::-webkit-scrollbar {
+            width: 6px;
+        }
+        .logs-container::-webkit-scrollbar-track {
+            background: #1f2937;
+        }
+        .logs-container::-webkit-scrollbar-thumb {
+            background: #4b5563;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans text-gray-800">
+    <div id="app" v-cloak class="min-h-screen flex flex-col">
+        <!-- Header -->
+        <header class="bg-slate-900 text-white p-4 shadow-md flex justify-between items-center">
+            <h1 class="text-xl font-bold flex items-center">
+                <i class="fas fa-server text-blue-400 mr-3"></i>
+                Server Alerting Management
+            </h1>
+            <div class="flex items-center space-x-6">
+                <div class="relative cursor-pointer">
+                    <i class="fas fa-bell text-gray-300 hover:text-white text-xl transition-colors"></i>
+                    <span v-if="activeAlertsCount > 0" class="absolute -top-2 -right-2 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center border-2 border-slate-900">
+                        {{ activeAlertsCount }}
+                    </span>
+                </div>
+                <div class="flex items-center space-x-2 cursor-pointer group">
+                    <div class="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center group-hover:bg-blue-500 transition-colors">
+                        <i class="fas fa-user text-sm"></i>
+                    </div>
+                    <span class="text-sm text-gray-300 group-hover:text-white">Admin</span>
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-grow p-6 max-w-7xl mx-auto w-full">
+            <!-- Summary Dashboard -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                <div class="bg-white rounded-lg shadow-sm p-4 border-l-4 border-red-500 hover:shadow-md transition-shadow">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-sm text-gray-500 font-medium uppercase tracking-wider">Critical</p>
+                            <p class="text-3xl font-bold text-gray-800 mt-1">{{ stats.critical }}</p>
+                        </div>
+                        <div class="w-12 h-12 rounded-full bg-red-50 flex items-center justify-center text-red-500 text-xl">
+                            <i class="fas fa-exclamation-triangle"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-white rounded-lg shadow-sm p-4 border-l-4 border-yellow-500 hover:shadow-md transition-shadow">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-sm text-gray-500 font-medium uppercase tracking-wider">Warning</p>
+                            <p class="text-3xl font-bold text-gray-800 mt-1">{{ stats.warning }}</p>
+                        </div>
+                        <div class="w-12 h-12 rounded-full bg-yellow-50 flex items-center justify-center text-yellow-500 text-xl">
+                            <i class="fas fa-exclamation-circle"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-white rounded-lg shadow-sm p-4 border-l-4 border-blue-500 hover:shadow-md transition-shadow">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-sm text-gray-500 font-medium uppercase tracking-wider">Acknowledged</p>
+                            <p class="text-3xl font-bold text-gray-800 mt-1">{{ stats.acknowledged }}</p>
+                        </div>
+                        <div class="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center text-blue-500 text-xl">
+                            <i class="fas fa-wrench"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-white rounded-lg shadow-sm p-4 border-l-4 border-green-500 hover:shadow-md transition-shadow">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-sm text-gray-500 font-medium uppercase tracking-wider">Resolved (24h)</p>
+                            <p class="text-3xl font-bold text-gray-800 mt-1">{{ stats.resolved }}</p>
+                        </div>
+                        <div class="w-12 h-12 rounded-full bg-green-50 flex items-center justify-center text-green-500 text-xl">
+                            <i class="fas fa-check-double"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Content Area -->
+            <div class="bg-white rounded-lg shadow-sm mb-6 border border-gray-100">
+                <!-- Toolbar -->
+                <div class="p-4 border-b border-gray-100 flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0 bg-gray-50 rounded-t-lg">
+                    <div class="flex flex-wrap gap-3 w-full md:w-auto">
+                        <div class="relative">
+                            <i class="fas fa-filter absolute left-3 top-3 text-gray-400 text-sm"></i>
+                            <select v-model="filters.severity" class="pl-9 pr-8 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white shadow-sm appearance-none cursor-pointer">
+                                <option value="">All Severities</option>
+                                <option value="Critical">Critical</option>
+                                <option value="Warning">Warning</option>
+                                <option value="Info">Info</option>
+                            </select>
+                            <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-500">
+                                <i class="fas fa-chevron-down text-xs"></i>
+                            </div>
+                        </div>
+
+                        <div class="relative">
+                            <i class="fas fa-tasks absolute left-3 top-3 text-gray-400 text-sm"></i>
+                            <select v-model="filters.status" class="pl-9 pr-8 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white shadow-sm appearance-none cursor-pointer">
+                                <option value="">All Statuses</option>
+                                <option value="Active">Active</option>
+                                <option value="Acknowledged">Acknowledged</option>
+                                <option value="Resolved">Resolved</option>
+                            </select>
+                            <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-500">
+                                <i class="fas fa-chevron-down text-xs"></i>
+                            </div>
+                        </div>
+
+                        <div class="relative w-full md:w-64">
+                            <i class="fas fa-search absolute left-3 top-3 text-gray-400 text-sm"></i>
+                            <input type="text" v-model="filters.search" placeholder="Search server or message..." class="pl-9 pr-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full shadow-sm">
+                        </div>
+                    </div>
+
+                    <div class="flex space-x-3 w-full md:w-auto">
+                        <button @click="acknowledgeSelected" :disabled="selectedAlerts.length === 0" class="flex-1 md:flex-none bg-white border border-blue-500 text-blue-600 hover:bg-blue-50 px-4 py-2 rounded-md text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm flex items-center justify-center">
+                            <i class="fas fa-wrench mr-2"></i> Acknowledge
+                        </button>
+                        <button @click="resolveSelected" :disabled="selectedAlerts.length === 0" class="flex-1 md:flex-none bg-green-600 hover:bg-green-700 text-white border border-transparent px-4 py-2 rounded-md text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm flex items-center justify-center">
+                            <i class="fas fa-check-double mr-2"></i> Resolve
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Alert List -->
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse whitespace-nowrap">
+                        <thead>
+                            <tr class="bg-white text-gray-500 text-xs uppercase tracking-wider border-b border-gray-200">
+                                <th class="p-4 w-10 text-center">
+                                    <input type="checkbox" @change="toggleSelectAll" :checked="isAllSelected" class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer transition duration-150 ease-in-out">
+                                </th>
+                                <th class="p-4 font-semibold">Severity</th>
+                                <th class="p-4 font-semibold">Server / Entity</th>
+                                <th class="p-4 font-semibold w-1/3">Alert Message</th>
+                                <th class="p-4 font-semibold">Time Triggered</th>
+                                <th class="p-4 font-semibold">Status</th>
+                                <th class="p-4 font-semibold text-right">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            <tr v-for="alert in filteredAlerts" :key="alert.id"
+                                class="hover:bg-slate-50 cursor-pointer transition-colors group"
+                                :class="{'bg-blue-50/50': selectedAlerts.includes(alert.id)}">
+                                <td class="p-4 text-center" @click.stop>
+                                    <input type="checkbox" :value="alert.id" v-model="selectedAlerts" class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer transition duration-150 ease-in-out">
+                                </td>
+                                <td class="p-4" @click="viewDetails(alert)">
+                                    <span :class="severityBadgeClass(alert.severity)" class="px-2.5 py-1 rounded-md text-xs font-semibold border inline-block w-20 text-center">
+                                        {{ alert.severity }}
+                                    </span>
+                                </td>
+                                <td class="p-4" @click="viewDetails(alert)">
+                                    <div class="flex items-center">
+                                        <i class="fas fa-server text-gray-400 mr-2 text-xs"></i>
+                                        <span class="font-medium text-gray-900">{{ alert.server }}</span>
+                                    </div>
+                                    <div class="text-xs text-gray-500 mt-1">{{ alert.metric }}</div>
+                                </td>
+                                <td class="p-4" @click="viewDetails(alert)">
+                                    <div class="text-sm text-gray-800 truncate max-w-md">{{ alert.message }}</div>
+                                    <div class="text-xs text-gray-500 mt-1 truncate max-w-md">Value: {{ alert.value }} (Threshold: {{ alert.threshold }})</div>
+                                </td>
+                                <td class="p-4 text-gray-500 text-sm" @click="viewDetails(alert)">
+                                    {{ formatDate(alert.time) }}
+                                </td>
+                                <td class="p-4" @click="viewDetails(alert)">
+                                    <span :class="statusBadgeClass(alert.status)" class="px-2.5 py-1 rounded-full text-xs font-medium flex items-center w-max">
+                                        <span class="w-1.5 h-1.5 rounded-full mr-2" :class="statusDotClass(alert.status)"></span>
+                                        {{ alert.status }}
+                                    </span>
+                                </td>
+                                <td class="p-4 text-right">
+                                    <button @click.stop="viewDetails(alert)" class="text-gray-400 hover:text-blue-600 p-2 rounded-full hover:bg-blue-50 transition-colors" title="View Details">
+                                        <i class="fas fa-chevron-right"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            <tr v-if="filteredAlerts.length === 0">
+                                <td colspan="7" class="p-12 text-center text-gray-500 bg-gray-50/50">
+                                    <div class="text-5xl mb-4 text-gray-300"><i class="fas fa-search"></i></div>
+                                    <p class="text-lg font-medium text-gray-600">No alerts found</p>
+                                    <p class="text-sm mt-1">Try adjusting your filters or search query.</p>
+                                    <button v-if="filters.severity || filters.status || filters.search" @click="clearFilters" class="mt-4 text-blue-600 hover:text-blue-800 text-sm font-medium">
+                                        Clear all filters
+                                    </button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Pagination -->
+                <div class="p-4 border-t border-gray-100 flex flex-col sm:flex-row justify-between items-center text-sm text-gray-600 bg-gray-50 rounded-b-lg gap-4">
+                    <div>Showing <span class="font-medium">{{ filteredAlerts.length }}</span> of <span class="font-medium">{{ alerts.length }}</span> alerts</div>
+                    <div class="flex space-x-1 shadow-sm rounded-md">
+                        <button class="px-3 py-1.5 border border-gray-300 rounded-l-md hover:bg-gray-100 disabled:opacity-50 disabled:bg-gray-50 disabled:cursor-not-allowed transition-colors bg-white flex items-center" disabled>
+                            <i class="fas fa-chevron-left text-xs mr-1"></i> Prev
+                        </button>
+                        <button class="px-3 py-1.5 border-y border-r border-gray-300 bg-blue-50 text-blue-600 font-medium z-10 relative">1</button>
+                        <button class="px-3 py-1.5 border-y border-r border-gray-300 hover:bg-gray-100 bg-white transition-colors">2</button>
+                        <button class="px-3 py-1.5 border-y border-r border-gray-300 rounded-r-md hover:bg-gray-100 transition-colors bg-white flex items-center">
+                            Next <i class="fas fa-chevron-right text-xs ml-1"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Alert Detail Modal -->
+        <div v-if="selectedAlert" class="modal fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 opacity-0 transition-opacity duration-300" :class="{'opacity-100': modalVisible}" @click.self="closeDetails">
+            <div class="bg-white rounded-xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col transform transition-transform duration-300 scale-95" :class="{'scale-100': modalVisible}">
+                <!-- Modal Header -->
+                <div class="p-6 border-b border-gray-100 flex justify-between items-start bg-slate-50">
+                    <div class="flex-1 pr-4">
+                        <div class="flex items-center gap-3 mb-2 flex-wrap">
+                            <span :class="severityBadgeClass(selectedAlert.severity)" class="px-2.5 py-1 rounded-md text-xs font-semibold border">
+                                {{ selectedAlert.severity }}
+                            </span>
+                            <span :class="statusBadgeClass(selectedAlert.status)" class="px-2.5 py-1 rounded-full text-xs font-medium flex items-center border">
+                                <span class="w-1.5 h-1.5 rounded-full mr-1.5" :class="statusDotClass(selectedAlert.status)"></span>
+                                {{ selectedAlert.status }}
+                            </span>
+                            <span class="text-sm text-gray-500 font-mono ml-2">#{{ selectedAlert.id }}</span>
+                            <span class="text-sm text-gray-500 ml-auto flex items-center">
+                                <i class="far fa-clock mr-1.5"></i> {{ formatDate(selectedAlert.time) }}
+                            </span>
+                        </div>
+                        <h2 class="text-xl font-bold text-gray-900 mt-3">{{ selectedAlert.message }}</h2>
+                    </div>
+                    <button @click="closeDetails" class="text-gray-400 hover:text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-full w-8 h-8 flex items-center justify-center transition-colors">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+
+                <!-- Modal Body -->
+                <div class="flex-1 overflow-y-auto p-6 bg-white">
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+                        <!-- Left Column: Details & Actions -->
+                        <div class="lg:col-span-1 space-y-8">
+                            <!-- Target Info -->
+                            <div>
+                                <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Target Information</h3>
+                                <div class="bg-slate-50 rounded-lg p-4 border border-gray-100 space-y-3">
+                                    <div class="flex justify-between items-center pb-2 border-b border-gray-100">
+                                        <span class="text-gray-500 text-sm">Server</span>
+                                        <span class="font-medium text-gray-900 flex items-center">
+                                            <i class="fas fa-server text-blue-400 mr-2 text-xs"></i> {{ selectedAlert.server }}
+                                        </span>
+                                    </div>
+                                    <div class="flex justify-between items-center pb-2 border-b border-gray-100">
+                                        <span class="text-gray-500 text-sm">Metric</span>
+                                        <span class="font-mono text-sm text-gray-800 bg-gray-100 px-1.5 py-0.5 rounded">{{ selectedAlert.metric }}</span>
+                                    </div>
+                                    <div class="flex justify-between items-center pb-2 border-b border-gray-100">
+                                        <span class="text-gray-500 text-sm">Condition</span>
+                                        <span class="text-sm font-medium text-gray-700">{{ selectedAlert.threshold }}</span>
+                                    </div>
+                                    <div class="flex justify-between items-center">
+                                        <span class="text-gray-500 text-sm">Trigger Value</span>
+                                        <span class="font-bold" :class="selectedAlert.severity === 'Critical' ? 'text-red-600' : (selectedAlert.severity === 'Warning' ? 'text-yellow-600' : 'text-blue-600')">
+                                            {{ selectedAlert.value }}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Actions -->
+                            <div>
+                                <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Response Actions</h3>
+                                <div class="space-y-3">
+                                    <button v-if="selectedAlert.status === 'Active'" @click="acknowledgeSingle(selectedAlert)" class="w-full bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 hover:border-blue-300 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center justify-center group">
+                                        <i class="fas fa-wrench w-5 text-center mr-2 text-blue-500 group-hover:text-blue-600"></i> Acknowledge Alert
+                                    </button>
+
+                                    <button v-if="selectedAlert.status !== 'Resolved'" @click="resolveSingle(selectedAlert)" class="w-full bg-green-600 text-white hover:bg-green-700 shadow-sm px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center justify-center">
+                                        <i class="fas fa-check-double w-5 text-center mr-2"></i> Resolve Alert
+                                    </button>
+
+                                    <div class="grid grid-cols-2 gap-3 pt-2">
+                                        <button class="col-span-1 border border-gray-200 hover:bg-gray-50 hover:border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm transition-colors flex items-center justify-center shadow-sm">
+                                            <i class="fas fa-terminal mr-2 text-gray-400"></i> SSH
+                                        </button>
+                                        <button class="col-span-1 border border-gray-200 hover:bg-gray-50 hover:border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm transition-colors flex items-center justify-center shadow-sm">
+                                            <i class="fas fa-history mr-2 text-gray-400"></i> History
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Right Column: Chart & Logs -->
+                        <div class="lg:col-span-2 space-y-6 flex flex-col h-full">
+                            <!-- Chart -->
+                            <div class="flex-1 min-h-[250px] flex flex-col">
+                                <div class="flex justify-between items-center mb-3">
+                                    <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider">Performance Metric (Last 60 mins)</h3>
+                                    <div class="flex gap-2">
+                                        <button class="text-xs px-2 py-1 bg-gray-100 hover:bg-gray-200 rounded text-gray-600 font-medium transition-colors">1h</button>
+                                        <button class="text-xs px-2 py-1 hover:bg-gray-100 rounded text-gray-500 transition-colors">6h</button>
+                                        <button class="text-xs px-2 py-1 hover:bg-gray-100 rounded text-gray-500 transition-colors">24h</button>
+                                    </div>
+                                </div>
+                                <div class="bg-white border border-gray-200 rounded-lg p-4 flex-1 shadow-sm relative">
+                                    <canvas id="metricChart"></canvas>
+                                </div>
+                            </div>
+
+                            <!-- Logs -->
+                            <div>
+                                <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Recent System Logs</h3>
+                                <div class="bg-slate-900 rounded-lg p-4 text-xs font-mono text-gray-300 h-40 overflow-y-auto space-y-2 logs-container shadow-inner border border-slate-800">
+                                    <div v-for="(log, index) in selectedAlert.logs" :key="index" class="flex hover:bg-slate-800 p-1 rounded transition-colors">
+                                        <span class="text-gray-500 w-20 shrink-0">{{ log.time }}</span>
+                                        <span class="w-16 shrink-0 font-bold"
+                                              :class="{'text-red-400': log.level === 'ERROR', 'text-yellow-400': log.level === 'WARN', 'text-blue-400': log.level === 'INFO'}">
+                                            [{{ log.level }}]
+                                        </span>
+                                        <span class="text-gray-300 break-all">{{ log.message }}</span>
+                                    </div>
+                                    <div v-if="!selectedAlert.logs || selectedAlert.logs.length === 0" class="text-gray-500 italic text-center py-4">
+                                        No logs available for this time period.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, nextTick, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                // Mock Data with more realistic entries
+                const alerts = ref([
+                    { id: 'ALT-8921', severity: 'Critical', server: 'db-prod-primary-01', message: 'CPU utilization critically high, active queries backing up', time: new Date(Date.now() - 1000 * 60 * 5).toISOString(), status: 'Active', metric: 'system.cpu.utilization', threshold: '> 95% for 5m', value: '98.5%', logs: [
+                        { time: '14:28:01', level: 'WARN', message: 'CPU utilization at 85% - entering warning threshold' },
+                        { time: '14:30:01', level: 'WARN', message: 'CPU utilization sustained at 89%, query queue depth increasing' },
+                        { time: '14:32:01', level: 'ERROR', message: 'CRITICAL: CPU utilization at 98.5% for > 5 minutes. Throttling applied.' },
+                        { time: '14:33:15', level: 'ERROR', message: 'Slow query log rate exceeded 100/sec' }
+                    ]},
+                    { id: 'ALT-8920', severity: 'Warning', server: 'web-frontend-04', message: 'Memory usage exceeding warning threshold', time: new Date(Date.now() - 1000 * 60 * 25).toISOString(), status: 'Acknowledged', metric: 'system.mem.used_percent', threshold: '> 80%', value: '82.1%', logs: [
+                        { time: '14:05:22', level: 'INFO', message: 'Garbage collection run completed, freed 200MB' },
+                        { time: '14:15:22', level: 'WARN', message: 'Memory usage exceeds 80% threshold. Current: 82.1%' },
+                        { time: '14:20:00', level: 'INFO', message: 'Admin acknowledged alert via dashboard' }
+                    ]},
+                    { id: 'ALT-8919', severity: 'Critical', server: 'api-gateway-02', message: 'Endpoint P99 latency > 2000ms affecting /v1/checkout', time: new Date(Date.now() - 1000 * 60 * 45).toISOString(), status: 'Active', metric: 'http.request.duration.p99', threshold: '> 2000ms', value: '2450ms', logs: [
+                        { time: '13:40:00', level: 'INFO', message: 'Traffic routed from gateway-01 (maintenance)' },
+                        { time: '13:44:00', level: 'WARN', message: 'Latency spike detected on /v1/checkout (1500ms)' },
+                        { time: '13:45:10', level: 'ERROR', message: 'Endpoint P99 latency breached SLA threshold (2450ms)' },
+                        { time: '13:46:00', level: 'ERROR', message: 'Circuit breaker opened for downstream auth service' }
+                    ]},
+                    { id: 'ALT-8918', severity: 'Info', server: 'worker-queue-01', message: 'Automated service restart completed successfully', time: new Date(Date.now() - 1000 * 60 * 120).toISOString(), status: 'Resolved', metric: 'service.status', threshold: 'N/A', value: 'Running', logs: [
+                        { time: '12:15:00', level: 'INFO', message: 'Initiating scheduled daily restart' },
+                        { time: '12:15:05', level: 'INFO', message: 'Draining queues...' },
+                        { time: '12:18:00', level: 'INFO', message: 'Stopping service daemon' },
+                        { time: '12:20:05', level: 'INFO', message: 'Service started successfully, accepting jobs' }
+                    ]},
+                    { id: 'ALT-8917', severity: 'Warning', server: 'storage-archive-02', message: 'Disk space /data volume < 10% remaining', time: new Date(Date.now() - 1000 * 60 * 180).toISOString(), status: 'Active', metric: 'disk.free_percent', threshold: '< 10%', value: '8.5%', logs: [
+                        { time: '10:00:00', level: 'WARN', message: 'Disk space on /data running low (8.5% free)' },
+                        { time: '10:30:00', level: 'INFO', message: 'Automated log rotation triggered' },
+                        { time: '11:00:00', level: 'WARN', message: 'Disk space still below threshold despite rotation' }
+                    ]},
+                    { id: 'ALT-8916', severity: 'Critical', server: 'redis-cache-cluster', message: 'Cluster node down, failing over', time: new Date(Date.now() - 1000 * 60 * 200).toISOString(), status: 'Resolved', metric: 'cluster.node.status', threshold: '== down', value: 'down', logs: [
+                        { time: '09:12:00', level: 'ERROR', message: 'Node redis-03 unreachable' },
+                        { time: '09:12:05', level: 'INFO', message: 'Initiating failover to redis-04' },
+                        { time: '09:13:00', level: 'INFO', message: 'Failover complete, cluster degraded but available' },
+                        { time: '09:45:00', level: 'INFO', message: 'Node redis-03 recovered and rejoined cluster' }
+                    ]}
+                ]);
+
+                const filters = ref({
+                    severity: '',
+                    status: '',
+                    search: ''
+                });
+
+                const selectedAlerts = ref([]);
+                const selectedAlert = ref(null);
+                const modalVisible = ref(false);
+                let chartInstance = null;
+
+                // Computed Properties
+                const filteredAlerts = computed(() => {
+                    return alerts.value.filter(alert => {
+                        const matchSeverity = filters.value.severity === '' || alert.severity === filters.value.severity;
+                        const matchStatus = filters.value.status === '' || alert.status === filters.value.status;
+                        const searchLower = filters.value.search.toLowerCase();
+                        const matchSearch = filters.value.search === '' ||
+                                            alert.server.toLowerCase().includes(searchLower) ||
+                                            alert.message.toLowerCase().includes(searchLower) ||
+                                            alert.id.toLowerCase().includes(searchLower);
+                        return matchSeverity && matchStatus && matchSearch;
+                    }).sort((a, b) => new Date(b.time) - new Date(a.time)); // Sort newest first
+                });
+
+                const activeAlertsCount = computed(() => {
+                    return alerts.value.filter(a => a.status === 'Active').length;
+                });
+
+                const stats = computed(() => {
+                    return {
+                        critical: alerts.value.filter(a => a.severity === 'Critical' && a.status !== 'Resolved').length,
+                        warning: alerts.value.filter(a => a.severity === 'Warning' && a.status !== 'Resolved').length,
+                        acknowledged: alerts.value.filter(a => a.status === 'Acknowledged').length,
+                        resolved: alerts.value.filter(a => a.status === 'Resolved').length
+                    };
+                });
+
+                const isAllSelected = computed(() => {
+                    return filteredAlerts.value.length > 0 && selectedAlerts.value.length === filteredAlerts.value.length;
+                });
+
+                // Methods
+                const clearFilters = () => {
+                    filters.value = { severity: '', status: '', search: '' };
+                };
+
+                const formatDate = (isoString) => {
+                    const date = new Date(isoString);
+                    const now = new Date();
+                    const diffMs = now - date;
+                    const diffMins = Math.floor(diffMs / 60000);
+                    const diffHours = Math.floor(diffMins / 60);
+
+                    // Relative time for recent events
+                    if (diffMins < 60) return `${diffMins}m ago`;
+                    if (diffHours < 24) return `${diffHours}h ${diffMins % 60}m ago`;
+
+                    // Format: Oct 26, 14:32
+                    const options = { month: 'short', day: 'numeric', hour: '2-digit', minute:'2-digit' };
+                    return date.toLocaleDateString(undefined, options);
+                };
+
+                const severityBadgeClass = (severity) => {
+                    switch(severity) {
+                        case 'Critical': return 'bg-red-50 text-red-700 border-red-200';
+                        case 'Warning': return 'bg-yellow-50 text-yellow-700 border-yellow-200';
+                        case 'Info': return 'bg-blue-50 text-blue-700 border-blue-200';
+                        default: return 'bg-gray-50 text-gray-700 border-gray-200';
+                    }
+                };
+
+                const statusBadgeClass = (status) => {
+                    switch(status) {
+                        case 'Active': return 'bg-red-50 text-red-700 border-red-100';
+                        case 'Acknowledged': return 'bg-blue-50 text-blue-700 border-blue-100';
+                        case 'Resolved': return 'bg-green-50 text-green-700 border-green-100';
+                        default: return 'bg-gray-50 text-gray-700 border-gray-100';
+                    }
+                };
+
+                const statusDotClass = (status) => {
+                    switch(status) {
+                        case 'Active': return 'bg-red-500';
+                        case 'Acknowledged': return 'bg-blue-500';
+                        case 'Resolved': return 'bg-green-500';
+                        default: return 'bg-gray-500';
+                    }
+                };
+
+                const toggleSelectAll = (event) => {
+                    if (event.target.checked) {
+                        selectedAlerts.value = filteredAlerts.value.map(a => a.id);
+                    } else {
+                        selectedAlerts.value = [];
+                    }
+                };
+
+                const acknowledgeSelected = () => {
+                    alerts.value.forEach(alert => {
+                        if (selectedAlerts.value.includes(alert.id) && alert.status === 'Active') {
+                            alert.status = 'Acknowledged';
+                        }
+                    });
+                    selectedAlerts.value = []; // Keep selection or clear? Usually better to clear after action
+                };
+
+                const resolveSelected = () => {
+                    alerts.value.forEach(alert => {
+                        if (selectedAlerts.value.includes(alert.id) && alert.status !== 'Resolved') {
+                            alert.status = 'Resolved';
+                        }
+                    });
+                    selectedAlerts.value = [];
+                };
+
+                const acknowledgeSingle = (alert) => {
+                    const index = alerts.value.findIndex(a => a.id === alert.id);
+                    if (index !== -1) alerts.value[index].status = 'Acknowledged';
+                };
+
+                const resolveSingle = (alert) => {
+                    const index = alerts.value.findIndex(a => a.id === alert.id);
+                    if (index !== -1) alerts.value[index].status = 'Resolved';
+                };
+
+                const viewDetails = (alert) => {
+                    selectedAlert.value = alert;
+                    // Small delay to allow DOM to render v-if before applying opacity/transform classes
+                    setTimeout(() => {
+                        modalVisible.value = true;
+                    }, 10);
+
+                    nextTick(() => {
+                        renderChart();
+                    });
+                };
+
+                const closeDetails = () => {
+                    modalVisible.value = false;
+                    // Wait for transition to finish before removing from DOM
+                    setTimeout(() => {
+                        selectedAlert.value = null;
+                        if (chartInstance) {
+                            chartInstance.destroy();
+                            chartInstance = null;
+                        }
+                    }, 300);
+                };
+
+                const renderChart = () => {
+                    const ctx = document.getElementById('metricChart');
+                    if (!ctx) return;
+
+                    if (chartInstance) {
+                        chartInstance.destroy();
+                    }
+
+                    // Generate realistic looking data based on severity
+                    const dataPoints = 60;
+                    const labels = Array.from({length: dataPoints}, (_, i) => `-${dataPoints-i}m`);
+                    let data = [];
+
+                    let baseValue, volatility;
+                    if (selectedAlert.value.severity === 'Critical') {
+                        baseValue = 75; volatility = 10;
+                    } else if (selectedAlert.value.severity === 'Warning') {
+                        baseValue = 60; volatility = 15;
+                    } else {
+                        baseValue = 30; volatility = 5;
+                    }
+
+                    // Generate a trend that leads up to the alert
+                    let currentVal = baseValue - 20;
+                    for (let i = 0; i < dataPoints; i++) {
+                        // Random walk
+                        currentVal += (Math.random() - 0.5) * volatility;
+
+                        // Enforce bounds
+                        if (currentVal < 0) currentVal = 0;
+                        if (currentVal > 100 && selectedAlert.value.metric.includes('percent')) currentVal = 100;
+
+                        // Create the event spike near the end
+                        if (i > dataPoints - 10) {
+                            if (selectedAlert.value.severity === 'Critical') {
+                                currentVal += 5; // Ramp up rapidly
+                                if(currentVal > 98) currentVal = 98.5 + Math.random();
+                            } else if (selectedAlert.value.severity === 'Warning') {
+                                currentVal += 2;
+                            }
+                        }
+
+                        // If it's a resolved alert, drop it back down at the very end
+                        if (selectedAlert.value.status === 'Resolved' && i > dataPoints - 3) {
+                            currentVal = baseValue - 30;
+                        }
+
+                        data.push(currentVal.toFixed(1));
+                    }
+
+                    // Theme colors based on severity
+                    let colorMain, colorBg;
+                    if (selectedAlert.value.severity === 'Critical') {
+                        colorMain = '#dc2626'; // text-red-600
+                        colorBg = 'rgba(220, 38, 38, 0.1)';
+                    } else if (selectedAlert.value.severity === 'Warning') {
+                        colorMain = '#d97706'; // text-yellow-600
+                        colorBg = 'rgba(217, 119, 6, 0.1)';
+                    } else {
+                        colorMain = '#2563eb'; // text-blue-600
+                        colorBg = 'rgba(37, 99, 235, 0.1)';
+                    }
+
+                    // Parse threshold line value if possible
+                    let thresholdLine = null;
+                    const match = selectedAlert.value.threshold.match(/\d+/);
+                    if (match) {
+                        thresholdLine = parseInt(match[0]);
+                    }
+
+                    chartInstance = new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            labels: labels,
+                            datasets: [{
+                                label: selectedAlert.value.metric,
+                                data: data,
+                                borderColor: colorMain,
+                                backgroundColor: colorBg,
+                                borderWidth: 2,
+                                fill: true,
+                                tension: 0.3, // Smoother curve
+                                pointRadius: 0,
+                                pointHoverRadius: 4,
+                                pointHoverBackgroundColor: colorMain
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: { display: false },
+                                tooltip: {
+                                    mode: 'index',
+                                    intersect: false,
+                                    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                                    titleFont: { size: 11 },
+                                    bodyFont: { size: 13, weight: 'bold' },
+                                    padding: 10,
+                                    displayColors: false,
+                                    callbacks: {
+                                        label: function(context) {
+                                            return `${context.parsed.y} ${selectedAlert.value.metric.includes('duration') ? 'ms' : '%'}`;
+                                        }
+                                    }
+                                }
+                            },
+                            scales: {
+                                x: {
+                                    grid: { display: false, drawBorder: false },
+                                    ticks: { maxTicksLimit: 6, font: { size: 10 }, color: '#94a3b8' }
+                                },
+                                y: {
+                                    beginAtZero: true,
+                                    grid: { color: '#f1f5f9', drawBorder: false },
+                                    ticks: { font: { size: 10 }, color: '#94a3b8' }
+                                }
+                            },
+                            interaction: {
+                                mode: 'nearest',
+                                axis: 'x',
+                                intersect: false
+                            }
+                        },
+                        // Custom plugin for threshold line (since we can't use chartjs-plugin-annotation easily via basic CDN)
+                        plugins: [{
+                            id: 'thresholdLine',
+                            beforeDraw: (chart) => {
+                                if (thresholdLine) {
+                                    const { ctx, chartArea: { top, right, bottom, left }, scales: { y } } = chart;
+                                    const yPos = y.getPixelForValue(thresholdLine);
+
+                                    // Only draw if line is within chart area
+                                    if(yPos >= top && yPos <= bottom) {
+                                        ctx.save();
+                                        ctx.beginPath();
+                                        ctx.strokeStyle = 'rgba(239, 68, 68, 0.5)'; // red-500 with opacity
+                                        ctx.lineWidth = 1;
+                                        ctx.setLineDash([5, 5]);
+                                        ctx.moveTo(left, yPos);
+                                        ctx.lineTo(right, yPos);
+                                        ctx.stroke();
+                                        ctx.restore();
+                                    }
+                                }
+                            }
+                        }]
+                    });
+                };
+
+                // Add escape key listener for modal
+                onMounted(() => {
+                    document.addEventListener('keydown', (e) => {
+                        if (e.key === 'Escape' && selectedAlert.value) {
+                            closeDetails();
+                        }
+                    });
+                });
+
+                return {
+                    alerts,
+                    filters,
+                    filteredAlerts,
+                    selectedAlerts,
+                    selectedAlert,
+                    modalVisible,
+                    activeAlertsCount,
+                    stats,
+                    isAllSelected,
+                    formatDate,
+                    clearFilters,
+                    severityBadgeClass,
+                    statusBadgeClass,
+                    statusDotClass,
+                    toggleSelectAll,
+                    acknowledgeSelected,
+                    resolveSelected,
+                    acknowledgeSingle,
+                    resolveSingle,
+                    viewDetails,
+                    closeDetails
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pipe Puzzle</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface2: #21262d;
+      --border: #30363d;
+      --accent: #58a6ff;
+      --accent2: #3fb950;
+      --accent3: #f78166;
+      --text: #c9d1d9;
+      --text-dim: #8b949e;
+      --pipe-empty: #30363d;
+      --pipe-flow: #58a6ff;
+      --pipe-done: #3fb950;
+      --pipe-source: #f0a31a;
+      --pipe-sink: #d2a8ff;
+      --cell-size: 72px;
+      --pipe-w: 14px;
+      --anim-dur: 0.25s;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* ── Header ── */
+    header {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 24px 10px;
+      gap: 12px;
+    }
+    .logo {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .header-actions { display: flex; gap: 10px; align-items: center; }
+
+    /* ── Buttons ── */
+    button {
+      cursor: pointer;
+      border: none;
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      border-radius: 8px;
+      padding: 7px 14px;
+      transition: background 0.15s, transform 0.1s;
+      display: flex; align-items: center; gap: 6px;
+    }
+    button:active { transform: scale(0.96); }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #0d1117;
+    }
+    .btn-primary:hover { background: #79baff; }
+
+    .btn-ghost {
+      background: var(--surface2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { background: #2d333b; }
+
+    .btn-icon { padding: 7px 10px; font-size: 1rem; }
+
+    /* ── Score & Info Bar ── */
+    .info-bar {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      gap: 12px;
+      padding: 0 24px 14px;
+      flex-wrap: wrap;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 18px;
+      display: flex;
+      flex-direction: column;
+      min-width: 100px;
+    }
+    .stat-label { font-size: 0.7rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+    .stat-value { font-size: 1.4rem; font-weight: 700; color: var(--text); margin-top: 2px; }
+    .stat-value.green { color: var(--accent2); }
+    .stat-value.blue  { color: var(--accent); }
+
+    /* ── Toolbar ── */
+    .toolbar {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      gap: 10px;
+      padding: 0 24px 16px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .toolbar-sep { flex: 1; }
+
+    .speed-toggle {
+      display: flex;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .speed-toggle button {
+      background: none;
+      border: none;
+      border-radius: 0;
+      padding: 7px 12px;
+      color: var(--text-dim);
+      font-size: 0.8rem;
+    }
+    .speed-toggle button.active {
+      background: var(--accent);
+      color: #0d1117;
+    }
+
+    /* ── Game Board ── */
+    .board-wrap {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      justify-content: center;
+      padding: 0 24px 24px;
+    }
+    .board {
+      display: grid;
+      gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    /* ── Cells ── */
+    .cell {
+      width: var(--cell-size);
+      height: var(--cell-size);
+      position: relative;
+      background: var(--surface2);
+      border-radius: 8px;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.12s;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .cell:hover { background: #2d333b; }
+    .cell.source { background: #271d0a; border: 1px solid #f0a31a55; }
+    .cell.sink   { background: #1a0f2a; border: 1px solid #d2a8ff55; }
+    .cell.locked { cursor: default; }
+
+    /* Pipe SVG fills the cell */
+    .cell svg {
+      width: 100%; height: 100%;
+      position: absolute; top: 0; left: 0;
+      pointer-events: none;
+    }
+
+    /* rotate animation */
+    .cell.rotating svg {
+      animation: spin var(--anim-dur) ease-out forwards;
+    }
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(90deg); }
+    }
+
+    /* flow glow */
+    .cell.flowing .pipe-segment {
+      filter: drop-shadow(0 0 5px var(--pipe-flow));
+    }
+    .cell.done .pipe-segment {
+      filter: drop-shadow(0 0 5px var(--pipe-done));
+    }
+
+    /* ── Toast ── */
+    #toast {
+      position: fixed;
+      bottom: 32px; left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 22px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      pointer-events: none;
+      transition: transform 0.3s, opacity 0.3s;
+      opacity: 0;
+      z-index: 999;
+    }
+    #toast.show {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+    }
+
+    /* ── Win Banner ── */
+    #win-banner {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: #0009;
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+    }
+    #win-banner.show { display: flex; }
+    .win-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 40px 48px;
+      text-align: center;
+      max-width: 400px;
+      width: 90%;
+      animation: popIn 0.35s cubic-bezier(0.34,1.56,0.64,1) forwards;
+    }
+    @keyframes popIn {
+      from { transform: scale(0.7); opacity: 0; }
+      to   { transform: scale(1);   opacity: 1; }
+    }
+    .win-card h2 { font-size: 2rem; margin-bottom: 8px; }
+    .win-card .win-sub { color: var(--text-dim); margin-bottom: 24px; font-size: 0.95rem; }
+    .win-stats { display: flex; gap: 20px; justify-content: center; margin-bottom: 28px; flex-wrap: wrap; }
+    .win-stat { display: flex; flex-direction: column; }
+    .win-stat-label { font-size: 0.7rem; color: var(--text-dim); text-transform: uppercase; }
+    .win-stat-value { font-size: 1.6rem; font-weight: 700; color: var(--accent2); }
+    .win-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+
+    /* ── Difficulty selector ── */
+    .diff-group {
+      display: flex;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .diff-group button {
+      background: none;
+      border: none;
+      border-radius: 0;
+      padding: 7px 13px;
+      color: var(--text-dim);
+      font-size: 0.8rem;
+    }
+    .diff-group button.active {
+      background: var(--accent2);
+      color: #0d1117;
+    }
+
+    /* ── Legend ── */
+    .legend {
+      display: flex; gap: 14px; align-items: center;
+      font-size: 0.75rem; color: var(--text-dim);
+      flex-wrap: wrap;
+    }
+    .legend-item { display: flex; align-items: center; gap: 5px; }
+    .legend-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+    }
+
+    @media (max-width: 540px) {
+      :root { --cell-size: 56px; --pipe-w: 11px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ── -->
+<header>
+  <div class="logo">&#x25C9; PipePuzzle</div>
+  <div class="header-actions">
+    <button class="btn-ghost btn-icon" id="btn-share" title="Share">&#x1F4E4; Share</button>
+    <button class="btn-primary" id="btn-new">New Game</button>
+  </div>
+</header>
+
+<!-- ── Stats ── -->
+<div class="info-bar">
+  <div class="stat-card">
+    <div class="stat-label">Score</div>
+    <div class="stat-value blue" id="score">0</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Moves</div>
+    <div class="stat-value" id="moves">0</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Connected</div>
+    <div class="stat-value green" id="connected">0 / 0</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Time</div>
+    <div class="stat-value" id="timer">0:00</div>
+  </div>
+</div>
+
+<!-- ── Toolbar ── -->
+<div class="toolbar">
+  <div class="diff-group">
+    <button data-diff="small" class="active">4×4</button>
+    <button data-diff="medium">6×6</button>
+    <button data-diff="large">8×8</button>
+  </div>
+
+  <div class="speed-toggle">
+    <button data-speed="slow">Slow</button>
+    <button data-speed="normal" class="active">Normal</button>
+    <button data-speed="fast">Fast</button>
+  </div>
+
+  <div class="toolbar-sep"></div>
+
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot" style="background:#f0a31a"></div> Source</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#d2a8ff"></div> Sink</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#58a6ff"></div> Flowing</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#3fb950"></div> Connected</div>
+  </div>
+</div>
+
+<!-- ── Board ── -->
+<div class="board-wrap">
+  <div class="board" id="board"></div>
+</div>
+
+<!-- ── Win Banner ── -->
+<div id="win-banner">
+  <div class="win-card">
+    <h2>&#x1F389; Solved!</h2>
+    <div class="win-sub">All pipes connected successfully!</div>
+    <div class="win-stats">
+      <div class="win-stat">
+        <div class="win-stat-label">Final Score</div>
+        <div class="win-stat-value" id="win-score">0</div>
+      </div>
+      <div class="win-stat">
+        <div class="win-stat-label">Moves</div>
+        <div class="win-stat-value" id="win-moves">0</div>
+      </div>
+      <div class="win-stat">
+        <div class="win-stat-label">Time</div>
+        <div class="win-stat-value" id="win-time">0:00</div>
+      </div>
+    </div>
+    <div class="win-actions">
+      <button class="btn-ghost" id="win-share">&#x1F4E4; Share</button>
+      <button class="btn-primary" id="win-new">Play Again</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Toast ── -->
+<div id="toast"></div>
+
+<script>
+/* ═══════════════════════════════════════════════════════
+   PIPE PUZZLE — Pure Vanilla JS
+   ═══════════════════════════════════════════════════════ */
+
+// ── Constants ──────────────────────────────────────────
+const PIPE_NONE = 0;
+// Bit flags: N=1, E=2, S=4, W=8
+const N=1, E=2, S=4, W=8;
+
+// Pipe shapes: [openings bitmask, label]
+const SHAPES = {
+  STRAIGHT_NS: N|S,
+  STRAIGHT_EW: E|W,
+  CORNER_NE:   N|E,
+  CORNER_ES:   E|S,
+  CORNER_SW:   S|W,
+  CORNER_WN:   W|N,
+  TEE_NES:     N|E|S,
+  TEE_ESW:     E|S|W,
+  TEE_SWN:     S|W|N,
+  TEE_WNE:     W|N|E,
+  CROSS:       N|E|S|W,
+};
+
+const ALL_SHAPES = Object.values(SHAPES);
+
+// Rotation: rotate 90° CW → N->E, E->S, S->W, W->N
+function rotateMask(mask) {
+  let r = 0;
+  if (mask & N) r |= E;
+  if (mask & E) r |= S;
+  if (mask & S) r |= W;
+  if (mask & W) r |= N;
+  return r;
+}
+
+// Opposite direction
+function opp(dir) {
+  if (dir === N) return S;
+  if (dir === S) return N;
+  if (dir === E) return W;
+  if (dir === W) return E;
+}
+
+// Direction deltas [dr, dc]
+const DIR_DELTA = { [N]:[-1,0], [E]:[0,1], [S]:[1,0], [W]:[0,-1] };
+
+// ── State ──────────────────────────────────────────────
+let ROWS = 4, COLS = 4;
+let grid = [];          // grid[r][c] = { mask, rotations, isSource, isSink }
+let score = 0;
+let moves = 0;
+let startTime = null;
+let timerInt = null;
+let animDurMs = 250;
+let solved = false;
+let rotating = new Set(); // cells currently animating
+
+// ── Puzzle Generation ──────────────────────────────────
+function generatePuzzle(rows, cols) {
+  // 1. Create a spanning tree of pipes via random walk
+  const cells = Array.from({length: rows}, () =>
+    Array.from({length: cols}, () => ({ connections: 0, isSource: false, isSink: false }))
+  );
+
+  // BFS-based maze generation (Prim's algorithm variant)
+  const visited = Array.from({length: rows}, () => Array(cols).fill(false));
+  const walls = []; // walls between cells
+
+  // pick random start
+  const sr = randInt(0, rows-1), sc = randInt(0, cols-1);
+  visited[sr][sc] = true;
+
+  function addWalls(r, c) {
+    const dirs = [N, E, S, W];
+    for (const d of dirs) {
+      const [dr, dc] = DIR_DELTA[d];
+      const nr = r + dr, nc = c + dc;
+      if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && !visited[nr][nc]) {
+        walls.push({ r, c, d, nr, nc });
+      }
+    }
+  }
+  addWalls(sr, sc);
+
+  while (walls.length > 0) {
+    const idx = randInt(0, walls.length - 1);
+    const w = walls.splice(idx, 1)[0];
+    if (!visited[w.nr][w.nc]) {
+      visited[w.nr][w.nc] = true;
+      // connect the two cells
+      cells[w.r][w.c].connections |= w.d;
+      cells[w.nr][w.nc].connections |= opp(w.d);
+      addWalls(w.nr, w.nc);
+    }
+  }
+
+  // 2. Pick source and sink (leaves preferred for sink, source = random)
+  const leaves = [];
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++)
+      if (popcount(cells[r][c].connections) === 1) leaves.push([r,c]);
+
+  shuffle(leaves);
+  const [srcR, srcC] = leaves[0] || [0, 0];
+  const [snkR, snkC] = leaves[leaves.length - 1] || [rows-1, cols-1];
+  cells[srcR][srcC].isSource = true;
+  cells[snkR][snkC].isSink   = true;
+
+  // 3. Build grid with shuffled rotations
+  const result = [];
+  for (let r = 0; r < rows; r++) {
+    result[r] = [];
+    for (let c = 0; c < cols; c++) {
+      const mask = cells[r][c].connections;
+      // Randomly rotate the cell (store how many extra rotations needed to get back)
+      const rotCount = randInt(0, 3);
+      let rotatedMask = mask;
+      for (let i = 0; i < rotCount; i++) rotatedMask = rotateMask(rotatedMask);
+      result[r][c] = {
+        mask: rotatedMask,         // current orientation
+        solution: mask,            // solved orientation
+        isSource: cells[r][c].isSource,
+        isSink:   cells[r][c].isSink,
+        rotations: 0               // total rotations applied by player
+      };
+    }
+  }
+  return result;
+}
+
+function popcount(n) {
+  let c = 0;
+  while (n) { c += n & 1; n >>= 1; }
+  return c;
+}
+function randInt(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = randInt(0, i);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+// ── Flow Computation ───────────────────────────────────
+function computeFlow() {
+  // BFS from source; a connection exists if both sides agree
+  const flow = Array.from({length: ROWS}, () => Array(COLS).fill(false));
+  let srcR = -1, srcC = -1;
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++)
+      if (grid[r][c].isSource) { srcR = r; srcC = c; }
+
+  if (srcR < 0) return flow;
+
+  const queue = [[srcR, srcC]];
+  flow[srcR][srcC] = true;
+
+  while (queue.length) {
+    const [r, c] = queue.shift();
+    const mask = grid[r][c].mask;
+    for (const d of [N, E, S, W]) {
+      if (!(mask & d)) continue;
+      const [dr, dc] = DIR_DELTA[d];
+      const nr = r + dr, nc = c + dc;
+      if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+      if (flow[nr][nc]) continue;
+      // Neighbor must connect back
+      if (grid[nr][nc].mask & opp(d)) {
+        flow[nr][nc] = true;
+        queue.push([nr, nc]);
+      }
+    }
+  }
+  return flow;
+}
+
+// ── SVG Pipe Drawing ───────────────────────────────────
+const CS = 72; // coordinate space (independent of CSS var)
+const hw = 8;  // half pipe-width in coord units
+
+function pipePath(mask) {
+  // Center of cell
+  const cx = CS / 2, cy = CS / 2;
+  // Endpoints for each direction
+  const ends = {
+    [N]: { x: cx, y: 0 },
+    [E]: { x: CS, y: cy },
+    [S]: { x: cx, y: CS },
+    [W]: { x: 0, y: cy },
+  };
+  const bits = [N,E,S,W].filter(d => mask & d);
+  if (bits.length === 0) return '';
+
+  let d = '';
+
+  if (bits.length === 2) {
+    const [a, b] = bits;
+    const ea = ends[a], eb = ends[b];
+    // Straight
+    if ((a === N && b === S) || (a === E && b === W)) {
+      // draw two parallel lines
+      if (a === N && b === S) {
+        d = `M${cx-hw},0 L${cx-hw},${CS} L${cx+hw},${CS} L${cx+hw},0 Z`;
+      } else {
+        d = `M0,${cy-hw} L${CS},${cy-hw} L${CS},${cy+hw} L0,${cy+hw} Z`;
+      }
+    } else {
+      // Corner: use arc
+      d = cornerPath(a, b, cx, cy, hw, CS);
+    }
+  } else if (bits.length === 3) {
+    // T-shape: center square + 3 arms
+    d = tPath(bits, cx, cy, hw, CS);
+  } else if (bits.length === 4) {
+    // Cross: center square + 4 arms
+    d = `M${cx-hw},0 L${cx-hw},${CS} L${cx+hw},${CS} L${cx+hw},0 Z
+         M0,${cy-hw} L${CS},${cy-hw} L${CS},${cy+hw} L0,${cy+hw} Z`;
+  } else {
+    // Single dead end: cap
+    const [a] = bits;
+    const ea = ends[a];
+    if (a === N) d = `M${cx-hw},${cy} L${cx-hw},0 L${cx+hw},0 L${cx+hw},${cy} Z`;
+    if (a === S) d = `M${cx-hw},${cy} L${cx-hw},${CS} L${cx+hw},${CS} L${cx+hw},${cy} Z`;
+    if (a === E) d = `M${cx},${cy-hw} L${CS},${cy-hw} L${CS},${cy+hw} L${cx},${cy+hw} Z`;
+    if (a === W) d = `M${cx},${cy-hw} L0,${cy-hw} L0,${cy+hw} L${cx},${cy+hw} Z`;
+  }
+  return d;
+}
+
+function cornerPath(a, b, cx, cy, hw, sz) {
+  // Determine corner quadrant
+  // Outer arc center is at the corner of the cell
+  const corners = {
+    [`${N},${E}`]: { ox: sz, oy: 0 },
+    [`${E},${N}`]: { ox: sz, oy: 0 },
+    [`${E},${S}`]: { ox: sz, oy: sz },
+    [`${S},${E}`]: { ox: sz, oy: sz },
+    [`${S},${W}`]: { ox: 0,  oy: sz },
+    [`${W},${S}`]: { ox: 0,  oy: sz },
+    [`${W},${N}`]: { ox: 0,  oy: 0 },
+    [`${N},${W}`]: { ox: 0,  oy: 0 },
+  };
+  const key = `${a},${b}`;
+  const { ox, oy } = corners[key] || { ox: sz/2, oy: sz/2 };
+
+  // Outer radius = distance from corner to pipe edge
+  const R_out = Math.hypot(cx - ox, cy - oy) + hw;
+  const R_in  = Math.max(Math.hypot(cx - ox, cy - oy) - hw, 2);
+
+  // Draw arc from one arm to other
+  // We'll use path arcs. Find start/end on the two pipe edges.
+  // Simpler: just use SVG arc
+  // Compute angle from corner to cell center
+  const angle = Math.atan2(cy - oy, cx - ox); // rad
+
+  // The two arms go perpendicular to the radius at the pipe edges
+  // Use rect approach: fill the corner region
+  // Clip path trick: just draw a fat arc
+  function ptOnCircle(cx, cy, r, angle) {
+    return [cx + r * Math.cos(angle), cy + r * Math.sin(angle)];
+  }
+
+  // arm endpoints on the edge of the cell
+  const armEnds = {
+    [N]: [[cx-hw, 0], [cx+hw, 0]],
+    [S]: [[cx+hw, sz], [cx-hw, sz]],
+    [E]: [[sz, cy-hw], [sz, cy+hw]],
+    [W]: [[0, cy+hw], [0, cy-hw]],
+  };
+
+  const [startL, startR] = armEnds[a];
+  const [endL,   endR  ] = armEnds[b];
+
+  // Build the corner polygon: arm A left → arc → arm B right → center square → back
+  // We'll approximate arc with a quadratic bezier through the corner
+  const bx = ox === 0 ? hw : sz - hw;
+  const by = oy === 0 ? hw : sz - hw;
+
+  return `M${startL[0]},${startL[1]}
+          Q${ox},${oy} ${endR[0]},${endR[1]}
+          L${endL[0]},${endL[1]}
+          Q${bx},${by} ${startR[0]},${startR[1]} Z`;
+}
+
+function tPath(bits, cx, cy, hw, sz) {
+  // Center rect + 3 arms
+  let d = `M${cx-hw},${cy-hw} L${cx+hw},${cy-hw} L${cx+hw},${cy+hw} L${cx-hw},${cy+hw} Z`;
+  for (const b of bits) {
+    if (b === N) d += ` M${cx-hw},${cy} L${cx-hw},0 L${cx+hw},0 L${cx+hw},${cy} Z`;
+    if (b === S) d += ` M${cx-hw},${cy} L${cx-hw},${sz} L${cx+hw},${sz} L${cx+hw},${cy} Z`;
+    if (b === E) d += ` M${cx},${cy-hw} L${sz},${cy-hw} L${sz},${cy+hw} L${cx},${cy+hw} Z`;
+    if (b === W) d += ` M${cx},${cy-hw} L0,${cy-hw} L0,${cy+hw} L${cx},${cy+hw} Z`;
+  }
+  return d;
+}
+
+// ── Render ─────────────────────────────────────────────
+function buildBoard() {
+  const board = document.getElementById('board');
+  board.style.gridTemplateColumns = `repeat(${COLS}, var(--cell-size))`;
+  board.style.gridTemplateRows    = `repeat(${ROWS}, var(--cell-size))`;
+  board.innerHTML = '';
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.r = r;
+      cell.dataset.c = c;
+      if (grid[r][c].isSource) cell.classList.add('source');
+      if (grid[r][c].isSink)   cell.classList.add('sink');
+      cell.addEventListener('click', onCellClick);
+      board.appendChild(cell);
+    }
+  }
+  updateRender();
+}
+
+function cellEl(r, c) {
+  return document.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);
+}
+
+function updateRender() {
+  const flow = computeFlow();
+  let connectedCount = 0;
+  let sinkConnected = false;
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const el = cellEl(r, c);
+      if (!el) continue;
+      const { mask, isSource, isSink } = grid[r][c];
+      const isFlowing = flow[r][c];
+      if (isFlowing) connectedCount++;
+      if (isSink && isFlowing) sinkConnected = true;
+
+      el.classList.toggle('flowing', isFlowing);
+      el.classList.toggle('done', isFlowing && isSink);
+
+      // Draw pipe SVG
+      const path = pipePath(mask);
+      const color = isFlowing
+        ? (isSink ? 'var(--pipe-sink)' : isSource ? 'var(--pipe-source)' : 'var(--pipe-flow)')
+        : 'var(--pipe-empty)';
+
+      const center = CS / 2;
+      // Source/sink icons
+      let icon = '';
+      if (isSource) {
+        icon = `<circle cx="${center}" cy="${center}" r="6" fill="var(--pipe-source)" opacity="0.9"/>`;
+      } else if (isSink) {
+        icon = `<circle cx="${center}" cy="${center}" r="6" fill="var(--pipe-sink)" opacity="0.9"/>`;
+      }
+
+      el.innerHTML = `<svg viewBox="0 0 ${CS} ${CS}" xmlns="http://www.w3.org/2000/svg">
+        ${path ? `<path class="pipe-segment" d="${path}" fill="${color}" />` : ''}
+        ${icon}
+      </svg>`;
+    }
+  }
+
+  // Update stats
+  document.getElementById('connected').textContent = `${connectedCount} / ${ROWS*COLS}`;
+
+  const newScore = computeScore(connectedCount);
+  score = newScore;
+  document.getElementById('score').textContent = score;
+
+  if (sinkConnected && !solved) {
+    solved = true;
+    setTimeout(showWin, 400);
+  }
+}
+
+function computeScore(connected) {
+  if (!startTime) return 0;
+  const elapsed = (Date.now() - startTime) / 1000;
+  const baseScore = connected * 100;
+  const movePenalty = moves * 10;
+  const timeBonus = Math.max(0, Math.floor(500 - elapsed * 2));
+  return Math.max(0, baseScore - movePenalty + timeBonus);
+}
+
+// ── Interaction ────────────────────────────────────────
+function onCellClick(e) {
+  if (solved) return;
+  const r = +e.currentTarget.dataset.r;
+  const c = +e.currentTarget.dataset.c;
+  rotateCell(r, c, true);
+}
+
+function rotateCell(r, c, isPlayer) {
+  if (rotating.has(`${r},${c}`)) return;
+  const el = cellEl(r, c);
+  if (!el) return;
+
+  // Rotate mask
+  grid[r][c].mask = rotateMask(grid[r][c].mask);
+  grid[r][c].rotations++;
+
+  if (isPlayer) {
+    moves++;
+    document.getElementById('moves').textContent = moves;
+    if (!startTime) {
+      startTime = Date.now();
+      startTimer();
+    }
+  }
+
+  // Animation
+  rotating.add(`${r},${c}`);
+  el.classList.add('rotating');
+  setTimeout(() => {
+    el.classList.remove('rotating');
+    rotating.delete(`${r},${c}`);
+    updateRender();
+    // Chain propagation: check neighbors that now connect
+    if (isPlayer) chainPropagate(r, c);
+  }, animDurMs);
+
+  // Optimistic partial render (color only)
+  updateRender();
+}
+
+function chainPropagate(r, c) {
+  // If after rotation a neighbor is now "almost" connected (connects back), give a subtle highlight
+  // We do a light chain: if a neighbor is now fully connected on both sides, rotate it too?
+  // For this game: chain propagation means we check if any connected neighbor
+  // pipe is now aligned and send a pulse animation
+  const flow = computeFlow();
+  for (const d of [N, E, S, W]) {
+    if (!(grid[r][c].mask & d)) continue;
+    const [dr, dc] = DIR_DELTA[d];
+    const nr = r + dr, nc = c + dc;
+    if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+    if (flow[nr][nc]) {
+      // Pulse the neighbor
+      const nel = cellEl(nr, nc);
+      if (nel) {
+        nel.style.transition = 'background 0.1s';
+        nel.style.background = '#1c3a5a';
+        setTimeout(() => { nel.style.background = ''; nel.style.transition = ''; }, 300);
+      }
+    }
+  }
+}
+
+// ── Timer ──────────────────────────────────────────────
+function startTimer() {
+  clearInterval(timerInt);
+  timerInt = setInterval(() => {
+    const elapsed = Math.floor((Date.now() - startTime) / 1000);
+    const m = Math.floor(elapsed / 60);
+    const s = elapsed % 60;
+    document.getElementById('timer').textContent = `${m}:${s.toString().padStart(2,'0')}`;
+  }, 500);
+}
+
+function stopTimer() { clearInterval(timerInt); }
+
+// ── Win ────────────────────────────────────────────────
+function showWin() {
+  stopTimer();
+  const elapsed = startTime ? Math.floor((Date.now() - startTime) / 1000) : 0;
+  const m = Math.floor(elapsed / 60);
+  const s = elapsed % 60;
+  const timeStr = `${m}:${s.toString().padStart(2,'0')}`;
+
+  document.getElementById('win-score').textContent = score;
+  document.getElementById('win-moves').textContent = moves;
+  document.getElementById('win-time').textContent  = timeStr;
+  document.getElementById('win-banner').classList.add('show');
+}
+
+// ── New Game ───────────────────────────────────────────
+function newGame() {
+  solved = false;
+  moves = 0;
+  score = 0;
+  startTime = null;
+  stopTimer();
+  rotating.clear();
+
+  document.getElementById('score').textContent = '0';
+  document.getElementById('moves').textContent = '0';
+  document.getElementById('timer').textContent = '0:00';
+  document.getElementById('win-banner').classList.remove('show');
+
+  grid = generatePuzzle(ROWS, COLS);
+  buildBoard();
+}
+
+// ── Share ──────────────────────────────────────────────
+function doShare() {
+  const elapsed = startTime ? Math.floor((Date.now() - startTime) / 1000) : 0;
+  const m = Math.floor(elapsed / 60);
+  const s = elapsed % 60;
+  const text = `🔧 Pipe Puzzle | Score: ${score} | Moves: ${moves} | Time: ${m}:${s.toString().padStart(2,'0')} | ${COLS}×${ROWS} grid`;
+  if (navigator.share) {
+    navigator.share({ title: 'Pipe Puzzle', text }).catch(() => {});
+  } else {
+    navigator.clipboard.writeText(text).then(() => showToast('Result copied to clipboard!')).catch(() => showToast('Could not copy!'));
+  }
+}
+
+// ── Toast ──────────────────────────────────────────────
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// ── UI Event Wiring ────────────────────────────────────
+document.getElementById('btn-new').addEventListener('click', newGame);
+document.getElementById('btn-share').addEventListener('click', doShare);
+document.getElementById('win-new').addEventListener('click', newGame);
+document.getElementById('win-share').addEventListener('click', doShare);
+document.getElementById('win-banner').addEventListener('click', e => {
+  if (e.target === document.getElementById('win-banner')) newGame();
+});
+
+// Difficulty
+document.querySelectorAll('.diff-group button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.diff-group button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const d = btn.dataset.diff;
+    if (d === 'small')  { ROWS = 4; COLS = 4; }
+    if (d === 'medium') { ROWS = 6; COLS = 6; }
+    if (d === 'large')  { ROWS = 8; COLS = 8; }
+    newGame();
+  });
+});
+
+// Speed toggle
+const speedMap = { slow: 500, normal: 250, fast: 80 };
+document.querySelectorAll('.speed-toggle button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.speed-toggle button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    animDurMs = speedMap[btn.dataset.speed];
+    document.documentElement.style.setProperty('--anim-dur', animDurMs + 'ms');
+  });
+});
+
+// ── Keyboard support ───────────────────────────────────
+let focusR = 0, focusC = 0;
+document.addEventListener('keydown', e => {
+  const moves_map = {
+    ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1],
+    w: [-1, 0], s: [1, 0], a: [0, -1], d: [0, 1],
+  };
+  if (moves_map[e.key]) {
+    e.preventDefault();
+    const [dr, dc] = moves_map[e.key];
+    focusR = Math.max(0, Math.min(ROWS-1, focusR + dr));
+    focusC = Math.max(0, Math.min(COLS-1, focusC + dc));
+    cellEl(focusR, focusC)?.focus({ preventScroll: true });
+  } else if (e.key === ' ' || e.key === 'Enter') {
+    e.preventDefault();
+    if (!solved) rotateCell(focusR, focusC, true);
+  }
+});
+
+// Tab focus for cells
+document.getElementById('board').addEventListener('focusin', e => {
+  const cell = e.target.closest('.cell');
+  if (cell) { focusR = +cell.dataset.r; focusC = +cell.dataset.c; }
+});
+
+// ── Boot ───────────────────────────────────────────────
+newGame();
+</script>
+</body>
+</html>

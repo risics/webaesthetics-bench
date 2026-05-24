@@ -1,0 +1,1519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VastAPI Buyer — GPU 资源管理</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
+<style>
+  :root {
+    --bg-0: #0d0f14;
+    --bg-1: #13161e;
+    --bg-2: #1a1e2a;
+    --bg-3: #1f2435;
+    --bg-card: #181c27;
+    --border: #252c3d;
+    --border-hover: #3a4260;
+    --accent: #6c63ff;
+    --accent-2: #8b5cf6;
+    --accent-glow: rgba(108, 99, 255, 0.18);
+    --green: #22c55e;
+    --green-dim: rgba(34, 197, 94, 0.12);
+    --yellow: #f59e0b;
+    --yellow-dim: rgba(245, 158, 11, 0.12);
+    --red: #ef4444;
+    --red-dim: rgba(239, 68, 68, 0.12);
+    --blue: #3b82f6;
+    --blue-dim: rgba(59, 130, 246, 0.12);
+    --cyan: #06b6d4;
+    --text-0: #f0f2f8;
+    --text-1: #b8bdd4;
+    --text-2: #6e7591;
+    --text-3: #404663;
+    --radius: 10px;
+    --radius-sm: 6px;
+    --shadow: 0 4px 24px rgba(0,0,0,0.4);
+    --transition: 0.18s ease;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 14px; scroll-behavior: smooth; }
+  body { background: var(--bg-0); color: var(--text-0); font-family: 'Inter', sans-serif; min-height: 100vh; display: flex; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 220px; min-height: 100vh; background: var(--bg-1);
+    border-right: 1px solid var(--border); display: flex; flex-direction: column;
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 100;
+  }
+  .sidebar-logo {
+    padding: 20px 18px; display: flex; align-items: center; gap: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .logo-icon {
+    width: 34px; height: 34px; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    border-radius: 8px; display: flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: 700; color: #fff; letter-spacing: -0.5px;
+  }
+  .logo-text { font-size: 15px; font-weight: 700; color: var(--text-0); }
+  .logo-sub { font-size: 10px; color: var(--text-2); font-weight: 400; margin-top: 1px; }
+  .sidebar-nav { flex: 1; padding: 12px 8px; }
+  .nav-section-label {
+    font-size: 10px; font-weight: 600; color: var(--text-3); letter-spacing: 0.08em;
+    text-transform: uppercase; padding: 8px 10px 4px;
+  }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+    border-radius: var(--radius-sm); cursor: pointer; color: var(--text-1);
+    font-size: 13px; font-weight: 500; transition: all var(--transition); margin-bottom: 2px;
+    border: none; background: none; width: 100%; text-align: left;
+  }
+  .nav-item:hover { background: var(--bg-3); color: var(--text-0); }
+  .nav-item.active { background: var(--accent-glow); color: var(--accent); }
+  .nav-item .nav-icon { width: 16px; text-align: center; opacity: 0.8; }
+  .nav-item .badge {
+    margin-left: auto; background: var(--green); color: #fff;
+    font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 20px;
+  }
+  .sidebar-footer {
+    padding: 12px 8px; border-top: 1px solid var(--border);
+  }
+  .user-info {
+    display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+    border-radius: var(--radius-sm); cursor: pointer;
+  }
+  .user-avatar {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent), var(--cyan));
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #fff; flex-shrink: 0;
+  }
+  .user-name { font-size: 12px; font-weight: 600; color: var(--text-0); }
+  .user-balance { font-size: 11px; color: var(--green); }
+
+  /* Main */
+  .main { margin-left: 220px; flex: 1; display: flex; flex-direction: column; min-height: 100vh; }
+  .topbar {
+    height: 56px; background: var(--bg-1); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 24px; gap: 16px;
+    position: sticky; top: 0; z-index: 50;
+  }
+  .topbar-title { font-size: 15px; font-weight: 600; color: var(--text-0); }
+  .topbar-breadcrumb { font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+  .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .topbar-stat {
+    display: flex; align-items: center; gap: 6px; padding: 5px 12px;
+    background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    font-size: 12px; color: var(--text-1);
+  }
+  .topbar-stat .val { font-weight: 700; color: var(--text-0); }
+  .page { flex: 1; padding: 24px; }
+
+  /* Page sections */
+  .section { display: none; }
+  .section.active { display: block; }
+
+  /* Page header */
+  .page-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 20px; gap: 16px; }
+  .page-title { font-size: 20px; font-weight: 700; color: var(--text-0); }
+  .page-subtitle { font-size: 12px; color: var(--text-2); margin-top: 3px; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex; align-items: center; gap: 7px; padding: 8px 16px;
+    border-radius: var(--radius-sm); font-size: 13px; font-weight: 600;
+    cursor: pointer; border: none; transition: all var(--transition); white-space: nowrap;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-2); box-shadow: 0 0 16px var(--accent-glow); }
+  .btn-outline { background: transparent; color: var(--text-1); border: 1px solid var(--border); }
+  .btn-outline:hover { border-color: var(--border-hover); color: var(--text-0); background: var(--bg-2); }
+  .btn-danger { background: var(--red-dim); color: var(--red); border: 1px solid rgba(239,68,68,0.2); }
+  .btn-danger:hover { background: rgba(239,68,68,0.2); }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+  .btn-success { background: var(--green-dim); color: var(--green); border: 1px solid rgba(34,197,94,0.2); }
+  .btn-success:hover { background: rgba(34,197,94,0.2); }
+  .btn-icon { padding: 6px 8px; font-size: 14px; }
+
+  /* Filter bar */
+  .filter-bar {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px; margin-bottom: 16px; display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;
+  }
+  .filter-group { display: flex; flex-direction: column; gap: 5px; min-width: 140px; }
+  .filter-group.wide { min-width: 220px; flex: 1; }
+  .filter-label { font-size: 11px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.06em; }
+  .filter-input, .filter-select {
+    background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 8px 12px; font-size: 13px; color: var(--text-0); outline: none;
+    transition: border-color var(--transition); font-family: inherit; width: 100%;
+  }
+  .filter-input:focus, .filter-select:focus { border-color: var(--accent); }
+  .filter-select option { background: var(--bg-2); }
+  .filter-input::placeholder { color: var(--text-3); }
+  .range-row { display: flex; gap: 6px; align-items: center; }
+  .range-sep { color: var(--text-3); font-size: 12px; }
+  .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px;
+    background: var(--bg-2); border: 1px solid var(--border); border-radius: 20px;
+    font-size: 11px; color: var(--text-1); cursor: pointer; transition: all var(--transition);
+  }
+  .chip:hover, .chip.active { background: var(--accent-glow); border-color: var(--accent); color: var(--accent); }
+  .chip-remove { cursor: pointer; color: var(--text-2); font-size: 12px; }
+
+  /* GPU Cards Grid */
+  .offers-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px;
+  }
+  .offer-card {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px; cursor: pointer; transition: all var(--transition); position: relative; overflow: hidden;
+  }
+  .offer-card:hover { border-color: var(--border-hover); box-shadow: var(--shadow); transform: translateY(-1px); }
+  .offer-card.selected { border-color: var(--accent); background: var(--bg-3); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
+  .offer-card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent); opacity: 0;
+    transition: opacity var(--transition);
+  }
+  .offer-card:hover::before, .offer-card.selected::before { opacity: 1; }
+  .offer-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 12px; gap: 8px; }
+  .offer-gpu-name { font-size: 15px; font-weight: 700; color: var(--text-0); }
+  .offer-gpu-sub { font-size: 11px; color: var(--text-2); margin-top: 2px; }
+  .offer-price-block { text-align: right; }
+  .offer-price { font-size: 18px; font-weight: 800; color: var(--accent); }
+  .offer-price-unit { font-size: 10px; color: var(--text-2); font-weight: 500; }
+  .offer-specs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0;
+  }
+  .spec-item { display: flex; flex-direction: column; gap: 2px; }
+  .spec-label { font-size: 10px; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+  .spec-value { font-size: 13px; color: var(--text-0); font-weight: 600; font-family: 'JetBrains Mono', monospace; }
+  .offer-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .offer-tags { display: flex; gap: 5px; flex-wrap: wrap; }
+  .tag {
+    font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 20px;
+    letter-spacing: 0.03em;
+  }
+  .tag-green { background: var(--green-dim); color: var(--green); }
+  .tag-blue { background: var(--blue-dim); color: var(--blue); }
+  .tag-yellow { background: var(--yellow-dim); color: var(--yellow); }
+  .tag-purple { background: var(--accent-glow); color: var(--accent); }
+  .tag-red { background: var(--red-dim); color: var(--red); }
+  .reliability-bar { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-2); }
+  .bar-track { width: 50px; height: 4px; background: var(--bg-3); border-radius: 2px; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--green); border-radius: 2px; }
+  .bar-fill.yellow { background: var(--yellow); }
+  .bar-fill.red { background: var(--red); }
+
+  /* Sort/count bar */
+  .results-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .results-count { font-size: 12px; color: var(--text-2); }
+  .results-count strong { color: var(--text-0); }
+  .sort-group { display: flex; align-items: center; gap: 8px; }
+  .sort-btn {
+    padding: 5px 10px; font-size: 12px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); background: var(--bg-2); color: var(--text-1);
+    cursor: pointer; transition: all var(--transition); font-family: inherit;
+  }
+  .sort-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-glow); }
+  .sort-btn:hover { border-color: var(--border-hover); color: var(--text-0); }
+
+  /* Instance table */
+  .table-wrap { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; }
+  thead tr { background: var(--bg-2); }
+  th {
+    padding: 11px 16px; text-align: left; font-size: 11px; font-weight: 600;
+    color: var(--text-2); text-transform: uppercase; letter-spacing: 0.07em;
+    border-bottom: 1px solid var(--border); white-space: nowrap;
+  }
+  td { padding: 13px 16px; font-size: 13px; color: var(--text-1); border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--bg-2); }
+  .instance-name { font-weight: 600; color: var(--text-0); font-size: 13px; }
+  .instance-id { font-size: 11px; color: var(--text-3); font-family: 'JetBrains Mono', monospace; }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+  .status-dot.running { background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 2s infinite; }
+  .status-dot.stopped { background: var(--text-3); }
+  .status-dot.loading { background: var(--yellow); animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  .status-text { font-size: 12px; font-weight: 600; }
+  .status-running { color: var(--green); }
+  .status-stopped { color: var(--text-3); }
+  .status-loading { color: var(--yellow); }
+  .action-btns { display: flex; gap: 6px; align-items: center; }
+  .uptime-bar { display: flex; align-items: center; gap: 6px; }
+  .uptime-track { width: 60px; height: 4px; background: var(--bg-3); border-radius: 2px; overflow: hidden; }
+  .uptime-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--cyan)); }
+  .mono { font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+
+  /* Stats cards */
+  .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 24px; }
+  .stat-card {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px;
+  }
+  .stat-card-label { font-size: 11px; color: var(--text-2); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+  .stat-card-value { font-size: 24px; font-weight: 800; color: var(--text-0); margin: 6px 0 2px; line-height: 1; }
+  .stat-card-sub { font-size: 11px; color: var(--text-2); }
+  .stat-card-value.green { color: var(--green); }
+  .stat-card-value.accent { color: var(--accent); }
+  .stat-card-value.yellow { color: var(--yellow); }
+
+  /* Modal */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 200;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  }
+  .modal-overlay.open { opacity: 1; pointer-events: auto; }
+  .modal {
+    background: var(--bg-1); border: 1px solid var(--border); border-radius: 14px;
+    width: 100%; max-width: 620px; max-height: 90vh; overflow-y: auto;
+    transform: translateY(20px) scale(0.97); transition: transform 0.2s;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+  }
+  .modal-overlay.open .modal { transform: translateY(0) scale(1); }
+  .modal-header {
+    padding: 20px 24px 16px; display: flex; align-items: flex-start; justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+  }
+  .modal-title { font-size: 16px; font-weight: 700; color: var(--text-0); }
+  .modal-sub { font-size: 12px; color: var(--text-2); margin-top: 3px; }
+  .modal-close { background: none; border: none; color: var(--text-2); font-size: 18px; cursor: pointer; padding: 2px; }
+  .modal-close:hover { color: var(--text-0); }
+  .modal-body { padding: 20px 24px; }
+  .modal-footer { padding: 16px 24px; border-top: 1px solid var(--border); display: flex; gap: 10px; justify-content: flex-end; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+  .form-group.full { grid-column: 1/-1; }
+  .form-label { font-size: 12px; font-weight: 600; color: var(--text-1); }
+  .form-input, .form-select, .form-textarea {
+    background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 9px 12px; font-size: 13px; color: var(--text-0); outline: none;
+    transition: border-color var(--transition); font-family: inherit;
+  }
+  .form-input:focus, .form-select:focus, .form-textarea:focus { border-color: var(--accent); }
+  .form-textarea { resize: vertical; min-height: 80px; }
+  .form-select option { background: var(--bg-2); }
+  .form-hint { font-size: 11px; color: var(--text-2); }
+  .selected-offer-summary {
+    background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 14px 16px; margin-bottom: 16px; display: flex; align-items: center; gap: 16px;
+  }
+  .offer-summary-icon {
+    width: 40px; height: 40px; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    font-size: 20px;
+  }
+  .offer-summary-info { flex: 1; }
+  .offer-summary-name { font-weight: 700; color: var(--text-0); font-size: 14px; }
+  .offer-summary-detail { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+  .offer-summary-price { font-size: 18px; font-weight: 800; color: var(--accent); text-align: right; }
+  .offer-summary-per { font-size: 10px; color: var(--text-2); text-align: right; }
+  .slider-group { margin-bottom: 16px; }
+  .slider-label { display: flex; justify-content: space-between; margin-bottom: 6px; }
+  .slider { width: 100%; -webkit-appearance: none; height: 4px; background: var(--bg-3); border-radius: 2px; outline: none; }
+  .slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); cursor: pointer; box-shadow: 0 0 8px var(--accent-glow); }
+  .cost-estimate { background: var(--accent-glow); border: 1px solid rgba(108,99,255,0.3); border-radius: var(--radius-sm); padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; }
+  .cost-label { font-size: 12px; color: var(--text-1); font-weight: 500; }
+  .cost-value { font-size: 16px; font-weight: 800; color: var(--accent); }
+
+  /* Log viewer */
+  .log-viewer {
+    background: #090b10; border: 1px solid var(--border); border-radius: var(--radius);
+    font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.7;
+    padding: 0; overflow: hidden;
+  }
+  .log-toolbar {
+    background: var(--bg-2); border-bottom: 1px solid var(--border); padding: 8px 14px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .log-toolbar-title { font-size: 12px; color: var(--text-1); font-weight: 600; font-family: 'Inter', sans-serif; flex: 1; }
+  .log-content { padding: 14px; max-height: 500px; overflow-y: auto; }
+  .log-line { display: flex; gap: 10px; padding: 1px 0; }
+  .log-time { color: var(--text-3); flex-shrink: 0; width: 75px; }
+  .log-level { flex-shrink: 0; width: 50px; font-weight: 700; }
+  .log-level.info { color: var(--blue); }
+  .log-level.warn { color: var(--yellow); }
+  .log-level.error { color: var(--red); }
+  .log-level.debug { color: var(--text-2); }
+  .log-level.success { color: var(--green); }
+  .log-msg { color: #c8d0e8; word-break: break-all; }
+  .log-msg .highlight { color: var(--cyan); }
+  .log-msg .val { color: var(--green); }
+  .log-source { color: var(--text-3); font-size: 11px; }
+
+  /* Instance detail panel */
+  .detail-panel {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px;
+    margin-top: 16px;
+  }
+  .detail-tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .detail-tab {
+    padding: 8px 14px; font-size: 12px; font-weight: 600; color: var(--text-2);
+    cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all var(--transition);
+  }
+  .detail-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .detail-tab:hover { color: var(--text-0); }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .info-item { background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; }
+  .info-item-label { font-size: 10px; color: var(--text-2); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+  .info-item-value { font-size: 14px; font-weight: 700; color: var(--text-0); }
+  .info-item-value.mono { font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+  .info-item-value.green { color: var(--green); }
+  .info-item-value.accent { color: var(--accent); }
+  .ssh-block {
+    background: #090b10; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 12px 14px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--cyan);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-top: 10px;
+  }
+  .copy-btn {
+    background: var(--bg-2); border: 1px solid var(--border); border-radius: 4px;
+    padding: 3px 8px; font-size: 11px; cursor: pointer; color: var(--text-1); font-family: inherit;
+    transition: all var(--transition);
+  }
+  .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .metric-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+  .metric-card {
+    background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px;
+  }
+  .metric-name { font-size: 11px; color: var(--text-2); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+  .metric-value { font-size: 20px; font-weight: 800; color: var(--text-0); margin: 4px 0 2px; }
+  .metric-bar-track { height: 4px; background: var(--bg-3); border-radius: 2px; overflow: hidden; }
+  .metric-bar-fill { height: 100%; border-radius: 2px; }
+  .metric-bar-fill.gpu { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+  .metric-bar-fill.mem { background: linear-gradient(90deg, var(--cyan), var(--blue)); }
+  .metric-bar-fill.cpu { background: linear-gradient(90deg, var(--green), var(--cyan)); }
+
+  /* Empty state */
+  .empty-state {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 60px 20px; color: var(--text-2); text-align: center;
+  }
+  .empty-icon { font-size: 48px; margin-bottom: 16px; opacity: 0.4; }
+  .empty-title { font-size: 16px; font-weight: 600; color: var(--text-1); margin-bottom: 6px; }
+  .empty-sub { font-size: 13px; color: var(--text-2); }
+
+  /* Toast */
+  .toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; }
+  .toast {
+    background: var(--bg-1); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 12px 16px; font-size: 13px; color: var(--text-0); box-shadow: var(--shadow);
+    display: flex; align-items: center; gap: 10px; min-width: 280px;
+    animation: slideIn 0.2s ease; pointer-events: auto;
+  }
+  .toast.success { border-left: 3px solid var(--green); }
+  .toast.error { border-left: 3px solid var(--red); }
+  .toast.info { border-left: 3px solid var(--accent); }
+  @keyframes slideIn { from { transform: translateX(30px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+  /* Loading spinner */
+  .spinner { width: 16px; height: 16px; border: 2px solid var(--bg-3); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--bg-3); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
+
+  /* Responsive tweaks */
+  @media (max-width: 1100px) {
+    .stats-row { grid-template-columns: 1fr 1fr; }
+    .offers-grid { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 800px) {
+    .sidebar { width: 60px; }
+    .sidebar-logo .logo-text, .sidebar-logo .logo-sub { display: none; }
+    .nav-item span:not(.nav-icon) { display: none; }
+    .nav-item .badge { display: none; }
+    .user-name, .user-balance { display: none; }
+    .main { margin-left: 60px; }
+    .stats-row { grid-template-columns: 1fr 1fr; }
+    .offers-grid { grid-template-columns: 1fr; }
+    .form-row { grid-template-columns: 1fr; }
+    .info-grid { grid-template-columns: 1fr; }
+    .metric-row { grid-template-columns: 1fr 1fr; }
+  }
+
+  /* GPU type icons */
+  .gpu-brand { width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; flex-shrink: 0; }
+  .gpu-brand.nvidia { background: rgba(118,185,0,0.15); color: #76b900; }
+  .gpu-brand.amd { background: rgba(237,28,36,0.12); color: #ed1c24; }
+
+  /* Shimmer loader */
+  .shimmer {
+    background: linear-gradient(90deg, var(--bg-2) 25%, var(--bg-3) 50%, var(--bg-2) 75%);
+    background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 4px;
+  }
+  @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+  .section-divider { height: 1px; background: var(--border); margin: 20px 0; }
+  .flex-row { display: flex; align-items: center; gap: 10px; }
+  .flex-1 { flex: 1; }
+  .text-right { text-align: right; }
+  .bold { font-weight: 700; color: var(--text-0); }
+  .green-text { color: var(--green); }
+  .accent-text { color: var(--accent); }
+  .muted { color: var(--text-2); }
+  .small { font-size: 11px; }
+</style>
+</head>
+<body>
+
+<!-- Sidebar -->
+<aside class="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-icon">VA</div>
+    <div>
+      <div class="logo-text">VastAPI</div>
+      <div class="logo-sub">Buyer Console</div>
+    </div>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-section-label">资源市场</div>
+    <button class="nav-item active" onclick="switchPage('search')" id="nav-search">
+      <span class="nav-icon">⚡</span><span>搜索报价</span>
+    </button>
+    <div class="nav-section-label" style="margin-top:8px">管理</div>
+    <button class="nav-item" onclick="switchPage('instances')" id="nav-instances">
+      <span class="nav-icon">🖥</span><span>我的实例</span>
+      <span class="badge" id="running-badge">3</span>
+    </button>
+    <button class="nav-item" onclick="switchPage('logs')" id="nav-logs">
+      <span class="nav-icon">📋</span><span>运行日志</span>
+    </button>
+    <div class="nav-section-label" style="margin-top:8px">账户</div>
+    <button class="nav-item" onclick="switchPage('billing')" id="nav-billing">
+      <span class="nav-icon">💳</span><span>费用账单</span>
+    </button>
+  </nav>
+  <div class="sidebar-footer">
+    <div class="user-info">
+      <div class="user-avatar">JD</div>
+      <div>
+        <div class="user-name">John Doe</div>
+        <div class="user-balance">$124.50</div>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- Main -->
+<main class="main">
+  <header class="topbar">
+    <div id="topbar-title" class="topbar-title">GPU 市场</div>
+    <div class="topbar-actions">
+      <div class="topbar-stat">运行中 <span class="val" id="top-running">3</span></div>
+      <div class="topbar-stat">余额 <span class="val green-text">$124.50</span></div>
+      <div class="topbar-stat">消费/h <span class="val">$2.45</span></div>
+    </div>
+  </header>
+
+  <div class="page">
+    <!-- ============= SEARCH PAGE ============= -->
+    <section class="section active" id="section-search">
+      <div class="page-header">
+        <div>
+          <div class="page-title">⚡ GPU 算力市场</div>
+          <div class="page-subtitle">浏览全球可用 GPU 资源，按需配置和租用算力</div>
+        </div>
+      </div>
+
+      <!-- Filter Bar -->
+      <div class="filter-bar">
+        <div class="filter-group wide">
+          <div class="filter-label">关键词搜索</div>
+          <input class="filter-input" id="kw-search" placeholder="搜索 GPU 型号, 供应商..." oninput="applyFilters()" />
+        </div>
+        <div class="filter-group">
+          <div class="filter-label">GPU 类型</div>
+          <select class="filter-select" id="gpu-type-filter" onchange="applyFilters()">
+            <option value="">全部型号</option>
+            <option value="A100">A100</option>
+            <option value="H100">H100</option>
+            <option value="RTX 4090">RTX 4090</option>
+            <option value="RTX 3090">RTX 3090</option>
+            <option value="A40">A40</option>
+            <option value="A10">A10</option>
+            <option value="L40">L40</option>
+            <option value="V100">V100</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <div class="filter-label">GPU 数量</div>
+          <select class="filter-select" id="gpu-count-filter" onchange="applyFilters()">
+            <option value="">不限</option>
+            <option value="1">1x GPU</option>
+            <option value="2">2x GPU</option>
+            <option value="4">4x GPU</option>
+            <option value="8">8x GPU</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <div class="filter-label">价格上限 ($/h)</div>
+          <div class="range-row">
+            <input class="filter-input" id="price-min" placeholder="0" style="width:70px" oninput="applyFilters()" />
+            <span class="range-sep">–</span>
+            <input class="filter-input" id="price-max" placeholder="∞" style="width:70px" oninput="applyFilters()" />
+          </div>
+        </div>
+        <div class="filter-group">
+          <div class="filter-label">显存 (最低 GB)</div>
+          <select class="filter-select" id="vram-filter" onchange="applyFilters()">
+            <option value="0">不限</option>
+            <option value="16">≥ 16 GB</option>
+            <option value="40">≥ 40 GB</option>
+            <option value="80">≥ 80 GB</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <div class="filter-label">互联方式</div>
+          <select class="filter-select" id="inter-filter" onchange="applyFilters()">
+            <option value="">全部</option>
+            <option value="NVLink">NVLink</option>
+            <option value="NVSwitch">NVSwitch</option>
+            <option value="PCIe">PCIe</option>
+          </select>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="resetFilters()">重置</button>
+      </div>
+
+      <!-- Preset chips -->
+      <div class="filter-chips">
+        <div class="chip" onclick="presetFilter('training')">🏋 大模型训练</div>
+        <div class="chip" onclick="presetFilter('inference')">⚡ 推理加速</div>
+        <div class="chip" onclick="presetFilter('cheap')">💰 低价优选</div>
+        <div class="chip" onclick="presetFilter('h100')">🔥 H100 高端</div>
+        <div class="chip" onclick="presetFilter('multi')">🔗 多卡互联</div>
+      </div>
+
+      <!-- Results bar -->
+      <div class="results-bar">
+        <div class="results-count">找到 <strong id="result-count">0</strong> 个报价</div>
+        <div class="sort-group">
+          <span class="muted small">排序：</span>
+          <button class="sort-btn active" onclick="setSort('price', this)">价格↑</button>
+          <button class="sort-btn" onclick="setSort('vram', this)">显存↓</button>
+          <button class="sort-btn" onclick="setSort('reliability', this)">可靠性↓</button>
+          <button class="sort-btn" onclick="setSort('flops', this)">算力↓</button>
+        </div>
+      </div>
+
+      <!-- GPU Cards -->
+      <div class="offers-grid" id="offers-grid"></div>
+    </section>
+
+    <!-- ============= INSTANCES PAGE ============= -->
+    <section class="section" id="section-instances">
+      <div class="page-header">
+        <div>
+          <div class="page-title">🖥 我的实例</div>
+          <div class="page-subtitle">管理所有已租用的 GPU 计算实例</div>
+        </div>
+        <button class="btn btn-primary" onclick="switchPage('search')">+ 新建实例</button>
+      </div>
+
+      <!-- Stats -->
+      <div class="stats-row">
+        <div class="stat-card">
+          <div class="stat-card-label">运行中</div>
+          <div class="stat-card-value green" id="stat-running">3</div>
+          <div class="stat-card-sub">实例在线</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-label">总 GPU 数</div>
+          <div class="stat-card-value accent" id="stat-gpus">11</div>
+          <div class="stat-card-sub">已分配卡数</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-label">本小时费用</div>
+          <div class="stat-card-value" id="stat-cost">$2.45</div>
+          <div class="stat-card-sub">实时计费</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-label">本月累计</div>
+          <div class="stat-card-value yellow" id="stat-monthly">$378.20</div>
+          <div class="stat-card-sub">截止今日</div>
+        </div>
+      </div>
+
+      <!-- Instance Table -->
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>实例</th>
+              <th>GPU 配置</th>
+              <th>状态</th>
+              <th>运行时长</th>
+              <th>实时费率</th>
+              <th>SSH 端口</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="instances-tbody"></tbody>
+        </table>
+      </div>
+
+      <!-- Detail Panel -->
+      <div class="detail-panel" id="detail-panel" style="display:none">
+        <div class="flex-row" style="margin-bottom:14px">
+          <div class="bold flex-1" id="detail-instance-title">实例详情</div>
+          <button class="btn btn-outline btn-sm" onclick="closeDetail()">收起</button>
+        </div>
+        <div class="detail-tabs">
+          <div class="detail-tab active" onclick="switchTab('info',this)">基本信息</div>
+          <div class="detail-tab" onclick="switchTab('metrics',this)">性能监控</div>
+          <div class="detail-tab" onclick="switchTab('connect',this)">连接方式</div>
+        </div>
+        <div class="tab-content active" id="tab-info">
+          <div class="info-grid" id="info-grid-content"></div>
+        </div>
+        <div class="tab-content" id="tab-metrics">
+          <div class="metric-row" id="metrics-content"></div>
+        </div>
+        <div class="tab-content" id="tab-connect">
+          <div id="connect-content"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============= LOGS PAGE ============= -->
+    <section class="section" id="section-logs">
+      <div class="page-header">
+        <div>
+          <div class="page-title">📋 运行日志</div>
+          <div class="page-subtitle">查看实例运行日志、系统事件和错误信息</div>
+        </div>
+        <div class="flex-row">
+          <select class="filter-select" id="log-instance-filter" onchange="renderLogs()" style="width:200px">
+            <option value="all">所有实例</option>
+          </select>
+          <select class="filter-select" id="log-level-filter" onchange="renderLogs()" style="width:120px">
+            <option value="all">所有级别</option>
+            <option value="info">INFO</option>
+            <option value="warn">WARN</option>
+            <option value="error">ERROR</option>
+            <option value="debug">DEBUG</option>
+          </select>
+          <button class="btn btn-outline btn-sm" id="auto-scroll-btn" onclick="toggleAutoScroll()">⬇ 自动滚动</button>
+        </div>
+      </div>
+
+      <div class="log-viewer" id="main-log-viewer">
+        <div class="log-toolbar">
+          <div class="log-toolbar-title" id="log-viewer-title">系统日志 — 全部实例</div>
+          <button class="btn btn-outline btn-sm" onclick="clearLogs()">清空</button>
+          <button class="btn btn-outline btn-sm" onclick="exportLogs()">导出</button>
+        </div>
+        <div class="log-content" id="log-content"></div>
+      </div>
+    </section>
+
+    <!-- ============= BILLING PAGE ============= -->
+    <section class="section" id="section-billing">
+      <div class="page-header">
+        <div>
+          <div class="page-title">💳 费用账单</div>
+          <div class="page-subtitle">查看用量统计与账单明细</div>
+        </div>
+        <button class="btn btn-outline">导出账单</button>
+      </div>
+      <div class="stats-row">
+        <div class="stat-card">
+          <div class="stat-card-label">账户余额</div>
+          <div class="stat-card-value green">$124.50</div>
+          <div class="stat-card-sub">可用余额</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-label">本月消费</div>
+          <div class="stat-card-value yellow">$378.20</div>
+          <div class="stat-card-sub">3月1日–今日</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-label">历史总消费</div>
+          <div class="stat-card-value accent">$2,847.60</div>
+          <div class="stat-card-sub">累计</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-label">实时费率</div>
+          <div class="stat-card-value">$2.45/h</div>
+          <div class="stat-card-sub">当前计费速率</div>
+        </div>
+      </div>
+      <div class="table-wrap" style="margin-top:20px">
+        <table>
+          <thead>
+            <tr><th>日期</th><th>实例</th><th>GPU 型号</th><th>时长</th><th>费率</th><th>金额</th><th>状态</th></tr>
+          </thead>
+          <tbody id="billing-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!-- Create Instance Modal -->
+<div class="modal-overlay" id="create-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title">创建新实例</div>
+        <div class="modal-sub" id="modal-sub-text">配置运行环境和资源参数</div>
+      </div>
+      <button class="modal-close" onclick="closeModal('create-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="selected-offer-summary" id="modal-offer-summary"></div>
+      <div class="form-row">
+        <div class="form-group">
+          <div class="form-label">实例名称</div>
+          <input class="form-input" id="inst-name" placeholder="my-training-job" />
+        </div>
+        <div class="form-group">
+          <div class="form-label">Docker 镜像</div>
+          <select class="form-select" id="inst-image">
+            <option>pytorch/pytorch:2.1.0-cuda11.8-cudnn8-devel</option>
+            <option>nvcr.io/nvidia/tensorflow:23.10-tf2-py3</option>
+            <option>nvcr.io/nvidia/cuda:12.2.0-devel-ubuntu22.04</option>
+            <option>nvcr.io/nvidia/tritonserver:23.10-py3</option>
+            <option>huggingface/transformers-pytorch-gpu:latest</option>
+            <option>vllm/vllm-openai:latest</option>
+            <option>custom (填写下方)</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <div class="form-label">自定义镜像 (可选)</div>
+        <input class="form-input" id="inst-custom-image" placeholder="registry.example.com/my-image:tag" />
+        <div class="form-hint">留空则使用上方选择的官方镜像</div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <div class="form-label">磁盘空间 (GB)</div>
+          <div class="slider-group">
+            <div class="slider-label">
+              <span class="muted small">10 GB</span>
+              <span class="bold small" id="disk-val">50 GB</span>
+              <span class="muted small">500 GB</span>
+            </div>
+            <input type="range" class="slider" min="10" max="500" value="50" oninput="updateDisk(this.value)" />
+          </div>
+        </div>
+        <div class="form-group">
+          <div class="form-label">SSH 公钥</div>
+          <select class="form-select" id="ssh-key">
+            <option>默认公钥 (~/.ssh/id_rsa.pub)</option>
+            <option>工作站密钥 (workstation)</option>
+            <option>CI/CD 部署密钥</option>
+            <option>+ 添加新密钥</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <div class="form-label">启动命令 (可选)</div>
+        <textarea class="form-textarea" id="inst-cmd" placeholder="#!/bin/bash&#10;pip install -r requirements.txt&#10;python train.py --epochs 100"></textarea>
+        <div class="form-hint">容器启动后自动执行，留空则进入默认 shell</div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <div class="form-label">环境变量 (可选)</div>
+          <input class="form-input" id="inst-env" placeholder="KEY=value,API_TOKEN=xxx" />
+        </div>
+        <div class="form-group">
+          <div class="form-label">端口映射</div>
+          <input class="form-input" id="inst-ports" placeholder="8080,8888,6006" />
+        </div>
+      </div>
+      <div class="cost-estimate">
+        <div>
+          <div class="cost-label">预估费用</div>
+          <div class="small muted" style="margin-top:3px">按实际运行时间计费</div>
+        </div>
+        <div>
+          <div class="cost-value" id="modal-cost">$0.00/h</div>
+          <div class="small muted text-right">≈ $<span id="modal-cost-day">0.00</span>/天</div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('create-modal')">取消</button>
+      <button class="btn btn-primary" onclick="createInstance()">
+        <span class="spinner" id="create-spinner" style="display:none"></span>
+        🚀 创建实例
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm Stop Modal -->
+<div class="modal-overlay" id="confirm-modal">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title" id="confirm-title">确认操作</div>
+      </div>
+      <button class="modal-close" onclick="closeModal('confirm-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="color:var(--text-1);line-height:1.6;font-size:13px" id="confirm-message">确定要停止该实例吗？</p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('confirm-modal')">取消</button>
+      <button class="btn btn-danger" id="confirm-action-btn">确认</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toast-container"></div>
+
+<script>
+// ===================== DATA =====================
+const GPU_OFFERS = [
+  { id:'o1', name:'H100 SXM5', brand:'nvidia', gpus:8, vram:80, price:3.89, ram:512, cpu:64, disk:4000, storage:'NVMe', inter:'NVSwitch', net:'25Gbps', flops:3958, reliability:99.2, loc:'US-East', host:'CloudAI Pro', verified:true, cuda:'12.2', tags:['HPC','NVLink','SXM5'] },
+  { id:'o2', name:'H100 PCIe', brand:'nvidia', gpus:4, vram:80, price:2.49, ram:256, cpu:48, disk:2000, storage:'NVMe', inter:'PCIe', net:'10Gbps', flops:3338, reliability:97.8, loc:'EU-West', host:'DeepNode', verified:true, cuda:'12.1', tags:['Large Model'] },
+  { id:'o3', name:'A100 SXM4', brand:'nvidia', gpus:8, vram:80, price:2.29, ram:512, cpu:96, disk:4000, storage:'NVMe', inter:'NVLink', net:'100Gbps', flops:2496, reliability:99.5, loc:'US-West', host:'FastGPU', verified:true, cuda:'11.8', tags:['NVLink','Training','Stable'] },
+  { id:'o4', name:'A100 PCIe', brand:'nvidia', gpus:4, vram:40, price:1.29, ram:128, cpu:32, disk:1000, storage:'SSD', inter:'PCIe', net:'10Gbps', flops:1248, reliability:96.1, loc:'CN-HK', host:'AsiaPod', verified:false, cuda:'11.8', tags:['Cost-Effective'] },
+  { id:'o5', name:'RTX 4090', brand:'nvidia', gpus:2, vram:24, price:0.59, ram:64, cpu:16, disk:500, storage:'SSD', inter:'PCIe', net:'1Gbps', flops:826, reliability:94.3, loc:'EU-Central', host:'GamerRig', verified:false, cuda:'12.0', tags:['Inference','Low Cost'] },
+  { id:'o6', name:'RTX 4090', brand:'nvidia', gpus:4, vram:24, price:1.09, ram:128, cpu:32, disk:1000, storage:'NVMe', inter:'PCIe', net:'10Gbps', flops:1652, reliability:95.7, loc:'US-East', host:'TurboCloud', verified:true, cuda:'12.2', tags:['Multi-GPU'] },
+  { id:'o7', name:'A40', brand:'nvidia', gpus:4, vram:48, price:0.89, ram:256, cpu:64, disk:2000, storage:'NVMe', inter:'PCIe', net:'10Gbps', flops:1248, reliability:98.1, loc:'US-West', host:'DataCenter X', verified:true, cuda:'12.0', tags:['Pro','NVMe'] },
+  { id:'o8', name:'RTX 3090', brand:'nvidia', gpus:1, vram:24, price:0.24, ram:32, cpu:8, disk:200, storage:'SSD', inter:'PCIe', net:'1Gbps', flops:356, reliability:92.0, loc:'CN-SH', host:'HomeNode', verified:false, cuda:'11.6', tags:['Budget'] },
+  { id:'o9', name:'L40S', brand:'nvidia', gpus:2, vram:48, price:1.19, ram:128, cpu:24, disk:1000, storage:'NVMe', inter:'PCIe', net:'10Gbps', flops:1457, reliability:97.4, loc:'US-Central', host:'NovaCom', verified:true, cuda:'12.2', tags:['Ada Lovelace','Inference'] },
+  { id:'o10', name:'V100 SXM2', brand:'nvidia', gpus:8, vram:16, price:1.49, ram:256, cpu:40, disk:2000, storage:'SSD', inter:'NVLink', net:'100Gbps', flops:1248, reliability:91.2, loc:'EU-West', host:'LegacyHost', verified:false, cuda:'11.4', tags:['NVLink','Legacy'] },
+  { id:'o11', name:'A10', brand:'nvidia', gpus:2, vram:24, price:0.45, ram:64, cpu:16, disk:500, storage:'SSD', inter:'PCIe', net:'1Gbps', flops:497, reliability:96.8, loc:'US-East', host:'AWS Clone', verified:true, cuda:'11.8', tags:['Inference','Affordable'] },
+  { id:'o12', name:'H100 SXM5', brand:'nvidia', gpus:2, vram:80, price:1.05, ram:128, cpu:32, disk:1000, storage:'NVMe', inter:'NVLink', net:'100Gbps', flops:989, reliability:98.9, loc:'JP-TK', host:'SakuraPod', verified:true, cuda:'12.2', tags:['Asia','NVLink'] },
+];
+
+let INSTANCES = [
+  { id:'i-4f8a2c', name:'LLaMA-3 训练任务', offer:'A100 SXM4', gpus:8, vram:80, status:'running', uptime:7243, rate:2.29, ssh:'ssh://42.168.1.44:22', port:22201, image:'pytorch/pytorch:2.1.0', disk:200, created:'2026-03-28 14:20', region:'US-West' },
+  { id:'i-9b3e1f', name:'vLLM 推理服务', offer:'RTX 4090', gpus:2, vram:24, status:'running', uptime:1820, rate:0.59, ssh:'ssh://18.224.3.91:22', port:22304, image:'vllm/vllm-openai:latest', disk:80, created:'2026-03-30 09:15', region:'EU-Central' },
+  { id:'i-2d7c5a', name:'Stable Diffusion XL', offer:'A40', gpus:4, vram:48, status:'running', uptime:452, rate:0.89, ssh:'ssh://54.91.22.17:22', port:22108, image:'pytorch/pytorch:2.1.0', disk:150, created:'2026-03-31 11:40', region:'US-West' },
+  { id:'i-6e1b4d', name:'数据预处理', offer:'A10', gpus:2, vram:24, status:'stopped', uptime:0, rate:0.45, ssh:'ssh://10.0.0.0:22', port:22012, image:'nvcr.io/nvidia/cuda:12.2.0', disk:50, created:'2026-03-29 08:00', region:'US-East' },
+];
+
+let LOG_ENTRIES = [];
+let autoScroll = true;
+let currentSort = 'price';
+let selectedOffer = null;
+let confirmCallback = null;
+
+// ===================== INIT =====================
+document.addEventListener('DOMContentLoaded', () => {
+  generateInitialLogs();
+  renderOffers(GPU_OFFERS);
+  renderInstances();
+  renderLogs();
+  renderBilling();
+  startAutoUpdate();
+});
+
+// ===================== NAVIGATION =====================
+function switchPage(page) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('section-' + page).classList.add('active');
+  document.getElementById('nav-' + page).classList.add('active');
+  const titles = { search:'GPU 算力市场', instances:'我的实例', logs:'运行日志', billing:'费用账单' };
+  document.getElementById('topbar-title').textContent = titles[page] || page;
+  if (page === 'logs') { renderLogs(); }
+  if (page === 'instances') { renderInstances(); }
+}
+
+// ===================== OFFER RENDERING =====================
+function renderOffers(offers) {
+  const grid = document.getElementById('offers-grid');
+  document.getElementById('result-count').textContent = offers.length;
+  if (!offers.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="empty-icon">🔍</div><div class="empty-title">未找到匹配的 GPU 报价</div><div class="empty-sub">请尝试调整搜索条件</div></div>`;
+    return;
+  }
+  grid.innerHTML = offers.map(o => {
+    const relBar = Math.round(o.reliability);
+    const barClass = relBar >= 97 ? '' : relBar >= 93 ? 'yellow' : 'red';
+    return `
+    <div class="offer-card" id="offer-${o.id}" onclick="selectOffer('${o.id}')">
+      <div class="offer-header">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+            <div class="gpu-brand ${o.brand}">${o.brand === 'nvidia' ? 'NV' : 'AMD'}</div>
+            <div class="offer-gpu-name">${o.name}</div>
+          </div>
+          <div class="offer-gpu-sub">${o.gpus}x GPU · ${o.loc} · ${o.host} ${o.verified ? '✅' : ''}</div>
+        </div>
+        <div class="offer-price-block">
+          <div class="offer-price">$${o.price.toFixed(2)}</div>
+          <div class="offer-price-unit">/ GPU·h</div>
+          <div style="font-size:10px;color:var(--text-3);margin-top:2px">$${(o.price*o.gpus).toFixed(2)}/h 总计</div>
+        </div>
+      </div>
+      <div class="offer-specs">
+        <div class="spec-item"><div class="spec-label">显存</div><div class="spec-value">${o.vram} GB × ${o.gpus}</div></div>
+        <div class="spec-item"><div class="spec-label">算力</div><div class="spec-value">${(o.flops/1000).toFixed(1)} TFLOPS</div></div>
+        <div class="spec-item"><div class="spec-label">内存</div><div class="spec-value">${o.ram} GB RAM</div></div>
+        <div class="spec-item"><div class="spec-label">CPU</div><div class="spec-value">${o.cpu} 核</div></div>
+        <div class="spec-item"><div class="spec-label">磁盘</div><div class="spec-value">${o.disk >= 1000 ? (o.disk/1000).toFixed(0)+'TB' : o.disk+'GB'} ${o.storage}</div></div>
+        <div class="spec-item"><div class="spec-label">网络</div><div class="spec-value">${o.net}</div></div>
+      </div>
+      <div class="offer-footer">
+        <div class="offer-tags">
+          <span class="tag tag-purple">${o.inter}</span>
+          ${o.tags.slice(0,2).map(t=>`<span class="tag tag-blue">${t}</span>`).join('')}
+          <span class="tag tag-green">CUDA ${o.cuda}</span>
+        </div>
+        <div class="reliability-bar">
+          <div class="bar-track"><div class="bar-fill ${barClass}" style="width:${relBar}%"></div></div>
+          <span>${o.reliability}%</span>
+        </div>
+      </div>
+      <div style="margin-top:12px">
+        <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="event.stopPropagation();openCreateModal('${o.id}')">
+          🚀 立即租用
+        </button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function selectOffer(id) {
+  document.querySelectorAll('.offer-card').forEach(c => c.classList.remove('selected'));
+  const card = document.getElementById('offer-' + id);
+  if (card) card.classList.add('selected');
+  selectedOffer = GPU_OFFERS.find(o => o.id === id);
+}
+
+// ===================== FILTERS =====================
+function applyFilters() {
+  let filtered = [...GPU_OFFERS];
+  const kw = document.getElementById('kw-search').value.trim().toLowerCase();
+  const type = document.getElementById('gpu-type-filter').value;
+  const count = document.getElementById('gpu-count-filter').value;
+  const priceMax = parseFloat(document.getElementById('price-max').value) || Infinity;
+  const priceMin = parseFloat(document.getElementById('price-min').value) || 0;
+  const vram = parseInt(document.getElementById('vram-filter').value) || 0;
+  const inter = document.getElementById('inter-filter').value;
+
+  if (kw) filtered = filtered.filter(o => (o.name+o.host+o.loc).toLowerCase().includes(kw));
+  if (type) filtered = filtered.filter(o => o.name.includes(type));
+  if (count) filtered = filtered.filter(o => o.gpus === parseInt(count));
+  filtered = filtered.filter(o => o.price >= priceMin && o.price <= priceMax);
+  if (vram) filtered = filtered.filter(o => o.vram >= vram);
+  if (inter) filtered = filtered.filter(o => o.inter === inter);
+
+  sortOffers(filtered);
+}
+
+function resetFilters() {
+  document.getElementById('kw-search').value = '';
+  document.getElementById('gpu-type-filter').value = '';
+  document.getElementById('gpu-count-filter').value = '';
+  document.getElementById('price-min').value = '';
+  document.getElementById('price-max').value = '';
+  document.getElementById('vram-filter').value = '0';
+  document.getElementById('inter-filter').value = '';
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+  renderOffers(GPU_OFFERS);
+}
+
+function presetFilter(type) {
+  resetFilters();
+  if (type === 'training') {
+    document.getElementById('vram-filter').value = '40';
+    document.getElementById('inter-filter').value = 'NVLink';
+  } else if (type === 'inference') {
+    document.getElementById('price-max').value = '1.5';
+  } else if (type === 'cheap') {
+    document.getElementById('price-max').value = '0.5';
+  } else if (type === 'h100') {
+    document.getElementById('gpu-type-filter').value = 'H100';
+  } else if (type === 'multi') {
+    document.getElementById('gpu-count-filter').value = '8';
+  }
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+  event.currentTarget.classList.add('active');
+  applyFilters();
+}
+
+function setSort(key, btn) {
+  currentSort = key;
+  document.querySelectorAll('.sort-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  applyFilters();
+}
+
+function sortOffers(arr) {
+  if (currentSort === 'price') arr.sort((a,b) => a.price - b.price);
+  else if (currentSort === 'vram') arr.sort((a,b) => (b.vram*b.gpus) - (a.vram*a.gpus));
+  else if (currentSort === 'reliability') arr.sort((a,b) => b.reliability - a.reliability);
+  else if (currentSort === 'flops') arr.sort((a,b) => b.flops - a.flops);
+  renderOffers(arr);
+}
+
+// ===================== CREATE INSTANCE =====================
+function openCreateModal(offerId) {
+  selectedOffer = GPU_OFFERS.find(o => o.id === offerId);
+  const o = selectedOffer;
+  document.getElementById('modal-sub-text').textContent = `${o.name} · ${o.gpus}x GPU · ${o.loc}`;
+  document.getElementById('modal-offer-summary').innerHTML = `
+    <div class="offer-summary-icon">🖥</div>
+    <div class="offer-summary-info">
+      <div class="offer-summary-name">${o.name} × ${o.gpus}</div>
+      <div class="offer-summary-detail">${o.vram*o.gpus} GB 显存 · ${o.ram} GB RAM · ${o.cpu} 核 CPU · ${o.inter}</div>
+      <div class="offer-summary-detail">${o.host} · ${o.loc} · 可靠性 ${o.reliability}%</div>
+    </div>
+    <div>
+      <div class="offer-summary-price">$${(o.price*o.gpus).toFixed(2)}</div>
+      <div class="offer-summary-per">/ 小时</div>
+    </div>`;
+  const total = o.price * o.gpus;
+  document.getElementById('modal-cost').textContent = `$${total.toFixed(2)}/h`;
+  document.getElementById('modal-cost-day').textContent = (total * 24).toFixed(2);
+  document.getElementById('inst-name').value = `${o.name.toLowerCase().replace(/\s/g,'-')}-${Math.random().toString(36).substr(2,4)}`;
+  openModal('create-modal');
+}
+
+function updateDisk(val) {
+  document.getElementById('disk-val').textContent = val + ' GB';
+}
+
+function createInstance() {
+  if (!selectedOffer) return;
+  const spinner = document.getElementById('create-spinner');
+  spinner.style.display = 'inline-block';
+  const name = document.getElementById('inst-name').value || 'unnamed';
+  setTimeout(() => {
+    spinner.style.display = 'none';
+    closeModal('create-modal');
+    const o = selectedOffer;
+    const newInst = {
+      id: 'i-' + Math.random().toString(36).substr(2,6),
+      name, offer: o.name, gpus: o.gpus, vram: o.vram,
+      status: 'loading', uptime: 0, rate: o.price * o.gpus,
+      ssh: `ssh://10.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}:22`,
+      port: 22000 + Math.floor(Math.random()*1000),
+      image: document.getElementById('inst-image').value,
+      disk: parseInt(document.getElementById('disk-val').textContent) || 50,
+      created: new Date().toISOString().slice(0,16).replace('T',' '),
+      region: o.loc
+    };
+    INSTANCES.unshift(newInst);
+    addLog({ level:'info', msg:`实例 <span class="highlight">${name}</span> 创建成功，正在启动容器...`, src:name });
+    addLog({ level:'info', msg:`拉取镜像 <span class="val">${document.getElementById('inst-image').value.split('/').pop()}</span>`, src:name });
+    setTimeout(() => {
+      const inst = INSTANCES.find(i => i.id === newInst.id);
+      if (inst) { inst.status = 'running'; }
+      addLog({ level:'success', msg:`实例 <span class="highlight">${name}</span> 启动完成，SSH 就绪`, src:name });
+      renderInstances();
+      updateRunningBadge();
+    }, 4000);
+    renderInstances();
+    updateRunningBadge();
+    showToast('实例创建成功，正在启动...', 'success');
+    switchPage('instances');
+  }, 1800);
+}
+
+// ===================== INSTANCES =====================
+function renderInstances() {
+  const tbody = document.getElementById('instances-tbody');
+  if (!INSTANCES.length) {
+    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">🖥</div><div class="empty-title">暂无实例</div><div class="empty-sub">前往 GPU 市场创建第一个实例</div></div></td></tr>`;
+    return;
+  }
+  tbody.innerHTML = INSTANCES.map(inst => {
+    const statusMap = { running: 'running', stopped: 'stopped', loading: 'loading' };
+    const statusLabel = { running: '运行中', stopped: '已停止', loading: '启动中' };
+    const upStr = formatUptime(inst.uptime);
+    const utilized = Math.round(60 + Math.random()*35);
+    return `<tr>
+      <td>
+        <div class="instance-name">${inst.name}</div>
+        <div class="instance-id">${inst.id} · ${inst.region}</div>
+      </td>
+      <td>
+        <div class="bold">${inst.offer} × ${inst.gpus}</div>
+        <div class="small muted">${inst.vram * inst.gpus} GB VRAM</div>
+      </td>
+      <td>
+        <span class="status-dot ${statusMap[inst.status]}"></span>
+        <span class="status-text status-${statusMap[inst.status]}">${statusLabel[inst.status]}</span>
+      </td>
+      <td>
+        <div class="uptime-bar">
+          <div class="uptime-track"><div class="uptime-fill" style="width:${Math.min(100, inst.uptime/3600/24*10)}%"></div></div>
+          <span class="small">${upStr}</span>
+        </div>
+      </td>
+      <td><span class="mono green-text">$${inst.rate.toFixed(2)}/h</span></td>
+      <td><span class="mono small">${inst.port}</span></td>
+      <td>
+        <div class="action-btns">
+          <button class="btn btn-outline btn-sm btn-icon" title="查看详情" onclick="showDetail('${inst.id}')">📊</button>
+          <button class="btn btn-outline btn-sm btn-icon" title="查看日志" onclick="goToLogs('${inst.id}')">📋</button>
+          ${inst.status === 'running' ? `
+            <button class="btn btn-outline btn-sm" onclick="restartInstance('${inst.id}')">重启</button>
+            <button class="btn btn-danger btn-sm" onclick="confirmStop('${inst.id}')">停止</button>
+          ` : inst.status === 'stopped' ? `
+            <button class="btn btn-success btn-sm" onclick="startInstance('${inst.id}')">启动</button>
+            <button class="btn btn-danger btn-sm" onclick="confirmDelete('${inst.id}')">删除</button>
+          ` : `<span class="small muted">启动中...</span>`}
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+
+  // Update stats
+  const running = INSTANCES.filter(i => i.status === 'running');
+  document.getElementById('stat-running').textContent = running.length;
+  document.getElementById('stat-gpus').textContent = running.reduce((s,i) => s + i.gpus, 0);
+  document.getElementById('stat-cost').textContent = '$' + running.reduce((s,i) => s + i.rate, 0).toFixed(2);
+}
+
+function showDetail(id) {
+  const inst = INSTANCES.find(i => i.id === id);
+  if (!inst) return;
+  const panel = document.getElementById('detail-panel');
+  panel.style.display = 'block';
+  document.getElementById('detail-instance-title').textContent = `${inst.name} — ${inst.offer}`;
+
+  // Info grid
+  document.getElementById('info-grid-content').innerHTML = `
+    <div class="info-item"><div class="info-item-label">实例 ID</div><div class="info-item-value mono">${inst.id}</div></div>
+    <div class="info-item"><div class="info-item-label">状态</div><div class="info-item-value green">${inst.status === 'running' ? '🟢 运行中' : '⚫ 已停止'}</div></div>
+    <div class="info-item"><div class="info-item-label">GPU 型号</div><div class="info-item-value">${inst.offer} × ${inst.gpus}</div></div>
+    <div class="info-item"><div class="info-item-label">显存</div><div class="info-item-value accent">${inst.vram * inst.gpus} GB VRAM</div></div>
+    <div class="info-item"><div class="info-item-label">运行时长</div><div class="info-item-value">${formatUptime(inst.uptime)}</div></div>
+    <div class="info-item"><div class="info-item-label">费率</div><div class="info-item-value">$${inst.rate.toFixed(2)}/h</div></div>
+    <div class="info-item"><div class="info-item-label">Docker 镜像</div><div class="info-item-value mono" style="font-size:11px">${inst.image}</div></div>
+    <div class="info-item"><div class="info-item-label">区域</div><div class="info-item-value">${inst.region}</div></div>
+    <div class="info-item"><div class="info-item-label">磁盘使用</div><div class="info-item-value">${inst.disk} GB</div></div>
+    <div class="info-item"><div class="info-item-label">创建时间</div><div class="info-item-value">${inst.created}</div></div>
+  `;
+
+  // Metrics
+  const gpu = Math.round(65 + Math.random()*30);
+  const mem = Math.round(50 + Math.random()*45);
+  const cpu = Math.round(20 + Math.random()*60);
+  document.getElementById('metrics-content').innerHTML = `
+    <div class="metric-card"><div class="metric-name">GPU 利用率</div><div class="metric-value">${gpu}%</div><div class="metric-bar-track"><div class="metric-bar-fill gpu" style="width:${gpu}%"></div></div></div>
+    <div class="metric-card"><div class="metric-name">显存占用</div><div class="metric-value">${mem}%</div><div class="metric-bar-track"><div class="metric-bar-fill mem" style="width:${mem}%"></div></div></div>
+    <div class="metric-card"><div class="metric-name">CPU 使用率</div><div class="metric-value">${cpu}%</div><div class="metric-bar-track"><div class="metric-bar-fill cpu" style="width:${cpu}%"></div></div></div>
+  `;
+
+  // Connect
+  document.getElementById('connect-content').innerHTML = `
+    <div class="form-label" style="margin-bottom:8px">SSH 连接</div>
+    <div class="ssh-block">
+      <span>ssh -p ${inst.port} user@${inst.ssh.replace('ssh://','').split(':')[0]}</span>
+      <button class="copy-btn" onclick="copySSH('${inst.ssh}', ${inst.port})">复制</button>
+    </div>
+    <div style="margin-top:14px">
+      <div class="form-label" style="margin-bottom:8px">Jupyter Notebook</div>
+      <div class="ssh-block">
+        <span>http://${inst.ssh.replace('ssh://','').split(':')[0]}:8888</span>
+        <button class="copy-btn" onclick="copyText('http://${inst.ssh.replace('ssh://','').split(':')[0]}:8888')">复制</button>
+      </div>
+    </div>
+    <div style="margin-top:14px;padding:12px;background:var(--bg-2);border-radius:var(--radius-sm);font-size:12px;color:var(--text-1)">
+      💡 首次连接需要 SSH 密钥认证。请确保已在账户中配置对应的公钥。
+    </div>
+  `;
+
+  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function closeDetail() {
+  document.getElementById('detail-panel').style.display = 'none';
+}
+
+function switchTab(tab, el) {
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.detail-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+  el.classList.add('active');
+}
+
+function confirmStop(id) {
+  const inst = INSTANCES.find(i => i.id === id);
+  document.getElementById('confirm-title').textContent = '停止实例';
+  document.getElementById('confirm-message').innerHTML = `确定要停止实例 <strong>${inst.name}</strong>（${inst.id}）吗？<br><br><span style="color:var(--yellow)">⚠️ 停止后数据不会丢失，可以重新启动。</span>`;
+  document.getElementById('confirm-action-btn').textContent = '停止实例';
+  document.getElementById('confirm-action-btn').className = 'btn btn-danger';
+  confirmCallback = () => stopInstance(id);
+  document.getElementById('confirm-action-btn').onclick = () => { confirmCallback(); closeModal('confirm-modal'); };
+  openModal('confirm-modal');
+}
+
+function confirmDelete(id) {
+  const inst = INSTANCES.find(i => i.id === id);
+  document.getElementById('confirm-title').textContent = '删除实例';
+  document.getElementById('confirm-message').innerHTML = `确定要删除实例 <strong>${inst.name}</strong>（${inst.id}）吗？<br><br><span style="color:var(--red)">⚠️ 删除后数据将永久丢失，无法恢复！</span>`;
+  document.getElementById('confirm-action-btn').textContent = '确认删除';
+  document.getElementById('confirm-action-btn').className = 'btn btn-danger';
+  document.getElementById('confirm-action-btn').onclick = () => { deleteInstance(id); closeModal('confirm-modal'); };
+  openModal('confirm-modal');
+}
+
+function stopInstance(id) {
+  const inst = INSTANCES.find(i => i.id === id);
+  if (inst) {
+    inst.status = 'stopped';
+    inst.uptime = 0;
+    addLog({ level:'warn', msg:`实例 <span class="highlight">${inst.name}</span> 已停止`, src:inst.name });
+    renderInstances();
+    updateRunningBadge();
+    showToast('实例已停止', 'info');
+    closeDetail();
+  }
+}
+
+function startInstance(id) {
+  const inst = INSTANCES.find(i => i.id === id);
+  if (inst) {
+    inst.status = 'loading';
+    renderInstances();
+    addLog({ level:'info', msg:`实例 <span class="highlight">${inst.name}</span> 正在启动...`, src:inst.name });
+    setTimeout(() => {
+      inst.status = 'running';
+      renderInstances();
+      updateRunningBadge();
+      addLog({ level:'success', msg:`实例 <span class="highlight">${inst.name}</span> 已就绪`, src:inst.name });
+      showToast('实例启动成功', 'success');
+    }, 3000);
+  }
+}
+
+function restartInstance(id) {
+  const inst = INSTANCES.find(i => i.id === id);
+  if (inst) {
+    inst.status = 'loading';
+    renderInstances();
+    addLog({ level:'warn', msg:`实例 <span class="highlight">${inst.name}</span> 正在重启...`, src:inst.name });
+    setTimeout(() => {
+      inst.status = 'running';
+      renderInstances();
+      addLog({ level:'success', msg:`实例 <span class="highlight">${inst.name}</span> 重启完成`, src:inst.name });
+      showToast('实例重启成功', 'success');
+    }, 3500);
+  }
+}
+
+function deleteInstance(id) {
+  const inst = INSTANCES.find(i => i.id === id);
+  INSTANCES = INSTANCES.filter(i => i.id !== id);
+  addLog({ level:'error', msg:`实例 <span class="highlight">${inst.name}</span> 已删除`, src:inst.name });
+  renderInstances();
+  updateRunningBadge();
+  closeDetail();
+  showToast('实例已删除', 'info');
+  updateLogFilter();
+}
+
+function copySSH(ssh, port) {
+  const addr = ssh.replace('ssh://','').split(':')[0];
+  copyText(`ssh -p ${port} user@${addr}`);
+}
+
+function copyText(text) {
+  if (navigator.clipboard) navigator.clipboard.writeText(text);
+  showToast('已复制到剪贴板', 'info');
+}
+
+function goToLogs(id) {
+  switchPage('logs');
+  updateLogFilter();
+  const sel = document.getElementById('log-instance-filter');
+  const opt = Array.from(sel.options).find(o => o.value === id);
+  if (opt) { sel.value = id; renderLogs(); }
+}
+
+// ===================== LOGS =====================
+function generateInitialLogs() {
+  const messages = [
+    { level:'info', msg:'系统初始化完成，正在同步实例状态...', src:'system' },
+    { level:'info', msg:`实例 <span class="highlight">LLaMA-3 训练任务</span> 运行中，GPU 利用率 <span class="val">94%</span>`, src:'LLaMA-3 训练任务', id:'i-4f8a2c' },
+    { level:'debug', msg:'心跳检查: 3/3 实例在线', src:'system' },
+    { level:'info', msg:`PyTorch training epoch <span class="val">47/100</span> — loss: <span class="val">0.3241</span>`, src:'LLaMA-3 训练任务', id:'i-4f8a2c' },
+    { level:'info', msg:`vLLM 服务已就绪，监听端口 <span class="val">8000</span>`, src:'vLLM 推理服务', id:'i-9b3e1f' },
+    { level:'info', msg:`已接收推理请求 <span class="val">1,247</span> 条，平均延迟 <span class="val">142ms</span>`, src:'vLLM 推理服务', id:'i-9b3e1f' },
+    { level:'warn', msg:`实例 <span class="highlight">Stable Diffusion XL</span> 显存使用率 <span class="val">91%</span>，接近上限`, src:'Stable Diffusion XL', id:'i-2d7c5a' },
+    { level:'info', msg:`图像生成完成: 批次 23, 耗时 <span class="val">4.2s</span>`, src:'Stable Diffusion XL', id:'i-2d7c5a' },
+    { level:'debug', msg:'账单同步: 本小时消费 $2.45', src:'billing' },
+    { level:'info', msg:`PyTorch training epoch <span class="val">48/100</span> — loss: <span class="val">0.3187</span>`, src:'LLaMA-3 训练任务', id:'i-4f8a2c' },
+    { level:'info', msg:`检查点已保存: <span class="val">checkpoint-epoch-48.pt</span>`, src:'LLaMA-3 训练任务', id:'i-4f8a2c' },
+    { level:'info', msg:`新推理请求批次: <span class="val">48</span> 条消息`, src:'vLLM 推理服务', id:'i-9b3e1f' },
+  ];
+  const now = Date.now();
+  messages.forEach((m, i) => {
+    LOG_ENTRIES.push({ ...m, time: new Date(now - (messages.length-i)*15000), ts: now - (messages.length-i)*15000 });
+  });
+}
+
+function addLog(entry) {
+  LOG_ENTRIES.push({ ...entry, time: new Date(), ts: Date.now() });
+  if (LOG_ENTRIES.length > 500) LOG_ENTRIES.shift();
+  if (document.getElementById('section-logs').classList.contains('active')) {
+    renderLogs();
+  }
+}
+
+function renderLogs() {
+  const container = document.getElementById('log-content');
+  const instFilter = document.getElementById('log-instance-filter').value;
+  const levelFilter = document.getElementById('log-level-filter').value;
+
+  let entries = LOG_ENTRIES;
+  if (instFilter !== 'all') entries = entries.filter(e => e.id === instFilter);
+  if (levelFilter !== 'all') entries = entries.filter(e => e.level === levelFilter);
+
+  if (!entries.length) {
+    container.innerHTML = `<div style="color:var(--text-3);padding:20px;text-align:center">暂无日志条目</div>`;
+    return;
+  }
+
+  container.innerHTML = entries.map(e => {
+    const t = e.time;
+    const ts = `${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}:${String(t.getSeconds()).padStart(2,'0')}`;
+    return `<div class="log-line">
+      <span class="log-time">${ts}</span>
+      <span class="log-level ${e.level}">${e.level.toUpperCase()}</span>
+      <span class="log-msg">${e.msg}</span>
+      ${e.src ? `<span class="log-source">[${e.src}]</span>` : ''}
+    </div>`;
+  }).join('');
+
+  if (autoScroll) container.scrollTop = container.scrollHeight;
+  document.getElementById('log-viewer-title').textContent = `系统日志 — ${instFilter === 'all' ? '全部实例' : instFilter}`;
+}
+
+function updateLogFilter() {
+  const sel = document.getElementById('log-instance-filter');
+  const current = sel.value;
+  sel.innerHTML = '<option value="all">所有实例</option>' +
+    INSTANCES.map(i => `<option value="${i.id}">${i.name}</option>`).join('');
+  if (current && [...sel.options].some(o => o.value === current)) sel.value = current;
+}
+
+function clearLogs() {
+  LOG_ENTRIES = [];
+  renderLogs();
+  showToast('日志已清空', 'info');
+}
+
+function exportLogs() {
+  const text = LOG_ENTRIES.map(e => {
+    const t = e.time;
+    const ts = `${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}:${String(t.getSeconds()).padStart(2,'0')}`;
+    return `[${ts}] [${e.level.toUpperCase()}] ${e.msg.replace(/<[^>]+>/g,'')} ${e.src?'['+e.src+']':''}`;
+  }).join('\n');
+  const blob = new Blob([text], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'vastapi-logs.txt'; a.click();
+  showToast('日志已导出', 'success');
+}
+
+function toggleAutoScroll() {
+  autoScroll = !autoScroll;
+  const btn = document.getElementById('auto-scroll-btn');
+  btn.textContent = autoScroll ? '⬇ 自动滚动' : '⬇ 已暂停';
+  btn.style.color = autoScroll ? '' : 'var(--yellow)';
+}
+
+// ===================== BILLING =====================
+function renderBilling() {
+  const data = [
+    { date:'2026-03-31', name:'LLaMA-3 训练任务', gpu:'A100 SXM4 8x', hours:'2.0h', rate:'$18.32/h', amount:'$36.64', status:'charged' },
+    { date:'2026-03-30', name:'vLLM 推理服务', gpu:'RTX 4090 2x', hours:'24.0h', rate:'$1.18/h', amount:'$28.32', status:'charged' },
+    { date:'2026-03-29', name:'数据预处理', gpu:'A10 2x', hours:'12.5h', rate:'$0.90/h', amount:'$11.25', status:'charged' },
+    { date:'2026-03-28', name:'LLaMA-3 训练任务', gpu:'A100 SXM4 8x', hours:'48.0h', rate:'$18.32/h', amount:'$879.36', status:'charged' },
+    { date:'2026-03-25', name:'实验性实例', gpu:'RTX 3090 1x', hours:'3.2h', rate:'$0.24/h', amount:'$0.77', status:'charged' },
+  ];
+  document.getElementById('billing-tbody').innerHTML = data.map(r => `
+    <tr>
+      <td>${r.date}</td>
+      <td class="bold">${r.name}</td>
+      <td>${r.gpu}</td>
+      <td class="mono">${r.hours}</td>
+      <td class="mono">${r.rate}</td>
+      <td class="mono bold green-text">${r.amount}</td>
+      <td><span class="tag tag-green">已计费</span></td>
+    </tr>
+  `).join('');
+}
+
+// ===================== MODAL =====================
+function openModal(id) {
+  document.getElementById(id).classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+  document.body.style.overflow = '';
+}
+document.querySelectorAll('.modal-overlay').forEach(overlay => {
+  overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(overlay.id); });
+});
+
+// ===================== TOAST =====================
+function showToast(msg, type='info') {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  const icons = { success:'✅', error:'❌', info:'ℹ️' };
+  toast.innerHTML = `<span>${icons[type]||'ℹ️'}</span><span>${msg}</span>`;
+  container.appendChild(toast);
+  setTimeout(() => { toast.style.opacity='0'; toast.style.transition='opacity 0.3s'; setTimeout(()=>toast.remove(),300); }, 3000);
+}
+
+// ===================== HELPERS =====================
+function formatUptime(secs) {
+  if (!secs) return '—';
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  if (h >= 24) return `${Math.floor(h/24)}天 ${h%24}时`;
+  return `${h}时 ${m}分`;
+}
+
+function updateRunningBadge() {
+  const count = INSTANCES.filter(i => i.status === 'running').length;
+  document.getElementById('running-badge').textContent = count;
+  document.getElementById('top-running').textContent = count;
+}
+
+// ===================== AUTO UPDATE =====================
+function startAutoUpdate() {
+  updateLogFilter();
+  // Simulate uptime increment and log generation
+  setInterval(() => {
+    INSTANCES.forEach(inst => {
+      if (inst.status === 'running') inst.uptime += 5;
+    });
+    if (Math.random() < 0.3) {
+      const running = INSTANCES.filter(i => i.status === 'running');
+      if (running.length) {
+        const inst = running[Math.floor(Math.random()*running.length)];
+        const msgs = [
+          { level:'info', msg:`GPU 利用率: <span class="val">${Math.round(60+Math.random()*35)}%</span>，温度: <span class="val">${Math.round(65+Math.random()*20)}°C</span>`, src:inst.name, id:inst.id },
+          { level:'debug', msg:`心跳正常，内存使用: <span class="val">${Math.round(40+Math.random()*50)}%</span>`, src:inst.name, id:inst.id },
+          { level:'info', msg:`网络流量: ↑<span class="val">${(Math.random()*100).toFixed(1)} MB/s</span> ↓<span class="val">${(Math.random()*50).toFixed(1)} MB/s</span>`, src:inst.name, id:inst.id },
+        ];
+        addLog(msgs[Math.floor(Math.random()*msgs.length)]);
+      }
+    }
+    if (document.getElementById('section-instances').classList.contains('active')) {
+      renderInstances();
+    }
+    if (document.getElementById('section-logs').classList.contains('active')) {
+      renderLogs();
+    }
+  }, 5000);
+}
+</script>
+</body>
+</html>

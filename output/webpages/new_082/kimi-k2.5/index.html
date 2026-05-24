@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RSS Reader - 订阅阅读器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:wght@400;700&display=swap" rel="stylesheet">
+    <style type="text/tailwindcss">
+        @layer base {
+            :root {
+                --primary: #e30614;
+                --primary-dark: #c00511;
+                --bg-primary: #ffffff;
+                --bg-secondary: #f5f5f5;
+                --text-primary: #1a1a1a;
+                --text-secondary: #666666;
+                --border-color: #e5e5e5;
+            }
+            body {
+                font-family: 'Inter', sans-serif;
+                background-color: var(--bg-secondary);
+                color: var(--text-primary);
+            }
+            .font-serif {
+                font-family: 'Merriweather', serif;
+            }
+        }
+        @layer components {
+            .btn-primary {
+                background-color: var(--primary);
+                color: white;
+                transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+            }
+            .btn-primary:hover {
+                background-color: var(--primary-dark);
+                transform: scale(1.05);
+                box-shadow: 0 10px 20px -10px rgba(227, 6, 20, 0.5);
+            }
+            .card {
+                background-color: var(--bg-primary);
+                border-radius: 30px;
+                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+                transition: all 0.3s ease;
+            }
+            .card:hover {
+                box-shadow: 0 8px 30px rgba(0, 0, 0, 0.1);
+            }
+            .input-field {
+                background-color: var(--bg-secondary);
+                border: 2px solid transparent;
+                border-radius: 15px;
+                transition: all 0.3s ease;
+            }
+            .input-field:focus {
+                outline: none;
+                border-color: var(--primary);
+                background-color: white;
+            }
+            .feed-item {
+                transition: all 0.3s ease;
+                border-left: 3px solid transparent;
+            }
+            .feed-item:hover {
+                background-color: var(--bg-secondary);
+                border-left-color: var(--primary);
+            }
+            .feed-item.active {
+                background-color: rgba(227, 6, 20, 0.05);
+                border-left-color: var(--primary);
+            }
+            .article-card {
+                transition: all 0.3s ease;
+                border-left: 3px solid transparent;
+            }
+            .article-card:hover {
+                background-color: var(--bg-secondary);
+                border-left-color: var(--primary);
+            }
+            .article-card.unread {
+                border-left-color: var(--primary);
+            }
+            .article-card.read {
+                opacity: 0.7;
+            }
+            .article-card.read .article-title {
+                font-weight: 400;
+            }
+            .sidebar-section {
+                border-radius: 30px;
+                background-color: var(--bg-primary);
+            }
+            .modal-overlay {
+                background-color: rgba(0, 0, 0, 0.5);
+                backdrop-filter: blur(4px);
+            }
+            .scrollbar-hide::-webkit-scrollbar {
+                display: none;
+            }
+            .scrollbar-hide {
+                -ms-overflow-style: none;
+                scrollbar-width: none;
+            }
+            .custom-scrollbar::-webkit-scrollbar {
+                width: 6px;
+            }
+            .custom-scrollbar::-webkit-scrollbar-track {
+                background: transparent;
+            }
+            .custom-scrollbar::-webkit-scrollbar-thumb {
+                background-color: var(--border-color);
+                border-radius: 3px;
+            }
+            .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+                background-color: var(--text-secondary);
+            }
+            @keyframes fadeIn {
+                from { opacity: 0; transform: translateY(10px); }
+                to { opacity: 1; transform: translateY(0); }
+            }
+            .animate-fade-in {
+                animation: fadeIn 0.3s ease forwards;
+            }
+            @keyframes slideIn {
+                from { transform: translateX(100%); }
+                to { transform: translateX(0); }
+            }
+            .animate-slide-in {
+                animation: slideIn 0.3s ease forwards;
+            }
+        }
+    </style>
+</head>
+<body class="h-screen overflow-hidden">
+    <div id="app" class="h-full flex">
+        <!-- 侧边栏 - 订阅源管理 -->
+        <aside id="sidebar" class="w-72 bg-white h-full flex flex-col border-r border-gray-200 transition-all duration-300">
+            <!-- Logo区域 -->
+            <div class="p-6 border-b border-gray-100">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-[#e30614] flex items-center justify-center">
+                        <i data-lucide="rss" class="w-5 h-5 text-white"></i>
+                    </div>
+                    <h1 class="text-xl font-bold tracking-tight">RSS Reader</h1>
+                </div>
+            </div>
+
+            <!-- 快速筛选 -->
+            <div class="p-4 space-y-2">
+                <button onclick="filterArticles('all')" class="feed-item w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-left active" data-filter="all">
+                    <i data-lucide="inbox" class="w-5 h-5 text-gray-500"></i>
+                    <span class="flex-1 font-medium">全部文章</span>
+                    <span id="count-all" class="text-sm text-gray-400">0</span>
+                </button>
+                <button onclick="filterArticles('unread')" class="feed-item w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-left" data-filter="unread">
+                    <i data-lucide="mail" class="w-5 h-5 text-gray-500"></i>
+                    <span class="flex-1 font-medium">未读文章</span>
+                    <span id="count-unread" class="px-2 py-1 bg-[#e30614] text-white text-xs rounded-full">0</span>
+                </button>
+                <button onclick="filterArticles('starred')" class="feed-item w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-left" data-filter="starred">
+                    <i data-lucide="star" class="w-5 h-5 text-gray-500"></i>
+                    <span class="flex-1 font-medium">收藏文章</span>
+                    <span id="count-starred" class="text-sm text-gray-400">0</span>
+                </button>
+            </div>
+
+            <!-- 订阅源分组 -->
+            <div class="flex-1 overflow-y-auto custom-scrollbar px-4 pb-4">
+                <div class="flex items-center justify-between mb-3 px-2">
+                    <h2 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">订阅源</h2>
+                    <button onclick="openAddFeedModal()" class="p-2 hover:bg-gray-100 rounded-xl transition-colors" title="添加订阅源">
+                        <i data-lucide="plus" class="w-4 h-4 text-gray-500"></i>
+                    </button>
+                </div>
+                <div id="feeds-container" class="space-y-4">
+                    <!-- 动态生成订阅源分组 -->
+                </div>
+            </div>
+
+            <!-- 底部操作栏 -->
+            <div class="p-4 border-t border-gray-100">
+                <button onclick="markAllAsRead()" class="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-2xl border-2 border-gray-200 text-gray-600 font-medium hover:border-[#e30614] hover:text-[#e30614] transition-all">
+                    <i data-lucide="check-check" class="w-4 h-4"></i>
+                    全部标记已读
+                </button>
+            </div>
+        </aside>
+
+        <!-- 文章列表区 -->
+        <main id="article-list" class="w-96 bg-[#f5f5f5] h-full flex flex-col border-r border-gray-200">
+            <!-- 搜索栏 -->
+            <div class="p-4 bg-[#f5f5f5] border-b border-gray-200">
+                <div class="relative">
+                    <i data-lucide="search" class="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400"></i>
+                    <input type="text" id="search-input" placeholder="搜索文章..."
+                        class="input-field w-full pl-12 pr-4 py-3 text-sm"
+                        oninput="searchArticles(this.value)">
+                </div>
+            </div>
+
+            <!-- 列表头部 -->
+            <div class="px-4 py-3 flex items-center justify-between bg-[#f5f5f5]">
+                <h2 id="list-title" class="font-semibold text-gray-700">全部文章</h2>
+                <div class="flex items-center gap-2">
+                    <select id="sort-select" onchange="sortArticles(this.value)" class="text-sm bg-transparent border-none text-gray-500 cursor-pointer focus:outline-none">
+                        <option value="newest">最新</option>
+                        <option value="oldest">最早</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- 文章列表 -->
+            <div id="articles-container" class="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-3">
+                <!-- 动态生成文章列表 -->
+            </div>
+        </main>
+
+        <!-- 文章阅读区 -->
+        <article id="reader" class="flex-1 bg-white h-full flex flex-col">
+            <!-- 阅读区头部 -->
+            <header class="px-8 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div class="flex items-center gap-4">
+                    <button onclick="toggleSidebarMobile()" class="lg:hidden p-2 hover:bg-gray-100 rounded-xl">
+                        <i data-lucide="menu" class="w-5 h-5"></i>
+                    </button>
+                    <div id="reader-actions" class="flex items-center gap-2 opacity-0 transition-opacity">
+                        <button onclick="toggleStarCurrent()" id="btn-star" class="p-2 hover:bg-gray-100 rounded-xl transition-colors">
+                            <i data-lucide="star" class="w-5 h-5"></i>
+                        </button>
+                        <button onclick="toggleReadCurrent()" id="btn-read" class="p-2 hover:bg-gray-100 rounded-xl transition-colors">
+                            <i data-lucide="mail-open" class="w-5 h-5"></i>
+                        </button>
+                        <button onclick="openExternal()" class="p-2 hover:bg-gray-100 rounded-xl transition-colors" title="在浏览器打开">
+                            <i data-lucide="external-link" class="w-5 h-5"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="previousArticle()" class="p-2 hover:bg-gray-100 rounded-xl transition-colors">
+                        <i data-lucide="chevron-up" class="w-5 h-5"></i>
+                    </button>
+                    <button onclick="nextArticle()" class="p-2 hover:bg-gray-100 rounded-xl transition-colors">
+                        <i data-lucide="chevron-down" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- 文章内容 -->
+            <div id="article-content" class="flex-1 overflow-y-auto custom-scrollbar">
+                <div id="empty-state" class="h-full flex flex-col items-center justify-center text-gray-400">
+                    <div class="w-24 h-24 rounded-full bg-gray-100 flex items-center justify-center mb-4">
+                        <i data-lucide="newspaper" class="w-10 h-10 text-gray-300"></i>
+                    </div>
+                    <p class="text-lg font-medium text-gray-500">选择一篇文章开始阅读</p>
+                    <p class="text-sm text-gray-400 mt-2">从左侧列表选择感兴趣的文章</p>
+                </div>
+                <div id="article-body" class="hidden max-w-3xl mx-auto px-8 py-8">
+                    <!-- 动态生成文章内容 -->
+                </div>
+            </div>
+        </article>
+    </div>
+
+    <!-- 添加订阅源模态框 -->
+    <div id="add-feed-modal" class="fixed inset-0 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="card w-full max-w-md p-6 animate-fade-in">
+            <div class="flex items-center justify-between mb-6">
+                <h3 class="text-xl font-bold">添加订阅源</h3>
+                <button onclick="closeAddFeedModal()" class="p-2 hover:bg-gray-100 rounded-xl transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form onsubmit="addFeed(event)">
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">RSS链接</label>
+                        <input type="url" id="feed-url" required placeholder="https://example.com/feed.xml"
+                            class="input-field w-full px-4 py-3 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">名称（可选）</label>
+                        <input type="text" id="feed-name" placeholder="自定义名称"
+                            class="input-field w-full px-4 py-3 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">分组</label>
+                        <select id="feed-group" class="input-field w-full px-4 py-3 text-sm">
+                            <option value="">选择分组...</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">或创建新分组</label>
+                        <input type="text" id="new-group" placeholder="新分组名称"
+                            class="input-field w-full px-4 py-3 text-sm">
+                    </div>
+                </div>
+                <div class="flex gap-3 mt-6">
+                    <button type="button" onclick="closeAddFeedModal()"
+                        class="flex-1 px-4 py-3 rounded-2xl border-2 border-gray-200 text-gray-600 font-medium hover:border-gray-300 transition-all">
+                        取消
+                    </button>
+                    <button type="submit"
+                        class="flex-1 btn-primary px-4 py-3 rounded-2xl font-medium">
+                        添加
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 管理订阅源模态框 -->
+    <div id="manage-feeds-modal" class="fixed inset-0 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="card w-full max-w-2xl max-h-[80vh] flex flex-col animate-fade-in">
+            <div class="flex items-center justify-between p-6 border-b border-gray-100">
+                <h3 class="text-xl font-bold">管理订阅源</h3>
+                <button onclick="closeManageFeedsModal()" class="p-2 hover:bg-gray-100 rounded-xl transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div id="manage-feeds-list" class="flex-1 overflow-y-auto p-6 custom-scrollbar">
+                <!-- 动态生成订阅源列表 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 键盘快捷键提示 -->
+    <div class="fixed bottom-4 right-4 text-xs text-gray-400 bg-white/80 backdrop-blur px-3 py-2 rounded-xl border border-gray-200">
+        <span class="font-medium">快捷键:</span> j/k 导航 · 空格 滚动 · m 标记已读 · s 收藏
+    </div>
+
+    <script>
+        // 初始化 Lucide 图标
+        lucide.createIcons();
+
+        // 数据存储
+        const Storage = {
+            get(key) {
+                const data = localStorage.getItem(key);
+                return data ? JSON.parse(data) : null;
+            },
+            set(key, value) {
+                localStorage.setItem(key, JSON.stringify(value));
+            }
+        };
+
+        // 默认示例数据
+        const defaultFeeds = [
+            {
+                id: '1',
+                name: '36氪',
+                url: 'https://36kr.com/feed',
+                group: '科技',
+                icon: '💡',
+                unread: 5
+            },
+            {
+                id: '2',
+                name: '少数派',
+                url: 'https://sspai.com/feed',
+                group: '科技',
+                icon: '⚡',
+                unread: 3
+            },
+            {
+                id: '3',
+                name: '阮一峰的网络日志',
+                url: 'http://www.ruanyifeng.com/blog/atom.xml',
+                group: '技术',
+                icon: '💻',
+                unread: 2
+            },
+            {
+                id: '4',
+                name: '知乎日报',
+                url: 'https://www.zhihu.com/rss',
+                group: '资讯',
+                icon: '📰',
+                unread: 8
+            }
+        ];
+
+        const defaultArticles = [
+            {
+                id: '1',
+                feedId: '1',
+                title: '2024年AI行业发展趋势深度解析',
+                summary: '人工智能正在以惊人的速度发展，从大语言模型到多模态AI，我们将探讨未来一年最值得关注的趋势...',
+                content: '<p>人工智能正在以惊人的速度发展，从大语言模型到多模态AI，我们将探讨未来一年最值得关注的趋势。</p><h2>大语言模型的演进</h2><p>2024年，我们见证了GPT、Claude等模型的快速迭代。这些模型不仅在文本生成方面表现出色，还在推理、编程和创意写作方面展现出惊人的能力。</p><h2>多模态AI的崛起</h2><p>AI不再局限于文本处理。图像生成、视频创作、音频合成等技术日趋成熟，为创意产业带来革命性变化。</p><h2>AI Agent的发展</h2><p>从简单的聊天机器人到能够执行复杂任务的AI代理，这一转变将彻底改变我们与技术的交互方式。</p>',
+                author: '科技观察员',
+                date: new Date(Date.now() - 3600000).toISOString(),
+                read: false,
+                starred: false,
+                image: 'https://images.unsplash.com/photo-1677442136019-21780ecad995?w=800'
+            },
+            {
+                id: '2',
+                feedId: '2',
+                title: '提升效率的10个macOS隐藏技巧',
+                summary: 'macOS系统隐藏着许多强大的功能，掌握这些技巧能让你的工作效率提升数倍...',
+                content: '<p>macOS系统隐藏着许多强大的功能，掌握这些技巧能让你的工作效率提升数倍。</p><h2>1. 聚焦搜索的隐藏功能</h2><p>按下Command + 空格，不仅可以搜索文件，还能进行计算、汇率转换、定义查询等。</p><h2>2. 快速预览</h2><p>选中文件后按空格键即可快速预览，无需打开应用程序。</p><h2>3. 分屏操作</h2><p>长按窗口左上角的绿色按钮，即可快速进入分屏模式。</p>',
+                author: '效率达人',
+                date: new Date(Date.now() - 7200000).toISOString(),
+                read: false,
+                starred: true,
+                image: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=800'
+            },
+            {
+                id: '3',
+                feedId: '3',
+                title: 'React 19 新特性一览',
+                summary: 'React 19带来了许多激动人心的新特性，包括服务器组件、Actions、新的Hooks等...',
+                content: '<p>React 19带来了许多激动人心的新特性，让我们一起来看看这些改变将如何影响前端开发。</p><h2>服务器组件</h2><p>服务器组件允许开发者在服务器端渲染组件，减少客户端JavaScript的体积，提升首屏加载速度。</p><h2>Actions</h2><p>Actions简化了表单处理和状态更新，让数据变更更加直观和高效。</p><h2>新的Hooks</h2><p>useOptimistic、useFormStatus等新Hooks为常见场景提供了优雅的解决方案。</p>',
+                author: '阮一峰',
+                date: new Date(Date.now() - 86400000).toISOString(),
+                read: true,
+                starred: false,
+                image: 'https://images.unsplash.com/photo-1633356122544-f134324a6cee?w=800'
+            },
+            {
+                id: '4',
+                feedId: '4',
+                title: '如何培养深度工作的能力',
+                summary: '在碎片化信息泛滥的时代，深度工作能力变得越来越稀缺，也越来越有价值...',
+                content: '<p>在碎片化信息泛滥的时代，深度工作能力变得越来越稀缺，也越来越有价值。</p><h2>什么是深度工作</h2><p>深度工作是指在无干扰的状态下进行专业活动，将认知能力推向极限。</p><h2>培养深度工作的方法</h2><p>1. 建立固定的工作仪式<br>2. 拥抱无聊，训练专注力<br>3. 远离社交媒体<br>4. 合理安排 shallow work</p>',
+                author: '深度思考者',
+                date: new Date(Date.now() - 172800000).toISOString(),
+                read: false,
+                starred: false,
+                image: 'https://images.unsplash.com/photo-1499750310107-5fef28a66643?w=800'
+            },
+            {
+                id: '5',
+                feedId: '1',
+                title: '新能源汽车市场格局分析',
+                summary: '随着技术成熟和政策支持，新能源汽车市场正在经历前所未有的变革...',
+                content: '<p>随着技术成熟和政策支持，新能源汽车市场正在经历前所未有的变革。</p><h2>市场现状</h2><p>2024年，新能源汽车渗透率持续攀升，传统车企加速转型，新势力品牌各显神通。</p><h2>技术趋势</h2><p>固态电池、800V高压平台、智能驾驶等技术正在重塑行业格局。</p>',
+                author: '汽车行业分析师',
+                date: new Date(Date.now() - 259200000).toISOString(),
+                read: true,
+                starred: false,
+                image: 'https://images.unsplash.com/photo-1593941707882-a5bba14938c7?w=800'
+            },
+            {
+                id: '6',
+                feedId: '2',
+                title: '数字极简主义实践指南',
+                summary: '在数字产品包围的时代，如何保持清醒和专注？数字极简主义或许是一个答案...',
+                content: '<p>在数字产品包围的时代，如何保持清醒和专注？数字极简主义或许是一个答案。</p><h2>数字极简主义的核心理念</h2><p>有意识地选择使用技术，而不是被技术控制生活。</p><h2>实践步骤</h2><p>1. 进行30天数字排毒<br>2. 重新引入必需的技术<br>3. 建立使用规则和边界</p>',
+                author: '极简生活家',
+                date: new Date(Date.now() - 345600000).toISOString(),
+                read: false,
+                starred: true,
+                image: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=800'
+            }
+        ];
+
+        // 应用状态
+        let feeds = Storage.get('feeds') || defaultFeeds;
+        let articles = Storage.get('articles') || defaultArticles;
+        let currentFilter = 'all';
+        let currentFeedId = null;
+        let currentArticleId = null;
+        let searchQuery = '';
+
+        // 初始化
+        function init() {
+            renderFeeds();
+            renderArticles();
+            updateCounts();
+            setupKeyboardShortcuts();
+        }
+
+        // 渲染订阅源列表
+        function renderFeeds() {
+            const container = document.getElementById('feeds-container');
+            const groups = {};
+
+            // 按分组组织订阅源
+            feeds.forEach(feed => {
+                const group = feed.group || '未分组';
+                if (!groups[group]) {
+                    groups[group] = [];
+                }
+                groups[group].push(feed);
+            });
+
+            // 更新添加订阅源模态框的分组选项
+            const groupSelect = document.getElementById('feed-group');
+            groupSelect.innerHTML = '<option value="">选择分组...</option>';
+            Object.keys(groups).forEach(group => {
+                groupSelect.innerHTML += `<option value="${group}">${group}</option>`;
+            });
+
+            // 渲染分组
+            container.innerHTML = Object.entries(groups).map(([groupName, groupFeeds]) => `
+                <div class="sidebar-section p-3">
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="text-sm font-semibold text-gray-600">${groupName}</h3>
+                        <span class="text-xs text-gray-400">${groupFeeds.length}</span>
+                    </div>
+                    <div class="space-y-1">
+                        ${groupFeeds.map(feed => `
+                            <button onclick="selectFeed('${feed.id}')"
+                                class="feed-item w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left text-sm ${currentFeedId === feed.id ? 'active' : ''}"
+                                data-feed-id="${feed.id}">
+                                <span class="text-lg">${feed.icon || '📄'}</span>
+                                <span class="flex-1 truncate">${feed.name}</span>
+                                ${feed.unread > 0 ? `<span class="px-2 py-0.5 bg-[#e30614] text-white text-xs rounded-full">${feed.unread}</span>` : ''}
+                            </button>
+                        `).join('')}
+                    </div>
+                </div>
+            `).join('');
+
+            lucide.createIcons();
+        }
+
+        // 渲染文章列表
+        function renderArticles() {
+            const container = document.getElementById('articles-container');
+            let filteredArticles = articles;
+
+            // 应用筛选
+            if (currentFilter === 'unread') {
+                filteredArticles = filteredArticles.filter(a => !a.read);
+            } else if (currentFilter === 'starred') {
+                filteredArticles = filteredArticles.filter(a => a.starred);
+            } else if (currentFeedId) {
+                filteredArticles = filteredArticles.filter(a => a.feedId === currentFeedId);
+            }
+
+            // 应用搜索
+            if (searchQuery) {
+                filteredArticles = filteredArticles.filter(a =>
+                    a.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                    a.summary.toLowerCase().includes(searchQuery.toLowerCase())
+                );
+            }
+
+            // 排序
+            const sortValue = document.getElementById('sort-select')?.value || 'newest';
+            filteredArticles.sort((a, b) => {
+                const dateA = new Date(a.date);
+                const dateB = new Date(b.date);
+                return sortValue === 'newest' ? dateB - dateA : dateA - dateB;
+            });
+
+            if (filteredArticles.length === 0) {
+                container.innerHTML = `
+                    <div class="flex flex-col items-center justify-center py-12 text-gray-400">
+                        <i data-lucide="inbox" class="w-12 h-12 mb-4 text-gray-300"></i>
+                        <p class="text-sm">暂无文章</p>
+                    </div>
+                `;
+            } else {
+                container.innerHTML = filteredArticles.map((article, index) => {
+                    const feed = feeds.find(f => f.id === article.feedId);
+                    const date = new Date(article.date);
+                    const timeStr = formatDate(date);
+
+                    return `
+                        <article onclick="selectArticle('${article.id}')"
+                            class="article-card card p-4 cursor-pointer ${article.read ? 'read' : 'unread'} ${currentArticleId === article.id ? 'ring-2 ring-[#e30614]' : ''}"
+                            data-article-id="${article.id}"
+                            style="animation-delay: ${index * 50}ms">
+                            <div class="flex items-start gap-3">
+                                <div class="flex-1 min-w-0">
+                                    <div class="flex items-center gap-2 mb-2">
+                                        <span class="text-xs text-gray-500 flex items-center gap-1">
+                                            <span>${feed?.icon || '📄'}</span>
+                                            ${feed?.name || '未知来源'}
+                                        </span>
+                                        <span class="text-xs text-gray-400">${timeStr}</span>
+                                        ${article.starred ? '<i data-lucide="star" class="w-3 h-3 text-yellow-500 fill-yellow-500"></i>' : ''}
+                                    </div>
+                                    <h3 class="article-title font-semibold text-gray-900 mb-2 line-clamp-2">${article.title}</h3>
+                                    <p class="text-sm text-gray-600 line-clamp-2">${article.summary}</p>
+                                </div>
+                                ${article.image ? `
+                                    <div class="w-20 h-20 rounded-2xl overflow-hidden flex-shrink-0 bg-gray-100">
+                                        <img src="${article.image}" alt="" class="w-full h-full object-cover" loading="lazy">
+                                    </div>
+                                ` : ''}
+                            </div>
+                        </article>
+                    `;
+                }).join('');
+            }
+
+            lucide.createIcons();
+        }
+
+        // 选择文章
+        function selectArticle(articleId) {
+            currentArticleId = articleId;
+            const article = articles.find(a => a.id === articleId);
+            if (!article) return;
+
+            // 标记为已读
+            if (!article.read) {
+                article.read = true;
+                Storage.set('articles', articles);
+                updateCounts();
+                renderArticles();
+            }
+
+            // 更新阅读区
+            const emptyState = document.getElementById('empty-state');
+            const articleBody = document.getElementById('article-body');
+            const readerActions = document.getElementById('reader-actions');
+
+            emptyState.classList.add('hidden');
+            articleBody.classList.remove('hidden');
+            readerActions.classList.remove('opacity-0');
+
+            const feed = feeds.find(f => f.id === article.feedId);
+            const date = new Date(article.date);
+
+            articleBody.innerHTML = `
+                <header class="mb-8">
+                    <div class="flex items-center gap-2 text-sm text-gray-500 mb-4">
+                        <span class="flex items-center gap-1">
+                            <span class="text-lg">${feed?.icon || '📄'}</span>
+                            ${feed?.name || '未知来源'}
+                        </span>
+                        <span>·</span>
+                        <span>${formatDate(date, true)}</span>
+                        ${article.author ? `
+                            <span>·</span>
+                            <span>${article.author}</span>
+                        ` : ''}
+                    </div>
+                    <h1 class="text-3xl md:text-4xl font-bold text-gray-900 mb-6 leading-tight font-serif">${article.title}</h1>
+                    ${article.image ? `
+                        <div class="rounded-3xl overflow-hidden mb-6">
+                            <img src="${article.image}" alt="" class="w-full h-64 md:h-96 object-cover">
+                        </div>
+                    ` : ''}
+                </header>
+                <div class="prose prose-lg max-w-none prose-headings:font-serif prose-p:text-gray-700 prose-a:text-[#e30614] prose-a:no-underline hover:prose-a:underline">
+                    ${article.content}
+                </div>
+            `;
+
+            // 更新按钮状态
+            updateReaderButtons();
+
+            // 滚动到顶部
+            document.getElementById('article-content').scrollTop = 0;
+
+            // 移动端：隐藏侧边栏和列表
+            if (window.innerWidth < 1024) {
+                document.getElementById('sidebar').classList.add('-translate-x-full');
+                document.getElementById('article-list').classList.add('hidden');
+            }
+        }
+
+        // 更新阅读区按钮状态
+        function updateReaderButtons() {
+            const article = articles.find(a => a.id === currentArticleId);
+            if (!article) return;
+
+            const starBtn = document.getElementById('btn-star');
+            const readBtn = document.getElementById('btn-read');
+
+            if (article.starred) {
+                starBtn.innerHTML = '<i data-lucide="star" class="w-5 h-5 text-yellow-500 fill-yellow-500"></i>';
+            } else {
+                starBtn.innerHTML = '<i data-lucide="star" class="w-5 h-5"></i>';
+            }
+
+            if (article.read) {
+                readBtn.innerHTML = '<i data-lucide="mail" class="w-5 h-5"></i>';
+            } else {
+                readBtn.innerHTML = '<i data-lucide="mail-open" class="w-5 h-5"></i>';
+            }
+
+            lucide.createIcons();
+        }
+
+        // 切换收藏状态
+        function toggleStarCurrent() {
+            const article = articles.find(a => a.id === currentArticleId);
+            if (article) {
+                article.starred = !article.starred;
+                Storage.set('articles', articles);
+                updateReaderButtons();
+                renderArticles();
+                updateCounts();
+            }
+        }
+
+        // 切换已读状态
+        function toggleReadCurrent() {
+            const article = articles.find(a => a.id === currentArticleId);
+            if (article) {
+                article.read = !article.read;
+                Storage.set('articles', articles);
+                updateReaderButtons();
+                renderArticles();
+                updateCounts();
+            }
+        }
+
+        // 打开外部链接
+        function openExternal() {
+            const article = articles.find(a => a.id === currentArticleId);
+            if (article && article.url) {
+                window.open(article.url, '_blank');
+            }
+        }
+
+        // 上一篇文章
+        function previousArticle() {
+            const container = document.getElementById('articles-container');
+            const articleElements = container.querySelectorAll('[data-article-id]');
+            const currentIndex = Array.from(articleElements).findIndex(el => el.dataset.articleId === currentArticleId);
+
+            if (currentIndex > 0) {
+                const prevId = articleElements[currentIndex - 1].dataset.articleId;
+                selectArticle(prevId);
+            }
+        }
+
+        // 下一篇文章
+        function nextArticle() {
+            const container = document.getElementById('articles-container');
+            const articleElements = container.querySelectorAll('[data-article-id]');
+            const currentIndex = Array.from(articleElements).findIndex(el => el.dataset.articleId === currentArticleId);
+
+            if (currentIndex < articleElements.length - 1) {
+                const nextId = articleElements[currentIndex + 1].dataset.articleId;
+                selectArticle(nextId);
+            }
+        }
+
+        // 筛选文章
+        function filterArticles(filter) {
+            currentFilter = filter;
+            currentFeedId = null;
+
+            // 更新按钮状态
+            document.querySelectorAll('[data-filter]').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.filter === filter);
+            });
+            document.querySelectorAll('[data-feed-id]').forEach(btn => {
+                btn.classList.remove('active');
+            });
+
+            // 更新标题
+            const titles = {
+                'all': '全部文章',
+                'unread': '未读文章',
+                'starred': '收藏文章'
+            };
+            document.getElementById('list-title').textContent = titles[filter];
+
+            renderArticles();
+        }
+
+        // 选择订阅源
+        function selectFeed(feedId) {
+            currentFeedId = feedId;
+            currentFilter = 'feed';
+
+            // 更新按钮状态
+            document.querySelectorAll('[data-filter]').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.querySelectorAll('[data-feed-id]').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.feedId === feedId);
+            });
+
+            // 更新标题
+            const feed = feeds.find(f => f.id === feedId);
+            document.getElementById('list-title').textContent = feed?.name || '订阅源';
+
+            renderArticles();
+        }
+
+        // 搜索文章
+        function searchArticles(query) {
+            searchQuery = query;
+            renderArticles();
+        }
+
+        // 排序文章
+        function sortArticles(sortValue) {
+            renderArticles();
+        }
+
+        // 更新计数
+        function updateCounts() {
+            const total = articles.length;
+            const unread = articles.filter(a => !a.read).length;
+            const starred = articles.filter(a => a.starred).length;
+
+            document.getElementById('count-all').textContent = total;
+            document.getElementById('count-unread').textContent = unread;
+            document.getElementById('count-starred').textContent = starred;
+
+            // 更新订阅源未读数
+            feeds.forEach(feed => {
+                feed.unread = articles.filter(a => a.feedId === feed.id && !a.read).length;
+            });
+            renderFeeds();
+        }
+
+        // 全部标记已读
+        function markAllAsRead() {
+            articles.forEach(article => {
+                article.read = true;
+            });
+            Storage.set('articles', articles);
+            updateCounts();
+            renderArticles();
+            updateReaderButtons();
+        }
+
+        // 添加订阅源
+        function openAddFeedModal() {
+            document.getElementById('add-feed-modal').classList.remove('hidden');
+            document.getElementById('feed-url').focus();
+        }
+
+        function closeAddFeedModal() {
+            document.getElementById('add-feed-modal').classList.add('hidden');
+            document.getElementById('feed-url').value = '';
+            document.getElementById('feed-name').value = '';
+            document.getElementById('new-group').value = '';
+        }
+
+        function addFeed(event) {
+            event.preventDefault();
+
+            const url = document.getElementById('feed-url').value;
+            const name = document.getElementById('feed-name').value || '新订阅源';
+            const groupSelect = document.getElementById('feed-group').value;
+            const newGroup = document.getElementById('new-group').value;
+            const group = newGroup || groupSelect || '未分组';
+
+            const newFeed = {
+                id: Date.now().toString(),
+                name,
+                url,
+                group,
+                icon: '📄',
+                unread: 0
+            };
+
+            feeds.push(newFeed);
+            Storage.set('feeds', feeds);
+
+            // 添加示例文章
+            const newArticle = {
+                id: Date.now().toString(),
+                feedId: newFeed.id,
+                title: `欢迎订阅 ${name}`,
+                summary: '这是您的新订阅源的第一篇文章。RSS Reader会定期更新内容。',
+                content: `<p>欢迎订阅 <strong>${name}</strong>！</p><p>RSS Reader会帮助您追踪最新的内容更新。您可以：</p><ul><li>浏览所有文章</li><li>标记已读/未读</li><li>收藏重要文章</li><li>按分组管理订阅源</li></ul>`,
+                author: 'RSS Reader',
+                date: new Date().toISOString(),
+                read: false,
+                starred: false
+            };
+
+            articles.unshift(newArticle);
+            Storage.set('articles', articles);
+
+            closeAddFeedModal();
+            renderFeeds();
+            renderArticles();
+            updateCounts();
+        }
+
+        // 管理订阅源
+        function openManageFeedsModal() {
+            const modal = document.getElementById('manage-feeds-modal');
+            const list = document.getElementById('manage-feeds-list');
+
+            list.innerHTML = feeds.map(feed => `
+                <div class="flex items-center justify-between p-3 rounded-2xl hover:bg-gray-50 transition-colors border border-gray-100 mb-2">
+                    <div class="flex items-center gap-3">
+                        <span class="text-2xl">${feed.icon}</span>
+                        <div>
+                            <h4 class="font-medium text-gray-900">${feed.name}</h4>
+                            <p class="text-sm text-gray-500">${feed.group} · ${feed.url}</p>
+                        </div>
+                    </div>
+                    <button onclick="deleteFeed('${feed.id}')" class="p-2 hover:bg-red-50 text-gray-400 hover:text-red-500 rounded-xl transition-colors">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            `).join('');
+
+            lucide.createIcons();
+            modal.classList.remove('hidden');
+        }
+
+        function closeManageFeedsModal() {
+            document.getElementById('manage-feeds-modal').classList.add('hidden');
+        }
+
+        function deleteFeed(feedId) {
+            if (confirm('确定要删除这个订阅源吗？相关的文章也会被删除。')) {
+                feeds = feeds.filter(f => f.id !== feedId);
+                articles = articles.filter(a => a.feedId !== feedId);
+
+                Storage.set('feeds', feeds);
+                Storage.set('articles', articles);
+
+                if (currentFeedId === feedId) {
+                    currentFeedId = null;
+                    currentFilter = 'all';
+                }
+
+                renderFeeds();
+                renderArticles();
+                updateCounts();
+                openManageFeedsModal(); // 刷新列表
+            }
+        }
+
+        // 移动端切换侧边栏
+        function toggleSidebarMobile() {
+            const sidebar = document.getElementById('sidebar');
+            const articleList = document.getElementById('article-list');
+
+            sidebar.classList.toggle('-translate-x-full');
+            articleList.classList.toggle('hidden');
+        }
+
+        // 格式化日期
+        function formatDate(date, full = false) {
+            const now = new Date();
+            const diff = now - date;
+            const minutes = Math.floor(diff / 60000);
+            const hours = Math.floor(diff / 3600000);
+            const days = Math.floor(diff / 86400000);
+
+            if (!full) {
+                if (minutes < 1) return '刚刚';
+                if (minutes < 60) return `${minutes}分钟前`;
+                if (hours < 24) return `${hours}小时前`;
+                if (days < 7) return `${days}天前`;
+            }
+
+            return date.toLocaleDateString('zh-CN', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric',
+                hour: full ? '2-digit' : undefined,
+                minute: full ? '2-digit' : undefined
+            });
+        }
+
+        // 键盘快捷键
+        function setupKeyboardShortcuts() {
+            document.addEventListener('keydown', (e) => {
+                // 如果正在输入，不处理快捷键
+                if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+                switch (e.key) {
+                    case 'j':
+                    case 'ArrowDown':
+                        e.preventDefault();
+                        nextArticle();
+                        break;
+                    case 'k':
+                    case 'ArrowUp':
+                        e.preventDefault();
+                        previousArticle();
+                        break;
+                    case 'm':
+                        e.preventDefault();
+                        toggleReadCurrent();
+                        break;
+                    case 's':
+                        e.preventDefault();
+                        toggleStarCurrent();
+                        break;
+                    case ' ': // 空格滚动
+                        e.preventDefault();
+                        document.getElementById('article-content').scrollBy({ top: 300, behavior: 'smooth' });
+                        break;
+                    case '?':
+                        e.preventDefault();
+                        alert('快捷键:\n' +
+                              'j/↓ - 下一篇文章\n' +
+                              'k/↑ - 上一篇文章\n' +
+                              '空格 - 向下滚动\n' +
+                              'm - 标记已读/未读\n' +
+                              's - 收藏文章');
+                        break;
+                }
+            });
+        }
+
+        // 点击模态框外部关闭
+        document.querySelectorAll('.modal-overlay').forEach(modal => {
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) {
+                    modal.classList.add('hidden');
+                }
+            });
+        });
+
+        // 响应式处理
+        window.addEventListener('resize', () => {
+            if (window.innerWidth >= 1024) {
+                document.getElementById('sidebar').classList.remove('-translate-x-full');
+                document.getElementById('article-list').classList.remove('hidden');
+            }
+        });
+
+        // 初始化应用
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>

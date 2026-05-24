@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CRM 客户管理系统 - 联系人</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4f46e5',
+                        'primary-hover': '#4338ca',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* 抽屉和模态框过渡动画 */
+        .fade-enter-active, .fade-leave-active {
+            transition: opacity 0.3s ease;
+        }
+        .fade-enter-from, .fade-leave-to {
+            opacity: 0;
+        }
+
+        .slide-enter-active, .slide-leave-active {
+            transition: transform 0.3s ease;
+        }
+        .slide-enter-from, .slide-leave-to {
+            transform: translateX(100%);
+        }
+
+        .modal-enter-active, .modal-leave-active {
+            transition: all 0.3s ease;
+        }
+        .modal-enter-from, .modal-leave-to {
+            opacity: 0;
+            transform: scale(0.95);
+        }
+
+        [v-cloak] {
+            display: none;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans antialiased h-screen overflow-hidden">
+    <div id="app" v-cloak class="h-full flex flex-col">
+        <!-- 顶部导航栏 -->
+        <header class="bg-white shadow-sm border-b border-gray-200 z-10">
+            <div class="px-6 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <div class="bg-primary text-white p-2 rounded-lg">
+                        <i class="fa-solid fa-users"></i>
+                    </div>
+                    <h1 class="text-xl font-bold text-gray-800">CRM 客户管理系统</h1>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="flex items-center gap-2 text-sm text-gray-600">
+                        <img src="https://ui-avatars.com/api/?name=Admin&background=random" alt="Admin" class="w-8 h-8 rounded-full">
+                        <span>管理员</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- 主体布局 -->
+        <div class="flex flex-1 overflow-hidden">
+            <!-- 左侧分组侧边栏 -->
+            <aside class="w-64 bg-white border-r border-gray-200 flex flex-col">
+                <div class="p-4 border-b border-gray-100">
+                    <h2 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">联系人分组</h2>
+                    <ul class="space-y-1">
+                        <li v-for="group in groups" :key="group.id">
+                            <button
+                                @click="currentGroup = group.id"
+                                :class="[
+                                    'w-full flex items-center justify-between px-3 py-2 text-sm rounded-md transition-colors',
+                                    currentGroup === group.id ? 'bg-indigo-50 text-primary font-medium' : 'text-gray-600 hover:bg-gray-50'
+                                ]"
+                            >
+                                <div class="flex items-center gap-2">
+                                    <i :class="[group.icon, currentGroup === group.id ? 'text-primary' : 'text-gray-400']"></i>
+                                    <span>{{ group.name }}</span>
+                                </div>
+                                <span class="bg-gray-100 text-gray-500 py-0.5 px-2 rounded-full text-xs">
+                                    {{ getGroupCount(group.id) }}
+                                </span>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+            </aside>
+
+            <!-- 右侧主内容区 -->
+            <main class="flex-1 flex flex-col overflow-hidden bg-gray-50 relative">
+                <!-- 工具栏 -->
+                <div class="p-6 pb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                    <div class="flex items-center gap-4">
+                        <h2 class="text-2xl font-bold text-gray-800">{{ currentGroupName }}</h2>
+                        <span class="text-gray-500 text-sm">共 {{ filteredContacts.length }} 个联系人</span>
+                    </div>
+
+                    <div class="flex items-center gap-3 w-full sm:w-auto">
+                        <!-- 搜索框 -->
+                        <div class="relative w-full sm:w-64">
+                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400">
+                                <i class="fa-solid fa-search"></i>
+                            </span>
+                            <input
+                                v-model="searchQuery"
+                                type="text"
+                                placeholder="搜索姓名、公司或电话..."
+                                class="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm"
+                            >
+                        </div>
+
+                        <!-- 视图切换 -->
+                        <div class="bg-white border border-gray-300 rounded-lg flex p-1 shadow-sm">
+                            <button
+                                @click="viewMode = 'list'"
+                                :class="['px-2 py-1 rounded text-sm transition-colors', viewMode === 'list' ? 'bg-gray-100 text-gray-800 shadow-sm' : 'text-gray-400 hover:text-gray-600']"
+                                title="列表视图"
+                            >
+                                <i class="fa-solid fa-list"></i>
+                            </button>
+                            <button
+                                @click="viewMode = 'card'"
+                                :class="['px-2 py-1 rounded text-sm transition-colors', viewMode === 'card' ? 'bg-gray-100 text-gray-800 shadow-sm' : 'text-gray-400 hover:text-gray-600']"
+                                title="卡片视图"
+                            >
+                                <i class="fa-solid fa-border-all"></i>
+                            </button>
+                        </div>
+
+                        <!-- 添加按钮 -->
+                        <button @click="openAddModal" class="bg-primary hover:bg-primary-hover text-white px-4 py-2 rounded-lg shadow text-sm font-medium transition-colors flex items-center gap-2 whitespace-nowrap">
+                            <i class="fa-solid fa-plus"></i> 添加联系人
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 列表展示区 -->
+                <div class="flex-1 overflow-auto px-6 pb-6">
+                    <!-- 空状态 -->
+                    <div v-if="filteredContacts.length === 0" class="h-full flex flex-col items-center justify-center text-gray-500">
+                        <i class="fa-regular fa-folder-open text-6xl mb-4 text-gray-300"></i>
+                        <p class="text-lg font-medium text-gray-600">未找到联系人</p>
+                        <p class="text-sm mt-1">请尝试调整搜索词或切换分组</p>
+                    </div>
+
+                    <!-- 列表视图 -->
+                    <div v-else-if="viewMode === 'list'" class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">姓名</th>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">联系方式</th>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">公司/职位</th>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">分组</th>
+                                    <th scope="col" class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                <tr v-for="contact in filteredContacts" :key="contact.id" class="hover:bg-gray-50 transition-colors cursor-pointer" @click="openDrawer(contact)">
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <div class="flex items-center">
+                                            <div class="flex-shrink-0 h-10 w-10">
+                                                <img class="h-10 w-10 rounded-full object-cover" :src="contact.avatar" :alt="contact.name">
+                                            </div>
+                                            <div class="ml-4">
+                                                <div class="text-sm font-medium text-gray-900">{{ contact.name }}</div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <div class="text-sm text-gray-900 flex items-center gap-2"><i class="fa-solid fa-phone text-gray-400 text-xs"></i> {{ contact.phone }}</div>
+                                        <div class="text-sm text-gray-500 flex items-center gap-2"><i class="fa-regular fa-envelope text-gray-400 text-xs"></i> {{ contact.email }}</div>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <div class="text-sm text-gray-900">{{ contact.company }}</div>
+                                        <div class="text-sm text-gray-500">{{ contact.title }}</div>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-indigo-100 text-indigo-800">
+                                            {{ getGroupName(contact.groupId) }}
+                                        </span>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                        <button @click.stop="openEditModal(contact)" class="text-indigo-600 hover:text-indigo-900 mr-3 px-2 py-1" title="编辑">
+                                            <i class="fa-solid fa-pen"></i>
+                                        </button>
+                                        <button @click.stop="confirmDelete(contact.id)" class="text-red-600 hover:text-red-900 px-2 py-1" title="删除">
+                                            <i class="fa-solid fa-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- 卡片视图 -->
+                    <div v-else-if="viewMode === 'card'" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                        <div v-for="contact in filteredContacts" :key="contact.id"
+                             class="bg-white rounded-xl shadow-sm border border-gray-200 p-5 hover:shadow-md transition-shadow cursor-pointer relative group"
+                             @click="openDrawer(contact)">
+
+                            <!-- 卡片快捷操作 -->
+                            <div class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
+                                <button @click.stop="openEditModal(contact)" class="bg-gray-100 hover:bg-gray-200 text-gray-600 w-8 h-8 rounded-full flex items-center justify-center transition-colors">
+                                    <i class="fa-solid fa-pen text-xs"></i>
+                                </button>
+                                <button @click.stop="confirmDelete(contact.id)" class="bg-red-50 hover:bg-red-100 text-red-500 w-8 h-8 rounded-full flex items-center justify-center transition-colors">
+                                    <i class="fa-solid fa-trash text-xs"></i>
+                                </button>
+                            </div>
+
+                            <div class="flex flex-col items-center mt-2">
+                                <img class="h-20 w-20 rounded-full object-cover border-2 border-gray-100 shadow-sm" :src="contact.avatar" :alt="contact.name">
+                                <h3 class="mt-3 text-lg font-bold text-gray-900">{{ contact.name }}</h3>
+                                <p class="text-sm text-gray-500 text-center line-clamp-1">{{ contact.title }} @ {{ contact.company }}</p>
+
+                                <span class="mt-2 px-2.5 py-0.5 text-xs font-medium rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                    {{ getGroupName(contact.groupId) }}
+                                </span>
+                            </div>
+
+                            <div class="mt-5 pt-4 border-t border-gray-100 space-y-2">
+                                <div class="flex items-center text-sm text-gray-600">
+                                    <i class="fa-solid fa-phone w-5 text-center text-gray-400"></i>
+                                    <span class="truncate ml-1">{{ contact.phone }}</span>
+                                </div>
+                                <div class="flex items-center text-sm text-gray-600">
+                                    <i class="fa-solid fa-envelope w-5 text-center text-gray-400"></i>
+                                    <span class="truncate ml-1">{{ contact.email }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 详情抽屉遮罩 -->
+                <transition name="fade">
+                    <div v-if="isDrawerOpen" class="fixed inset-0 bg-black bg-opacity-25 z-40 transition-opacity" @click="closeDrawer"></div>
+                </transition>
+
+                <!-- 详情抽屉侧边栏 -->
+                <transition name="slide">
+                    <div v-if="isDrawerOpen" class="fixed inset-y-0 right-0 max-w-md w-full bg-white shadow-2xl z-50 flex flex-col border-l border-gray-200">
+                        <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+                            <h2 class="text-lg font-medium text-gray-900">联系人详情</h2>
+                            <button @click="closeDrawer" class="text-gray-400 hover:text-gray-500 bg-gray-100 hover:bg-gray-200 rounded-full w-8 h-8 flex items-center justify-center transition-colors">
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+
+                        <div class="flex-1 overflow-y-auto" v-if="selectedContact">
+                            <div class="px-6 py-8 flex flex-col items-center bg-gray-50 border-b border-gray-100">
+                                <img class="h-24 w-24 rounded-full object-cover border-4 border-white shadow-sm" :src="selectedContact.avatar" :alt="selectedContact.name">
+                                <h3 class="mt-4 text-2xl font-bold text-gray-900">{{ selectedContact.name }}</h3>
+                                <p class="text-sm text-gray-500 mt-1">{{ selectedContact.title }}</p>
+                                <div class="mt-4 flex gap-3">
+                                    <button @click="openEditModal(selectedContact)" class="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-lg text-sm font-medium shadow-sm flex items-center gap-2 transition-colors">
+                                        <i class="fa-solid fa-pen"></i> 编辑
+                                    </button>
+                                    <button @click="confirmDelete(selectedContact.id)" class="bg-red-50 border border-red-200 text-red-600 hover:bg-red-100 px-4 py-2 rounded-lg text-sm font-medium shadow-sm flex items-center gap-2 transition-colors">
+                                        <i class="fa-solid fa-trash"></i> 删除
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="px-6 py-6 space-y-6">
+                                <div>
+                                    <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">基本信息</h4>
+                                    <div class="bg-white rounded-lg border border-gray-200 overflow-hidden divide-y divide-gray-100 shadow-sm">
+                                        <div class="px-4 py-3 flex items-center justify-between">
+                                            <div class="flex items-center text-sm text-gray-500 w-24">
+                                                <i class="fa-regular fa-building w-5"></i> 公司
+                                            </div>
+                                            <div class="text-sm font-medium text-gray-900 text-right">{{ selectedContact.company || '-' }}</div>
+                                        </div>
+                                        <div class="px-4 py-3 flex items-center justify-between">
+                                            <div class="flex items-center text-sm text-gray-500 w-24">
+                                                <i class="fa-solid fa-layer-group w-5"></i> 分组
+                                            </div>
+                                            <div class="text-sm font-medium text-gray-900 text-right">
+                                                <span class="bg-indigo-50 text-indigo-700 px-2 py-1 rounded text-xs">{{ getGroupName(selectedContact.groupId) }}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">联系方式</h4>
+                                    <div class="bg-white rounded-lg border border-gray-200 overflow-hidden divide-y divide-gray-100 shadow-sm">
+                                        <div class="px-4 py-3 flex items-center justify-between group">
+                                            <div class="flex items-center text-sm text-gray-500 w-24">
+                                                <i class="fa-solid fa-phone w-5"></i> 电话
+                                            </div>
+                                            <div class="text-sm font-medium text-gray-900 text-right flex items-center gap-2">
+                                                {{ selectedContact.phone }}
+                                                <a :href="'tel:' + selectedContact.phone" class="text-blue-500 opacity-0 group-hover:opacity-100 transition-opacity"><i class="fa-solid fa-phone-volume"></i></a>
+                                            </div>
+                                        </div>
+                                        <div class="px-4 py-3 flex items-center justify-between group">
+                                            <div class="flex items-center text-sm text-gray-500 w-24">
+                                                <i class="fa-regular fa-envelope w-5"></i> 邮箱
+                                            </div>
+                                            <div class="text-sm font-medium text-gray-900 text-right flex items-center gap-2">
+                                                {{ selectedContact.email }}
+                                                <a :href="'mailto:' + selectedContact.email" class="text-blue-500 opacity-0 group-hover:opacity-100 transition-opacity"><i class="fa-solid fa-paper-plane"></i></a>
+                                            </div>
+                                        </div>
+                                        <div class="px-4 py-3 flex items-center justify-between">
+                                            <div class="flex items-center text-sm text-gray-500 w-24">
+                                                <i class="fa-solid fa-location-dot w-5"></i> 地址
+                                            </div>
+                                            <div class="text-sm font-medium text-gray-900 text-right">{{ selectedContact.address || '-' }}</div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div v-if="selectedContact.notes">
+                                    <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">备注信息</h4>
+                                    <div class="bg-yellow-50 rounded-lg border border-yellow-100 p-4 text-sm text-gray-700 whitespace-pre-line shadow-sm">
+                                        {{ selectedContact.notes }}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </transition>
+            </main>
+        </div>
+
+        <!-- 增删改查表单模态框 -->
+        <transition name="fade">
+            <div v-if="isModalOpen" class="fixed inset-0 bg-black bg-opacity-50 z-[60] flex items-center justify-center p-4">
+                <transition name="modal" appear>
+                    <div class="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden" @click.stop>
+                        <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
+                            <h3 class="text-lg font-bold text-gray-900">{{ modalMode === 'add' ? '添加新联系人' : '编辑联系人' }}</h3>
+                            <button @click="closeModal" class="text-gray-400 hover:text-gray-600">
+                                <i class="fa-solid fa-xmark text-xl"></i>
+                            </button>
+                        </div>
+
+                        <div class="p-6 overflow-y-auto flex-1">
+                            <form @submit.prevent="saveContact" class="space-y-5">
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                    <div class="col-span-1 md:col-span-2 flex items-center gap-4">
+                                        <img :src="formData.avatar || 'https://ui-avatars.com/api/?name=New&background=random'" class="w-16 h-16 rounded-full border border-gray-200">
+                                        <div class="flex-1">
+                                            <label class="block text-sm font-medium text-gray-700 mb-1">头像 URL (可选)</label>
+                                            <input v-model="formData.avatar" type="text" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary text-sm" placeholder="https://...">
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">姓名 <span class="text-red-500">*</span></label>
+                                        <input v-model="formData.name" type="text" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary text-sm">
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">分组</label>
+                                        <select v-model="formData.groupId" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary text-sm bg-white">
+                                            <option v-for="group in groups.filter(g => g.id !== 'all')" :key="group.id" :value="group.id">
+                                                {{ group.name }}
+                                            </option>
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">手机号码 <span class="text-red-500">*</span></label>
+                                        <input v-model="formData.phone" type="tel" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary text-sm">
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">电子邮箱</label>
+                                        <input v-model="formData.email" type="email" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary text-sm">
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">所属公司</label>
+                                        <input v-model="formData.company" type="text" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary text-sm">
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">职位头衔</label>
+                                        <input v-model="formData.title" type="text" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary text-sm">
+                                    </div>
+
+                                    <div class="col-span-1 md:col-span-2">
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">详细地址</label>
+                                        <input v-model="formData.address" type="text" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary text-sm">
+                                    </div>
+
+                                    <div class="col-span-1 md:col-span-2">
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">备注说明</label>
+                                        <textarea v-model="formData.notes" rows="3" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary text-sm"></textarea>
+                                    </div>
+                                </div>
+                            </form>
+                        </div>
+
+                        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end gap-3">
+                            <button type="button" @click="closeModal" class="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100 text-sm font-medium transition-colors">
+                                取消
+                            </button>
+                            <button type="button" @click="saveContact" class="px-4 py-2 bg-primary hover:bg-primary-hover text-white rounded-lg text-sm font-medium transition-colors shadow-sm">
+                                保存
+                            </button>
+                        </div>
+                    </div>
+                </transition>
+            </div>
+        </transition>
+
+        <!-- 简单的删除确认弹窗 -->
+        <transition name="fade">
+            <div v-if="deleteConfirmId !== null" class="fixed inset-0 bg-black bg-opacity-50 z-[70] flex items-center justify-center p-4">
+                <div class="bg-white rounded-lg shadow-xl max-w-sm w-full p-6 text-center transform transition-all">
+                    <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-red-100 mb-4">
+                        <i class="fa-solid fa-triangle-exclamation text-red-600 text-xl"></i>
+                    </div>
+                    <h3 class="text-lg font-medium text-gray-900 mb-2">确认删除联系人？</h3>
+                    <p class="text-sm text-gray-500 mb-6">此操作将永久删除该联系人信息且无法恢复。</p>
+                    <div class="flex justify-center gap-3">
+                        <button @click="deleteConfirmId = null" class="px-4 py-2 bg-white border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50">
+                            取消
+                        </button>
+                        <button @click="executeDelete" class="px-4 py-2 bg-red-600 border border-transparent rounded-md text-sm font-medium text-white hover:bg-red-700 shadow-sm">
+                            确认删除
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </transition>
+
+    </div>
+
+    <script>
+        const { createApp, ref, computed, reactive, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                // 基础数据
+                const groups = ref([
+                    { id: 'all', name: '全部联系人', icon: 'fa-solid fa-users-viewfinder' },
+                    { id: 'customers', name: '成交客户', icon: 'fa-solid fa-handshake' },
+                    { id: 'leads', name: '潜在商机', icon: 'fa-solid fa-magnet' },
+                    { id: 'partners', name: '合作伙伴', icon: 'fa-solid fa-network-wired' },
+                    { id: 'vip', name: '重要 VIP', icon: 'fa-solid fa-crown' },
+                ]);
+
+                // 模拟初始联系人数据
+                const contacts = ref([
+                    { id: 1, name: '张伟', groupId: 'customers', phone: '13800138000', email: 'zhangwei@example.com', company: '字节跳动', title: '高级产品经理', address: '北京市海淀区知春路', avatar: 'https://i.pravatar.cc/150?u=1', notes: '对新系统非常有兴趣，需要重点跟进。' },
+                    { id: 2, name: '李娜', groupId: 'vip', phone: '13912345678', email: 'lina@example.com', company: '腾讯科技', title: '市场总监', address: '深圳市南山区科技园', avatar: 'https://i.pravatar.cc/150?u=2', notes: '重要年度合作方。' },
+                    { id: 3, name: '王强', groupId: 'leads', phone: '13798765432', email: 'wangqiang@example.com', company: '阿里巴巴', title: '技术专家', address: '杭州市余杭区西溪园区', avatar: 'https://i.pravatar.cc/150?u=3', notes: '下周二下午两点电话会议演示产品。' },
+                    { id: 4, name: '赵敏', groupId: 'partners', phone: '18600001111', email: 'zhaomin@example.com', company: '创新科技', title: '渠道总监', address: '上海市浦东新区张江高科', avatar: 'https://i.pravatar.cc/150?u=4', notes: '代理商，负责华东区业务落地。' },
+                    { id: 5, name: '刘洋', groupId: 'customers', phone: '13566667777', email: 'liuyang@example.com', company: '美团', title: '运营经理', address: '北京市朝阳区望京', avatar: 'https://i.pravatar.cc/150?u=5', notes: '已签约一年。' },
+                    { id: 6, name: '陈雪', groupId: 'leads', phone: '15933334444', email: 'chenxue@example.com', company: '京东', title: '采购主管', address: '北京市大兴区亦庄', avatar: 'https://i.pravatar.cc/150?u=6', notes: '正在比价阶段。' },
+                ]);
+
+                // 视图状态
+                const currentGroup = ref('all');
+                const searchQuery = ref('');
+                const viewMode = ref('list'); // 'list' or 'card'
+
+                // 抽屉状态
+                const isDrawerOpen = ref(false);
+                const selectedContact = ref(null);
+
+                // 模态框状态
+                const isModalOpen = ref(false);
+                const modalMode = ref('add'); // 'add' or 'edit'
+                const deleteConfirmId = ref(null);
+
+                // 表单数据
+                const emptyForm = {
+                    id: null, name: '', groupId: 'customers', phone: '', email: '',
+                    company: '', title: '', address: '', avatar: '', notes: ''
+                };
+                const formData = reactive({ ...emptyForm });
+
+                // 计算属性：当前分组名称
+                const currentGroupName = computed(() => {
+                    return groups.value.find(g => g.id === currentGroup.value)?.name || '全部联系人';
+                });
+
+                // 计算属性：过滤后的联系人列表
+                const filteredContacts = computed(() => {
+                    let result = contacts.value;
+
+                    // 分组过滤
+                    if (currentGroup.value !== 'all') {
+                        result = result.filter(c => c.groupId === currentGroup.value);
+                    }
+
+                    // 搜索过滤
+                    if (searchQuery.value) {
+                        const query = searchQuery.value.toLowerCase();
+                        result = result.filter(c =>
+                            c.name.toLowerCase().includes(query) ||
+                            c.company.toLowerCase().includes(query) ||
+                            c.phone.includes(query) ||
+                            (c.title && c.title.toLowerCase().includes(query))
+                        );
+                    }
+
+                    // 按 ID 倒序排列（新加的在前面）
+                    return result.sort((a, b) => b.id - a.id);
+                });
+
+                // 方法：获取分组数量
+                const getGroupCount = (groupId) => {
+                    if (groupId === 'all') return contacts.value.length;
+                    return contacts.value.filter(c => c.groupId === groupId).length;
+                };
+
+                // 方法：获取分组名称
+                const getGroupName = (groupId) => {
+                    return groups.value.find(g => g.id === groupId)?.name || '未知分组';
+                };
+
+                // 方法：抽屉操作
+                const openDrawer = (contact) => {
+                    selectedContact.value = contact;
+                    isDrawerOpen.value = true;
+                };
+
+                const closeDrawer = () => {
+                    isDrawerOpen.value = false;
+                    setTimeout(() => { selectedContact.value = null; }, 300); // 等待动画结束
+                };
+
+                // 方法：表单模态框操作
+                const openAddModal = () => {
+                    modalMode.value = 'add';
+                    Object.assign(formData, { ...emptyForm, avatar: `https://ui-avatars.com/api/?name=New&background=random` });
+                    isModalOpen.value = true;
+                };
+
+                const openEditModal = (contact) => {
+                    modalMode.value = 'edit';
+                    Object.assign(formData, JSON.parse(JSON.stringify(contact)));
+                    isModalOpen.value = true;
+                };
+
+                const closeModal = () => {
+                    isModalOpen.value = false;
+                };
+
+                // 方法：保存联系人 (增/改)
+                const saveContact = () => {
+                    // 简单验证
+                    if (!formData.name || !formData.phone) {
+                        alert('姓名和电话为必填项！');
+                        return;
+                    }
+
+                    // 如果没有头像，生成一个基于名字的
+                    if (!formData.avatar) {
+                        formData.avatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(formData.name)}&background=random`;
+                    }
+
+                    if (modalMode.value === 'add') {
+                        // 新增
+                        const newId = contacts.value.length > 0 ? Math.max(...contacts.value.map(c => c.id)) + 1 : 1;
+                        contacts.value.push({ ...formData, id: newId });
+                    } else {
+                        // 编辑
+                        const index = contacts.value.findIndex(c => c.id === formData.id);
+                        if (index !== -1) {
+                            contacts.value[index] = { ...formData };
+                            // 如果详情抽屉正好打开着这个联系人，同步更新
+                            if (selectedContact.value && selectedContact.value.id === formData.id) {
+                                selectedContact.value = { ...formData };
+                            }
+                        }
+                    }
+
+                    closeModal();
+                };
+
+                // 方法：删除确认
+                const confirmDelete = (id) => {
+                    deleteConfirmId.value = id;
+                };
+
+                // 方法：执行删除
+                const executeDelete = () => {
+                    if (deleteConfirmId.value) {
+                        contacts.value = contacts.value.filter(c => c.id !== deleteConfirmId.value);
+                        // 如果删除了正在抽屉中展示的联系人，关闭抽屉
+                        if (selectedContact.value && selectedContact.value.id === deleteConfirmId.value) {
+                            closeDrawer();
+                        }
+                        deleteConfirmId.value = null;
+                    }
+                };
+
+                return {
+                    groups,
+                    contacts,
+                    currentGroup,
+                    searchQuery,
+                    viewMode,
+                    isDrawerOpen,
+                    selectedContact,
+                    isModalOpen,
+                    modalMode,
+                    formData,
+                    deleteConfirmId,
+                    currentGroupName,
+                    filteredContacts,
+                    getGroupCount,
+                    getGroupName,
+                    openDrawer,
+                    closeDrawer,
+                    openAddModal,
+                    openEditModal,
+                    closeModal,
+                    saveContact,
+                    confirmDelete,
+                    executeDelete
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

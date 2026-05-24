@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Server Monitoring Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg-primary:#0b0e14;
+    --bg-secondary:#111621;
+    --bg-card:#161b27;
+    --bg-card-hover:#1a2030;
+    --border:#1e2738;
+    --text-primary:#e6edf3;
+    --text-secondary:#8b949e;
+    --text-muted:#555d68;
+    --accent-blue:#58a6ff;
+    --accent-green:#3fb950;
+    --accent-yellow:#d29922;
+    --accent-orange:#db6d28;
+    --accent-red:#f85149;
+    --accent-purple:#bc8cff;
+    --accent-cyan:#39d2c0;
+    --shadow:0 2px 8px rgba(0,0,0,.3);
+    --radius:8px;
+  }
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Oxygen,sans-serif;
+    background:var(--bg-primary);
+    color:var(--text-primary);
+    min-height:100vh;
+    overflow-x:hidden;
+  }
+
+  /* Header */
+  .header{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:16px 28px;
+    background:var(--bg-secondary);
+    border-bottom:1px solid var(--border);
+    position:sticky;top:0;z-index:100;
+  }
+  .header-left{display:flex;align-items:center;gap:14px}
+  .logo-icon{
+    width:36px;height:36px;
+    background:linear-gradient(135deg,var(--accent-blue),var(--accent-purple));
+    border-radius:8px;display:flex;align-items:center;justify-content:center;
+    font-size:18px;font-weight:700;color:#fff;
+  }
+  .header h1{font-size:20px;font-weight:600;letter-spacing:-.3px}
+  .header-right{display:flex;align-items:center;gap:18px}
+  .live-badge{
+    display:flex;align-items:center;gap:6px;
+    background:rgba(63,185,80,.12);color:var(--accent-green);
+    padding:5px 12px;border-radius:20px;font-size:12px;font-weight:600;
+  }
+  .live-dot{
+    width:7px;height:7px;border-radius:50%;
+    background:var(--accent-green);
+    animation:pulse-dot 1.5s ease-in-out infinite;
+  }
+  @keyframes pulse-dot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.8)}}
+  .clock{font-size:14px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+
+  /* Summary Strip */
+  .summary-strip{
+    display:grid;grid-template-columns:repeat(5,1fr);gap:16px;
+    padding:20px 28px;
+  }
+  .summary-card{
+    background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);
+    padding:18px 20px;display:flex;align-items:center;gap:14px;
+    transition:background .2s,border-color .2s;
+  }
+  .summary-card:hover{background:var(--bg-card-hover);border-color:#2a3548}
+  .summary-icon{
+    width:44px;height:44px;border-radius:10px;
+    display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;
+  }
+  .summary-info{display:flex;flex-direction:column;gap:2px}
+  .summary-label{font-size:12px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.5px}
+  .summary-value{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+  .summary-sub{font-size:11px;color:var(--text-muted)}
+
+  /* Main Grid */
+  .main-grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    grid-template-rows:auto auto;
+    gap:16px;
+    padding:0 28px 28px;
+  }
+
+  /* Cards */
+  .card{
+    background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);
+    overflow:hidden;
+  }
+  .card-header{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:16px 20px;border-bottom:1px solid var(--border);
+  }
+  .card-title{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+  .card-badge{
+    font-size:10px;padding:2px 8px;border-radius:10px;
+    background:rgba(88,166,255,.12);color:var(--accent-blue);font-weight:600;
+  }
+  .card-body{padding:20px}
+
+  /* Server Status Grid */
+  .server-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .server-node{
+    background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius);
+    padding:14px 16px;transition:all .25s;position:relative;overflow:hidden;
+  }
+  .server-node::before{
+    content:'';position:absolute;top:0;left:0;right:0;height:3px;
+    border-radius:var(--radius) var(--radius) 0 0;
+  }
+  .server-node.online::before{background:var(--accent-green)}
+  .server-node.warning::before{background:var(--accent-yellow)}
+  .server-node.critical::before{background:var(--accent-red)}
+  .server-node.offline::before{background:var(--text-muted)}
+  .server-node:hover{border-color:#2a3548;transform:translateY(-1px)}
+  .server-name{font-size:13px;font-weight:600;margin-bottom:4px}
+  .server-ip{font-size:11px;color:var(--text-muted);margin-bottom:10px;font-family:monospace}
+  .server-metrics{display:flex;flex-direction:column;gap:6px}
+  .server-metric{display:flex;align-items:center;justify-content:space-between;font-size:11px}
+  .server-metric-label{color:var(--text-secondary)}
+  .server-metric-value{font-weight:600;font-variant-numeric:tabular-nums}
+  .metric-bar{
+    width:60px;height:4px;background:var(--bg-primary);border-radius:2px;overflow:hidden;margin-left:8px;
+  }
+  .metric-bar-fill{height:100%;border-radius:2px;transition:width .6s ease}
+  .status-tag{
+    display:inline-block;font-size:10px;font-weight:600;
+    padding:2px 8px;border-radius:10px;margin-top:8px;text-transform:uppercase;letter-spacing:.5px;
+  }
+  .status-tag.online{background:rgba(63,185,80,.12);color:var(--accent-green)}
+  .status-tag.warning{background:rgba(210,153,34,.12);color:var(--accent-yellow)}
+  .status-tag.critical{background:rgba(248,81,73,.12);color:var(--accent-red)}
+  .status-tag.offline{background:rgba(85,93,104,.15);color:var(--text-muted)}
+
+  /* Charts */
+  .chart-container{position:relative;width:100%;height:260px}
+
+  /* Alert List */
+  .alert-list{display:flex;flex-direction:column;gap:0;max-height:340px;overflow-y:auto}
+  .alert-list::-webkit-scrollbar{width:5px}
+  .alert-list::-webkit-scrollbar-track{background:transparent}
+  .alert-list::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+  .alert-item{
+    display:flex;align-items:flex-start;gap:12px;
+    padding:12px 16px;border-bottom:1px solid var(--border);
+    transition:background .2s;
+  }
+  .alert-item:last-child{border-bottom:none}
+  .alert-item:hover{background:rgba(255,255,255,.02)}
+  .alert-dot{
+    width:8px;height:8px;border-radius:50%;flex-shrink:0;margin-top:5px;
+  }
+  .alert-dot.critical{background:var(--accent-red)}
+  .alert-dot.warning{background:var(--accent-yellow)}
+  .alert-dot.info{background:var(--accent-blue)}
+  .alert-dot.resolved{background:var(--accent-green)}
+  .alert-content{flex:1;min-width:0}
+  .alert-title{font-size:13px;font-weight:500;margin-bottom:3px}
+  .alert-desc{font-size:11px;color:var(--text-secondary);line-height:1.4}
+  .alert-time{font-size:10px;color:var(--text-muted);white-space:nowrap;margin-top:3px;font-variant-numeric:tabular-nums}
+  .alert-severity{
+    font-size:10px;font-weight:600;padding:2px 7px;border-radius:4px;white-space:nowrap;text-transform:uppercase;
+  }
+  .alert-severity.critical{background:rgba(248,81,73,.12);color:var(--accent-red)}
+  .alert-severity.warning{background:rgba(210,153,34,.12);color:var(--accent-yellow)}
+  .alert-severity.info{background:rgba(88,166,255,.12);color:var(--accent-blue)}
+  .alert-severity.resolved{background:rgba(63,185,80,.12);color:var(--accent-green)}
+
+  /* Heatmap */
+  .heatmap-wrapper{overflow-x:auto}
+  .heatmap-container{min-width:600px}
+  .heatmap-row{display:flex;align-items:center;gap:2px;margin-bottom:2px}
+  .heatmap-label{
+    width:90px;flex-shrink:0;font-size:11px;color:var(--text-secondary);
+    text-align:right;padding-right:10px;font-family:monospace;
+  }
+  .heatmap-cells{display:flex;gap:2px;flex:1}
+  .heatmap-cell{
+    flex:1;aspect-ratio:1;border-radius:3px;
+    position:relative;cursor:pointer;
+    transition:transform .15s,box-shadow .15s;min-width:14px;max-width:28px;
+  }
+  .heatmap-cell:hover{transform:scale(1.3);z-index:2;box-shadow:0 0 8px rgba(0,0,0,.5)}
+  .heatmap-time-labels{display:flex;gap:2px;margin-left:92px;margin-top:6px}
+  .heatmap-time-label{flex:1;text-align:center;font-size:9px;color:var(--text-muted);min-width:14px;max-width:28px}
+  .heatmap-legend{
+    display:flex;align-items:center;justify-content:flex-end;gap:6px;
+    margin-top:14px;font-size:10px;color:var(--text-muted);
+  }
+  .heatmap-legend-cell{width:14px;height:14px;border-radius:3px}
+  .heatmap-tooltip{
+    position:fixed;background:#1e2738;border:1px solid #2a3548;
+    border-radius:6px;padding:8px 12px;font-size:11px;color:var(--text-primary);
+    pointer-events:none;z-index:1000;white-space:nowrap;
+    box-shadow:0 4px 12px rgba(0,0,0,.4);display:none;
+  }
+
+  /* Footer */
+  .footer{
+    text-align:center;padding:16px;font-size:11px;color:var(--text-muted);
+    border-top:1px solid var(--border);
+  }
+
+  /* Responsive */
+  @media(max-width:1200px){
+    .summary-strip{grid-template-columns:repeat(3,1fr)}
+    .main-grid{grid-template-columns:1fr}
+    .server-grid{grid-template-columns:repeat(2,1fr)}
+  }
+  @media(max-width:768px){
+    .summary-strip{grid-template-columns:repeat(2,1fr)}
+    .server-grid{grid-template-columns:1fr}
+    .header{padding:12px 16px}
+    .summary-strip,.main-grid{padding-left:16px;padding-right:16px}
+  }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="header-left">
+    <div class="logo-icon">S</div>
+    <h1>Server Monitor</h1>
+  </div>
+  <div class="header-right">
+    <div class="live-badge"><span class="live-dot"></span> LIVE</div>
+    <div class="clock" id="clock">--:--:--</div>
+  </div>
+</header>
+
+<!-- Summary Strip -->
+<section class="summary-strip">
+  <div class="summary-card">
+    <div class="summary-icon" style="background:rgba(63,185,80,.12);color:var(--accent-green)">&#9679;</div>
+    <div class="summary-info">
+      <span class="summary-label">Online</span>
+      <span class="summary-value" id="sum-online">0</span>
+      <span class="summary-sub">servers healthy</span>
+    </div>
+  </div>
+  <div class="summary-card">
+    <div class="summary-icon" style="background:rgba(210,153,34,.12);color:var(--accent-yellow)">&#9888;</div>
+    <div class="summary-info">
+      <span class="summary-label">Warnings</span>
+      <span class="summary-value" id="sum-warnings">0</span>
+      <span class="summary-sub">need attention</span>
+    </div>
+  </div>
+  <div class="summary-card">
+    <div class="summary-icon" style="background:rgba(248,81,73,.12);color:var(--accent-red)">&#10006;</div>
+    <div class="summary-info">
+      <span class="summary-label">Critical</span>
+      <span class="summary-value" id="sum-critical">0</span>
+      <span class="summary-sub">require action</span>
+    </div>
+  </div>
+  <div class="summary-card">
+    <div class="summary-icon" style="background:rgba(88,166,255,.12);color:var(--accent-blue)">&#8635;</div>
+    <div class="summary-info">
+      <span class="summary-label">Avg CPU</span>
+      <span class="summary-value" id="sum-cpu">0%</span>
+      <span class="summary-sub">across cluster</span>
+    </div>
+  </div>
+  <div class="summary-card">
+    <div class="summary-icon" style="background:rgba(188,140,255,.12);color:var(--accent-purple)">&#9776;</div>
+    <div class="summary-info">
+      <span class="summary-label">Avg Memory</span>
+      <span class="summary-value" id="sum-mem">0%</span>
+      <span class="summary-sub">utilization</span>
+    </div>
+  </div>
+</section>
+
+<!-- Main Grid -->
+<main class="main-grid">
+
+  <!-- Server Status -->
+  <div class="card" style="grid-column:1/-1">
+    <div class="card-header">
+      <span class="card-title">&#9673; Server Status <span class="card-badge" id="server-count">0 nodes</span></span>
+    </div>
+    <div class="card-body">
+      <div class="server-grid" id="server-grid"></div>
+    </div>
+  </div>
+
+  <!-- CPU & Memory Chart -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">&#9655; CPU &amp; Memory Usage</span>
+      <span class="card-badge">60s window</span>
+    </div>
+    <div class="card-body">
+      <div class="chart-container"><canvas id="cpuMemChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- Alerts -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">&#9888; Alerts <span class="card-badge" id="alert-count">0</span></span>
+    </div>
+    <div class="card-body" style="padding:0">
+      <div class="alert-list" id="alert-list"></div>
+    </div>
+  </div>
+
+  <!-- Heatmap -->
+  <div class="card" style="grid-column:1/-1">
+    <div class="card-header">
+      <span class="card-title">&#9632; Response Time Heatmap</span>
+      <span class="card-badge">last 24 hours</span>
+    </div>
+    <div class="card-body">
+      <div class="heatmap-wrapper">
+        <div class="heatmap-container" id="heatmap-container"></div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<footer class="footer">Server Monitoring Dashboard &mdash; Data refreshes every 2 seconds</footer>
+
+<div class="heatmap-tooltip" id="heatmap-tooltip"></div>
+
+<script>
+// ── Utility ──────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const rand = (a, b) => Math.random() * (b - a) + a;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// ── Clock ────────────────────────────────────────────────
+function updateClock() {
+  const d = new Date();
+  $('clock').textContent = d.toLocaleTimeString('en-US', { hour12: false });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ── Server Data ──────────────────────────────────────────
+const SERVERS = [
+  { name: 'web-prod-01',   ip: '10.0.1.11', role: 'Web',      cpu: 42, mem: 58, disk: 61 },
+  { name: 'web-prod-02',   ip: '10.0.1.12', role: 'Web',      cpu: 38, mem: 52, disk: 44 },
+  { name: 'api-prod-01',   ip: '10.0.2.21', role: 'API',      cpu: 67, mem: 71, disk: 55 },
+  { name: 'api-prod-02',   ip: '10.0.2.22', role: 'API',      cpu: 55, mem: 63, disk: 50 },
+  { name: 'db-master',     ip: '10.0.3.31', role: 'Database',  cpu: 78, mem: 82, disk: 73 },
+  { name: 'db-replica-01', ip: '10.0.3.32', role: 'Database',  cpu: 45, mem: 68, disk: 70 },
+  { name: 'cache-01',      ip: '10.0.4.41', role: 'Cache',     cpu: 22, mem: 88, disk: 30 },
+  { name: 'queue-01',      ip: '10.0.5.51', role: 'Queue',     cpu: 33, mem: 45, disk: 38 },
+  { name: 'monitor-01',    ip: '10.0.6.61', role: 'Monitor',   cpu: 15, mem: 35, disk: 25 },
+];
+
+function getServerStatus(s) {
+  if (s.cpu > 90 || s.mem > 93) return 'critical';
+  if (s.cpu > 75 || s.mem > 80) return 'warning';
+  return 'online';
+}
+
+function barColor(v) {
+  if (v > 90) return 'var(--accent-red)';
+  if (v > 75) return 'var(--accent-yellow)';
+  return 'var(--accent-green)';
+}
+
+function renderServers() {
+  const grid = $('server-grid');
+  grid.innerHTML = '';
+  let online = 0, warn = 0, crit = 0, cpuSum = 0, memSum = 0;
+
+  SERVERS.forEach(s => {
+    const status = getServerStatus(s);
+    if (status === 'online') online++;
+    else if (status === 'warning') warn++;
+    else crit++;
+    cpuSum += s.cpu;
+    memSum += s.mem;
+
+    const el = document.createElement('div');
+    el.className = 'server-node ' + status;
+    el.innerHTML = `
+      <div class="server-name">${s.name}</div>
+      <div class="server-ip">${s.ip} &middot; ${s.role}</div>
+      <div class="server-metrics">
+        <div class="server-metric">
+          <span class="server-metric-label">CPU</span>
+          <span class="server-metric-value">${s.cpu.toFixed(1)}%</span>
+          <div class="metric-bar"><div class="metric-bar-fill" style="width:${s.cpu}%;background:${barColor(s.cpu)}"></div></div>
+        </div>
+        <div class="server-metric">
+          <span class="server-metric-label">MEM</span>
+          <span class="server-metric-value">${s.mem.toFixed(1)}%</span>
+          <div class="metric-bar"><div class="metric-bar-fill" style="width:${s.mem}%;background:${barColor(s.mem)}"></div></div>
+        </div>
+        <div class="server-metric">
+          <span class="server-metric-label">DISK</span>
+          <span class="server-metric-value">${s.disk.toFixed(1)}%</span>
+          <div class="metric-bar"><div class="metric-bar-fill" style="width:${s.disk}%;background:${barColor(s.disk)}"></div></div>
+        </div>
+      </div>
+      <span class="status-tag ${status}">${status}</span>
+    `;
+    grid.appendChild(el);
+  });
+
+  $('sum-online').textContent = online;
+  $('sum-warnings').textContent = warn;
+  $('sum-critical').textContent = crit;
+  $('sum-cpu').textContent = (cpuSum / SERVERS.length).toFixed(1) + '%';
+  $('sum-mem').textContent = (memSum / SERVERS.length).toFixed(1) + '%';
+  $('server-count').textContent = SERVERS.length + ' nodes';
+}
+
+function updateServers() {
+  SERVERS.forEach(s => {
+    s.cpu = clamp(s.cpu + rand(-4, 4), 5, 98);
+    s.mem = clamp(s.mem + rand(-2, 2), 10, 97);
+    s.disk = clamp(s.disk + rand(-0.3, 0.4), 10, 95);
+  });
+  renderServers();
+}
+
+// ── CPU & Memory Chart ───────────────────────────────────
+const MAX_POINTS = 30;
+const cpuHistory = Array(MAX_POINTS).fill(null);
+const memHistory = Array(MAX_POINTS).fill(null);
+const labels = Array.from({ length: MAX_POINTS }, (_, i) => (MAX_POINTS - i) * 2 + 's');
+
+const cpuMemChart = new Chart($('cpuMemChart'), {
+  type: 'line',
+  data: {
+    labels,
+    datasets: [
+      {
+        label: 'CPU %',
+        data: [...cpuHistory],
+        borderColor: '#58a6ff',
+        backgroundColor: 'rgba(88,166,255,.08)',
+        fill: true,
+        tension: 0.35,
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        borderWidth: 2,
+      },
+      {
+        label: 'Memory %',
+        data: [...memHistory],
+        borderColor: '#bc8cff',
+        backgroundColor: 'rgba(188,140,255,.08)',
+        fill: true,
+        tension: 0.35,
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        borderWidth: 2,
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: { labels: { color: '#8b949e', font: { size: 11 }, boxWidth: 12, padding: 16 } },
+      tooltip: {
+        backgroundColor: '#1e2738',
+        titleColor: '#e6edf3',
+        bodyColor: '#8b949e',
+        borderColor: '#2a3548',
+        borderWidth: 1,
+        padding: 10,
+        callbacks: {
+          label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y !== null ? ctx.parsed.y.toFixed(1) + '%' : 'N/A'}`
+        }
+      }
+    },
+    scales: {
+      x: { ticks: { color: '#555d68', font: { size: 10 }, maxTicksLimit: 10 }, grid: { color: 'rgba(30,39,56,.5)' } },
+      y: { min: 0, max: 100, ticks: { color: '#555d68', font: { size: 10 }, callback: v => v + '%' }, grid: { color: 'rgba(30,39,56,.5)' } }
+    },
+    animation: { duration: 400 }
+  }
+});
+
+function updateChart() {
+  const avgCpu = SERVERS.reduce((a, s) => a + s.cpu, 0) / SERVERS.length;
+  const avgMem = SERVERS.reduce((a, s) => a + s.mem, 0) / SERVERS.length;
+
+  cpuMemChart.data.datasets[0].data.push(avgCpu);
+  cpuMemChart.data.datasets[0].data.shift();
+  cpuMemChart.data.datasets[1].data.push(avgMem);
+  cpuMemChart.data.datasets[1].data.shift();
+  cpuMemChart.update('none');
+}
+
+// ── Alerts ───────────────────────────────────────────────
+const ALERT_TEMPLATES = [
+  { severity: 'critical', title: 'High CPU on {server}',        desc: 'CPU usage exceeded 90% threshold for 5 minutes' },
+  { severity: 'critical', title: 'Memory exhaustion on {server}', desc: 'Available memory below 512MB, OOM risk detected' },
+  { severity: 'critical', title: 'Disk I/O saturation on {server}', desc: 'Disk IOPS exceeded 95% capacity, latency spiking' },
+  { severity: 'warning',  title: 'Elevated latency on {server}', desc: 'P99 response time exceeded 800ms for 3 minutes' },
+  { severity: 'warning',  title: 'Connection pool near limit on {server}', desc: 'Active connections at 85% of pool maximum' },
+  { severity: 'warning',  title: 'SSL certificate expiring on {server}', desc: 'Certificate will expire in 14 days' },
+  { severity: 'info',     title: 'Auto-scaling triggered',       desc: 'New instance provisioned due to load increase' },
+  { severity: 'info',     title: 'Deployment completed on {server}', desc: 'Version v2.14.3 deployed successfully' },
+  { severity: 'info',     title: 'Backup completed for {server}', desc: 'Daily backup finished — 2.4GB compressed' },
+  { severity: 'resolved', title: 'CPU normalized on {server}',   desc: 'CPU usage returned below warning threshold' },
+  { severity: 'resolved', title: 'Network recovered on {server}', desc: 'Packet loss resolved, connectivity restored' },
+  { severity: 'resolved', title: 'Memory freed on {server}',     desc: 'GC completed, memory usage back to normal levels' },
+];
+
+let alerts = [];
+
+function generateAlert() {
+  const tpl = ALERT_TEMPLATES[Math.floor(Math.random() * ALERT_TEMPLATES.length)];
+  const srv = SERVERS[Math.floor(Math.random() * SERVERS.length)];
+  const now = new Date();
+  return {
+    severity: tpl.severity,
+    title: tpl.title.replace('{server}', srv.name),
+    desc: tpl.desc,
+    time: now.toLocaleTimeString('en-US', { hour12: false }),
+    ts: now.getTime(),
+  };
+}
+
+function renderAlerts() {
+  const list = $('alert-list');
+  list.innerHTML = '';
+  alerts.slice(0, 20).forEach(a => {
+    const el = document.createElement('div');
+    el.className = 'alert-item';
+    el.innerHTML = `
+      <span class="alert-dot ${a.severity}"></span>
+      <div class="alert-content">
+        <div class="alert-title">${a.title}</div>
+        <div class="alert-desc">${a.desc}</div>
+      </div>
+      <span class="alert-severity ${a.severity}">${a.severity}</span>
+      <span class="alert-time">${a.time}</span>
+    `;
+    list.appendChild(el);
+  });
+  $('alert-count').textContent = alerts.length;
+}
+
+// Pre-populate alerts
+for (let i = 0; i < 8; i++) alerts.push(generateAlert());
+renderAlerts();
+
+function addRandomAlert() {
+  alerts.unshift(generateAlert());
+  if (alerts.length > 50) alerts.pop();
+  renderAlerts();
+}
+
+// ── Response Time Heatmap ────────────────────────────────
+const HEATMAP_SERVERS = ['web-prod-01', 'web-prod-02', 'api-prod-01', 'api-prod-02', 'db-master', 'db-replica-01', 'cache-01', 'queue-01'];
+const HEATMAP_HOURS = 24;
+const heatmapData = {};
+
+function heatColor(ms) {
+  if (ms < 50) return 'rgba(63,185,80,0.85)';
+  if (ms < 100) return 'rgba(63,185,80,0.55)';
+  if (ms < 200) return 'rgba(210,153,34,0.5)';
+  if (ms < 400) return 'rgba(210,153,34,0.8)';
+  if (ms < 600) return 'rgba(219,109,40,0.75)';
+  if (ms < 800) return 'rgba(248,81,73,0.65)';
+  return 'rgba(248,81,73,0.9)';
+}
+
+function initHeatmap() {
+  HEATMAP_SERVERS.forEach(name => {
+    heatmapData[name] = [];
+    for (let h = 0; h < HEATMAP_HOURS; h++) {
+      // simulate — some servers are faster, peak hours are busier
+      let base = name.includes('cache') ? 20 : name.includes('db') ? 120 : 60;
+      const hourFactor = (h >= 9 && h <= 17) ? 1.5 : (h >= 0 && h <= 5) ? 0.6 : 1;
+      heatmapData[name].push(Math.round(clamp(base * hourFactor + rand(-40, 80), 10, 950)));
+    }
+  });
+}
+initHeatmap();
+
+const tooltip = $('heatmap-tooltip');
+
+function renderHeatmap() {
+  const container = $('heatmap-container');
+  container.innerHTML = '';
+
+  HEATMAP_SERVERS.forEach(name => {
+    const row = document.createElement('div');
+    row.className = 'heatmap-row';
+    const label = document.createElement('div');
+    label.className = 'heatmap-label';
+    label.textContent = name;
+    row.appendChild(label);
+
+    const cells = document.createElement('div');
+    cells.className = 'heatmap-cells';
+
+    heatmapData[name].forEach((ms, h) => {
+      const cell = document.createElement('div');
+      cell.className = 'heatmap-cell';
+      cell.style.background = heatColor(ms);
+      cell.addEventListener('mouseenter', e => {
+        tooltip.style.display = 'block';
+        tooltip.innerHTML = `<strong>${name}</strong><br>Hour: ${String(h).padStart(2,'0')}:00<br>Response: <strong>${ms}ms</strong>`;
+      });
+      cell.addEventListener('mousemove', e => {
+        tooltip.style.left = e.clientX + 12 + 'px';
+        tooltip.style.top = e.clientY - 40 + 'px';
+      });
+      cell.addEventListener('mouseleave', () => {
+        tooltip.style.display = 'none';
+      });
+      cells.appendChild(cell);
+    });
+
+    row.appendChild(cells);
+    container.appendChild(row);
+  });
+
+  // Time labels
+  const timeLabelRow = document.createElement('div');
+  timeLabelRow.className = 'heatmap-time-labels';
+  for (let h = 0; h < HEATMAP_HOURS; h++) {
+    const lbl = document.createElement('div');
+    lbl.className = 'heatmap-time-label';
+    lbl.textContent = h % 3 === 0 ? String(h).padStart(2, '0') : '';
+    timeLabelRow.appendChild(lbl);
+  }
+  container.appendChild(timeLabelRow);
+
+  // Legend
+  const legend = document.createElement('div');
+  legend.className = 'heatmap-legend';
+  legend.innerHTML = `
+    <span>Fast</span>
+    <div class="heatmap-legend-cell" style="background:rgba(63,185,80,0.85)"></div>
+    <div class="heatmap-legend-cell" style="background:rgba(63,185,80,0.55)"></div>
+    <div class="heatmap-legend-cell" style="background:rgba(210,153,34,0.5)"></div>
+    <div class="heatmap-legend-cell" style="background:rgba(210,153,34,0.8)"></div>
+    <div class="heatmap-legend-cell" style="background:rgba(219,109,40,0.75)"></div>
+    <div class="heatmap-legend-cell" style="background:rgba(248,81,73,0.65)"></div>
+    <div class="heatmap-legend-cell" style="background:rgba(248,81,73,0.9)"></div>
+    <span>Slow</span>
+  `;
+  container.appendChild(legend);
+}
+renderHeatmap();
+
+function updateHeatmap() {
+  // Shift each row left, add new value at the end
+  HEATMAP_SERVERS.forEach(name => {
+    const arr = heatmapData[name];
+    const last = arr[arr.length - 1];
+    let base = name.includes('cache') ? 20 : name.includes('db') ? 120 : 60;
+    const hour = new Date().getHours();
+    const hourFactor = (hour >= 9 && hour <= 17) ? 1.5 : (hour >= 0 && hour <= 5) ? 0.6 : 1;
+    arr.push(Math.round(clamp(base * hourFactor + rand(-40, 80), 10, 950)));
+    arr.shift();
+  });
+  renderHeatmap();
+}
+
+// ── Main Update Loop ─────────────────────────────────────
+renderServers();
+
+setInterval(() => {
+  updateServers();
+  updateChart();
+}, 2000);
+
+setInterval(() => {
+  if (Math.random() < 0.6) addRandomAlert();
+}, 4000);
+
+setInterval(updateHeatmap, 10000);
+</script>
+</body>
+</html>

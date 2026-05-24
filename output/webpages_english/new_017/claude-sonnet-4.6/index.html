@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gantt Chart Manager</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #22263a;
+    --surface3: #2a2f47;
+    --border: #2e3350;
+    --accent: #4f7cff;
+    --accent2: #6c63ff;
+    --green: #3ecf8e;
+    --orange: #f59e0b;
+    --red: #ef4444;
+    --purple: #a855f7;
+    --cyan: #06b6d4;
+    --text: #e2e8f0;
+    --text2: #94a3b8;
+    --text3: #64748b;
+    --header-h: 56px;
+    --timeline-h: 72px;
+    --row-h: 40px;
+    --task-col-w: 320px;
+  }
+
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: 'Inter', system-ui, sans-serif; font-size: 13px; overflow: hidden; }
+
+  /* ─── TOP HEADER ─────────────────────────────────────────────────────── */
+  #app-header {
+    height: var(--header-h);
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 20px; gap: 16px;
+    position: relative; z-index: 100;
+  }
+  .logo { font-size: 17px; font-weight: 700; color: var(--text); letter-spacing: -0.3px; }
+  .logo span { color: var(--accent); }
+  .header-sep { width: 1px; height: 24px; background: var(--border); }
+  .project-name { font-size: 13px; color: var(--text2); }
+  .spacer { flex: 1; }
+  .btn {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 14px; border-radius: 7px; border: none; cursor: pointer;
+    font-size: 12px; font-weight: 600; transition: all .15s;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: #3d6bef; }
+  .btn-ghost { background: transparent; color: var(--text2); border: 1px solid var(--border); }
+  .btn-ghost:hover { background: var(--surface2); color: var(--text); }
+  .zoom-controls { display: flex; align-items: center; gap: 4px; }
+  .zoom-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); cursor: pointer; display: grid; place-items: center; font-size: 14px; transition: all .15s; }
+  .zoom-btn:hover { background: var(--surface3); }
+  .zoom-label { font-size: 11px; color: var(--text3); min-width: 30px; text-align: center; }
+
+  /* ─── MAIN LAYOUT ────────────────────────────────────────────────────── */
+  #main { display: flex; height: calc(100vh - var(--header-h)); overflow: hidden; }
+
+  /* ─── TASK PANEL ─────────────────────────────────────────────────────── */
+  #task-panel {
+    width: var(--task-col-w); min-width: 220px; max-width: 500px;
+    display: flex; flex-direction: column;
+    border-right: 1px solid var(--border); background: var(--surface); flex-shrink: 0;
+  }
+  #task-panel-header {
+    height: var(--timeline-h); border-bottom: 1px solid var(--border);
+    padding: 0 16px; display: flex; align-items: flex-end; padding-bottom: 10px;
+    background: var(--surface);
+  }
+  .col-label { font-size: 11px; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: .6px; }
+  #task-list { flex: 1; overflow-y: auto; overflow-x: hidden; }
+  #task-list::-webkit-scrollbar { width: 4px; }
+  #task-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  .task-row {
+    height: var(--row-h); display: flex; align-items: center;
+    padding: 0 12px; gap: 8px; cursor: pointer;
+    border-bottom: 1px solid rgba(255,255,255,.03);
+    transition: background .1s; position: relative;
+    user-select: none;
+  }
+  .task-row:hover { background: rgba(255,255,255,.04); }
+  .task-row.selected { background: rgba(79,124,255,.12); }
+  .task-row.highlighted { background: rgba(79,124,255,.06); }
+
+  .expand-btn {
+    width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center;
+    flex-shrink: 0; background: transparent; border: none; color: var(--text3); cursor: pointer;
+    transition: transform .2s;
+  }
+  .expand-btn svg { width: 10px; height: 10px; }
+  .expand-btn.collapsed { transform: rotate(-90deg); }
+  .expand-btn.leaf { visibility: hidden; pointer-events: none; }
+
+  .task-color-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .task-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+  .task-name.group-name { font-weight: 600; }
+  .task-badge {
+    font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 10px;
+    flex-shrink: 0;
+  }
+  .badge-milestone { background: rgba(168,85,247,.2); color: #c084fc; }
+  .badge-group { background: rgba(79,124,255,.15); color: #818cf8; }
+
+  /* ─── GANTT PANEL ────────────────────────────────────────────────────── */
+  #gantt-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+
+  /* Timeline header */
+  #gantt-header {
+    height: var(--timeline-h); border-bottom: 1px solid var(--border);
+    background: var(--surface); position: relative; overflow: hidden; flex-shrink: 0;
+  }
+  #timeline-canvas { display: block; }
+
+  /* Gantt body */
+  #gantt-body { flex: 1; position: relative; overflow: auto; }
+  #gantt-body::-webkit-scrollbar { width: 6px; height: 6px; }
+  #gantt-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  #gantt-body::-webkit-scrollbar-corner { background: transparent; }
+
+  #gantt-canvas-wrap { position: relative; }
+  #gantt-bg-canvas { display: block; position: absolute; top: 0; left: 0; pointer-events: none; }
+  #gantt-rows { position: relative; }
+
+  .gantt-row {
+    height: var(--row-h); position: relative; display: flex; align-items: center;
+    border-bottom: 1px solid rgba(255,255,255,.03);
+  }
+
+  /* Task bars */
+  .gantt-bar {
+    position: absolute; height: 22px; border-radius: 5px;
+    cursor: grab; user-select: none; display: flex; align-items: center;
+    overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.4);
+    transition: box-shadow .15s, filter .15s;
+  }
+  .gantt-bar:hover { box-shadow: 0 4px 16px rgba(0,0,0,.5); filter: brightness(1.1); }
+  .gantt-bar.dragging { cursor: grabbing; box-shadow: 0 8px 24px rgba(0,0,0,.6); filter: brightness(1.15); z-index: 50 !important; opacity: .9; }
+  .gantt-bar-inner { flex: 1; display: flex; align-items: center; padding: 0 8px; gap: 5px; overflow: hidden; }
+  .gantt-bar-label { font-size: 11px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gantt-bar-progress { position: absolute; top: 0; left: 0; bottom: 0; opacity: .35; pointer-events: none; border-radius: 5px; }
+  .resize-handle {
+    width: 8px; height: 100%; cursor: ew-resize; position: absolute;
+    top: 0; display: flex; align-items: center; justify-content: center;
+    opacity: 0; transition: opacity .15s;
+  }
+  .gantt-bar:hover .resize-handle { opacity: 1; }
+  .resize-handle-left { left: 0; border-radius: 5px 0 0 5px; }
+  .resize-handle-right { right: 0; border-radius: 0 5px 5px 0; }
+  .resize-handle-icon { width: 3px; height: 12px; border-left: 1.5px solid rgba(255,255,255,.7); border-right: 1.5px solid rgba(255,255,255,.7); }
+
+  /* Milestone diamond */
+  .milestone-diamond {
+    position: absolute; width: 20px; height: 20px;
+    transform: rotate(45deg); border-radius: 3px;
+    cursor: pointer; z-index: 10;
+    box-shadow: 0 0 0 2px rgba(255,255,255,.15), 0 2px 8px rgba(0,0,0,.4);
+    transition: transform .2s, box-shadow .15s;
+  }
+  .milestone-diamond:hover { transform: rotate(45deg) scale(1.2); box-shadow: 0 0 0 2px rgba(255,255,255,.3), 0 4px 16px rgba(0,0,0,.5); }
+
+  /* Dependency arrows */
+  #dep-svg { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 5; overflow: visible; }
+
+  /* Today line */
+  .today-line {
+    position: absolute; top: 0; width: 2px; background: var(--red);
+    pointer-events: none; z-index: 6;
+    box-shadow: 0 0 8px rgba(239,68,68,.6);
+  }
+  .today-label {
+    position: absolute; top: 4px; background: var(--red); color: #fff;
+    font-size: 9px; font-weight: 700; padding: 2px 5px; border-radius: 3px;
+    white-space: nowrap; transform: translateX(-50%);
+  }
+
+  /* ─── TOOLTIP ────────────────────────────────────────────────────────── */
+  #tooltip {
+    position: fixed; z-index: 1000; background: var(--surface3);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 14px; pointer-events: none; opacity: 0; transition: opacity .15s;
+    min-width: 180px; max-width: 260px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.5);
+  }
+  #tooltip.visible { opacity: 1; }
+  .tooltip-title { font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+  .tooltip-row { display: flex; justify-content: space-between; gap: 12px; color: var(--text2); font-size: 11.5px; margin-top: 3px; }
+  .tooltip-val { color: var(--text); font-weight: 600; }
+
+  /* ─── SIDE PANEL (detail) ─────────────────────────────────────────────── */
+  #detail-panel {
+    position: fixed; right: 0; top: var(--header-h); bottom: 0;
+    width: 300px; background: var(--surface); border-left: 1px solid var(--border);
+    padding: 20px; overflow-y: auto;
+    transform: translateX(100%); transition: transform .25s cubic-bezier(.4,0,.2,1);
+    z-index: 200;
+  }
+  #detail-panel.open { transform: translateX(0); }
+  .detail-close { position: absolute; top: 14px; right: 14px; background: var(--surface2); border: none; border-radius: 6px; width: 28px; height: 28px; color: var(--text2); cursor: pointer; display: grid; place-items: center; }
+  .detail-close:hover { background: var(--surface3); }
+  .detail-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; margin-right: 36px; }
+  .detail-sub { font-size: 11px; color: var(--text3); margin-bottom: 16px; }
+  .detail-section { margin-bottom: 16px; }
+  .detail-section-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--text3); margin-bottom: 8px; }
+  .detail-field { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.04); }
+  .detail-field-label { font-size: 12px; color: var(--text2); }
+  .detail-field-value { font-size: 12px; font-weight: 600; color: var(--text); }
+  .progress-bar-wrap { height: 6px; background: var(--surface3); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+  .progress-bar-fill { height: 100%; border-radius: 3px; transition: width .3s; }
+
+  /* ─── LEGEND ─────────────────────────────────────────────────────────── */
+  #legend {
+    position: fixed; bottom: 16px; left: calc(var(--task-col-w) + 16px);
+    display: flex; align-items: center; gap: 16px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 14px; z-index: 50;
+    box-shadow: 0 4px 16px rgba(0,0,0,.4);
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text2); }
+  .legend-bar { width: 24px; height: 8px; border-radius: 3px; }
+  .legend-diamond { width: 10px; height: 10px; border-radius: 2px; transform: rotate(45deg); }
+  .legend-line { width: 24px; height: 2px; background: var(--red); border-radius: 1px; }
+  .legend-arrow { display: flex; align-items: center; }
+  .legend-arrow svg { width: 24px; height: 12px; }
+
+  /* ─── SCROLLBAR SYNC HACK ────────────────────────────────────────────── */
+  #gantt-header-scroll { overflow-x: auto; overflow-y: hidden; }
+  #gantt-header-scroll::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div id="app-header">
+  <div class="logo">Plan<span>Flow</span></div>
+  <div class="header-sep"></div>
+  <div class="project-name">Website Redesign & Launch</div>
+  <div class="spacer"></div>
+  <div class="zoom-controls">
+    <button class="zoom-btn" id="zoom-out" title="Zoom out">−</button>
+    <span class="zoom-label" id="zoom-label">Day</span>
+    <button class="zoom-btn" id="zoom-in" title="Zoom in">+</button>
+  </div>
+  <div class="header-sep"></div>
+  <button class="btn btn-ghost" id="btn-today">Today</button>
+  <button class="btn btn-primary" id="btn-add-task">+ Add Task</button>
+</div>
+
+<!-- Main -->
+<div id="main">
+  <!-- Task Panel -->
+  <div id="task-panel">
+    <div id="task-panel-header">
+      <span class="col-label">Task / Milestone</span>
+    </div>
+    <div id="task-list"></div>
+  </div>
+
+  <!-- Gantt Panel -->
+  <div id="gantt-panel">
+    <div id="gantt-header">
+      <canvas id="timeline-canvas"></canvas>
+    </div>
+    <div id="gantt-body">
+      <div id="gantt-canvas-wrap">
+        <canvas id="gantt-bg-canvas"></canvas>
+        <div id="gantt-rows">
+          <svg id="dep-svg"></svg>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Tooltip -->
+<div id="tooltip">
+  <div class="tooltip-title" id="tt-title"></div>
+  <div class="tooltip-row"><span>Start</span><span class="tooltip-val" id="tt-start"></span></div>
+  <div class="tooltip-row"><span>End</span><span class="tooltip-val" id="tt-end"></span></div>
+  <div class="tooltip-row"><span>Duration</span><span class="tooltip-val" id="tt-dur"></span></div>
+  <div class="tooltip-row" id="tt-progress-row"><span>Progress</span><span class="tooltip-val" id="tt-progress"></span></div>
+</div>
+
+<!-- Detail Side Panel -->
+<div id="detail-panel">
+  <button class="detail-close" id="detail-close">✕</button>
+  <div class="detail-title" id="dp-title"></div>
+  <div class="detail-sub" id="dp-sub"></div>
+  <div class="detail-section">
+    <div class="detail-section-label">Schedule</div>
+    <div class="detail-field"><span class="detail-field-label">Start Date</span><span class="detail-field-value" id="dp-start"></span></div>
+    <div class="detail-field"><span class="detail-field-label">End Date</span><span class="detail-field-value" id="dp-end"></span></div>
+    <div class="detail-field"><span class="detail-field-label">Duration</span><span class="detail-field-value" id="dp-dur"></span></div>
+  </div>
+  <div class="detail-section" id="dp-progress-section">
+    <div class="detail-section-label">Progress</div>
+    <div class="detail-field"><span class="detail-field-label">Completion</span><span class="detail-field-value" id="dp-pct"></span></div>
+    <div class="progress-bar-wrap"><div class="progress-bar-fill" id="dp-bar"></div></div>
+  </div>
+  <div class="detail-section" id="dp-deps-section">
+    <div class="detail-section-label">Dependencies</div>
+    <div id="dp-deps"></div>
+  </div>
+</div>
+
+<!-- Legend -->
+<div id="legend">
+  <div class="legend-item"><div class="legend-bar" style="background:var(--accent)"></div> Task</div>
+  <div class="legend-item"><div class="legend-bar" style="background:var(--green)"></div> Complete</div>
+  <div class="legend-item"><div class="legend-diamond" style="background:var(--purple)"></div> Milestone</div>
+  <div class="legend-item"><div class="legend-line"></div> Today</div>
+  <div class="legend-item legend-arrow">
+    <svg viewBox="0 0 24 12" fill="none">
+      <line x1="0" y1="6" x2="20" y2="6" stroke="#64748b" stroke-width="1.5" stroke-dasharray="3,2"/>
+      <polygon points="18,3 24,6 18,9" fill="#64748b"/>
+    </svg>
+    Dependency
+  </div>
+</div>
+
+<script>
+/* ══════════════════════════════════════════════════════════════════════════
+   DATA
+══════════════════════════════════════════════════════════════════════════ */
+const DAY = 86400000;
+const today = new Date(); today.setHours(0,0,0,0);
+const t0 = today.getTime();
+
+function d(offset) { return new Date(t0 + offset * DAY); }
+
+let tasks = [
+  { id:'g1', name:'Discovery & Planning', type:'group', color:'#4f7cff', collapsed: false, parentId: null,
+    start: d(-20), end: d(-6), progress: 100 },
+  { id:'t1', name:'Stakeholder Interviews', type:'task', color:'#4f7cff', parentId:'g1',
+    start: d(-20), end: d(-15), progress: 100, deps:[] },
+  { id:'t2', name:'Requirements Document', type:'task', color:'#4f7cff', parentId:'g1',
+    start: d(-15), end: d(-10), progress: 100, deps:['t1'] },
+  { id:'m1', name:'Planning Complete', type:'milestone', color:'#a855f7', parentId:'g1',
+    start: d(-6), end: d(-6), progress: 100, deps:['t2'] },
+
+  { id:'g2', name:'Design Phase', type:'group', color:'#06b6d4', collapsed: false, parentId: null,
+    start: d(-8), end: d(6), progress: 65 },
+  { id:'t3', name:'Wireframes', type:'task', color:'#06b6d4', parentId:'g2',
+    start: d(-8), end: d(-3), progress: 100, deps:['m1'] },
+  { id:'t4', name:'UI Design System', type:'task', color:'#06b6d4', parentId:'g2',
+    start: d(-5), end: d(2), progress: 80, deps:['t3'] },
+  { id:'t5', name:'Prototype & Review', type:'task', color:'#06b6d4', parentId:'g2',
+    start: d(0), end: d(6), progress: 30, deps:['t4'] },
+  { id:'m2', name:'Design Approved', type:'milestone', color:'#a855f7', parentId:'g2',
+    start: d(6), end: d(6), progress: 0, deps:['t5'] },
+
+  { id:'g3', name:'Development', type:'group', color:'#3ecf8e', collapsed: false, parentId: null,
+    start: d(4), end: d(28), progress: 10 },
+  { id:'t6', name:'Frontend Setup', type:'task', color:'#3ecf8e', parentId:'g3',
+    start: d(4), end: d(9), progress: 50, deps:['m2'] },
+  { id:'t7', name:'Component Library', type:'task', color:'#3ecf8e', parentId:'g3',
+    start: d(8), end: d(16), progress: 5, deps:['t6'] },
+  { id:'t8', name:'Backend API', type:'task', color:'#f59e0b', parentId:'g3',
+    start: d(7), end: d(19), progress: 15, deps:['m2'] },
+  { id:'t9', name:'Integration & Testing', type:'task', color:'#3ecf8e', parentId:'g3',
+    start: d(18), end: d(26), progress: 0, deps:['t7','t8'] },
+  { id:'m3', name:'Beta Release', type:'milestone', color:'#a855f7', parentId:'g3',
+    start: d(28), end: d(28), progress: 0, deps:['t9'] },
+
+  { id:'g4', name:'Launch', type:'group', color:'#ef4444', collapsed: false, parentId: null,
+    start: d(26), end: d(38), progress: 0 },
+  { id:'t10', name:'User Acceptance Testing', type:'task', color:'#ef4444', parentId:'g4',
+    start: d(26), end: d(32), progress: 0, deps:['m3'] },
+  { id:'t11', name:'Performance Optimization', type:'task', color:'#f59e0b', parentId:'g4',
+    start: d(28), end: d(34), progress: 0, deps:['m3'] },
+  { id:'m4', name:'Go Live!', type:'milestone', color:'#f59e0b', parentId:'g4',
+    start: d(38), end: d(38), progress: 0, deps:['t10','t11'] },
+];
+
+/* ══════════════════════════════════════════════════════════════════════════
+   STATE
+══════════════════════════════════════════════════════════════════════════ */
+let zoomLevel = 1; // 0=week,1=day,2=4h
+const ZOOM_NAMES = ['Week','Day','4-Hour'];
+const DAY_PX = [24, 48, 120]; // pixels per day
+let dayPx = DAY_PX[zoomLevel];
+
+let scrollLeft = 0;
+let selectedId = null;
+let visibleRows = []; // ordered visible task ids
+
+const el = id => document.getElementById(id);
+
+/* ══════════════════════════════════════════════════════════════════════════
+   DATE HELPERS
+══════════════════════════════════════════════════════════════════════════ */
+const fmtDate = d => d ? d.toLocaleDateString('en-US',{month:'short',day:'numeric'}) : '';
+const fmtDateFull = d => d ? d.toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric'}) : '';
+const daysBetween = (a,b) => Math.round((b - a) / DAY);
+const dateToX = date => ((date.getTime() - t0) / DAY) * dayPx;
+const xToDate = x => new Date(t0 + (x / dayPx) * DAY);
+
+/* ══════════════════════════════════════════════════════════════════════════
+   TASK HELPERS
+══════════════════════════════════════════════════════════════════════════ */
+function getTask(id) { return tasks.find(t => t.id === id); }
+
+function buildVisibleRows() {
+  visibleRows = [];
+  const collapsedGroups = new Set(tasks.filter(t => t.type==='group' && t.collapsed).map(t=>t.id));
+  for (const t of tasks) {
+    if (t.parentId && collapsedGroups.has(t.parentId)) continue;
+    visibleRows.push(t.id);
+  }
+}
+
+function rowY(id) {
+  const idx = visibleRows.indexOf(id);
+  return idx * parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-h') || '40');
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   TASK LIST RENDER
+══════════════════════════════════════════════════════════════════════════ */
+function renderTaskList() {
+  buildVisibleRows();
+  const list = el('task-list');
+  list.innerHTML = '';
+
+  for (const id of visibleRows) {
+    const task = getTask(id);
+    const isGroup = task.type === 'group';
+    const isMilestone = task.type === 'milestone';
+    const indent = task.parentId ? 24 : 8;
+
+    const row = document.createElement('div');
+    row.className = 'task-row' + (selectedId === id ? ' selected' : '');
+    row.dataset.id = id;
+    row.style.paddingLeft = indent + 'px';
+
+    // expand btn
+    const expandBtn = document.createElement('button');
+    expandBtn.className = 'expand-btn' + (!isGroup ? ' leaf' : (task.collapsed ? ' collapsed' : ''));
+    expandBtn.innerHTML = `<svg viewBox="0 0 10 10" fill="currentColor"><path d="M2 3l3 4 3-4"/></svg>`;
+    expandBtn.addEventListener('click', e => { e.stopPropagation(); toggleGroup(id); });
+    row.appendChild(expandBtn);
+
+    // color dot
+    const dot = document.createElement('div');
+    dot.className = 'task-color-dot';
+    dot.style.background = task.color;
+    if (isMilestone) { dot.style.borderRadius = '2px'; dot.style.transform = 'rotate(45deg)'; }
+    row.appendChild(dot);
+
+    // name
+    const nameEl = document.createElement('span');
+    nameEl.className = 'task-name' + (isGroup ? ' group-name' : '');
+    nameEl.textContent = task.name;
+    row.appendChild(nameEl);
+
+    // badge
+    if (isMilestone) {
+      const badge = document.createElement('span');
+      badge.className = 'task-badge badge-milestone';
+      badge.textContent = 'M';
+      row.appendChild(badge);
+    } else if (isGroup) {
+      const badge = document.createElement('span');
+      badge.className = 'task-badge badge-group';
+      badge.textContent = 'G';
+      row.appendChild(badge);
+    }
+
+    row.addEventListener('click', () => selectTask(id));
+    list.appendChild(row);
+  }
+}
+
+function toggleGroup(id) {
+  const task = getTask(id);
+  if (task.type !== 'group') return;
+  task.collapsed = !task.collapsed;
+  renderAll();
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   GANTT GEOMETRY
+══════════════════════════════════════════════════════════════════════════ */
+function ganttWidth() {
+  // span from earliest start to latest end + padding
+  let minT = Infinity, maxT = -Infinity;
+  for (const t of tasks) {
+    if (t.start) minT = Math.min(minT, t.start.getTime());
+    if (t.end) maxT = Math.max(maxT, t.end.getTime());
+  }
+  const pad = 30 * DAY;
+  return Math.ceil(((maxT - minT + 2 * pad) / DAY) * dayPx);
+}
+
+function totalHeight() {
+  return visibleRows.length * rowH();
+}
+
+function rowH() {
+  return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-h')) || 40;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   TIMELINE HEADER CANVAS
+══════════════════════════════════════════════════════════════════════════ */
+function renderTimeline() {
+  const canvas = el('timeline-canvas');
+  const panel = el('gantt-panel');
+  const headerEl = el('gantt-header');
+  const W = panel.clientWidth;
+  const H = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--timeline-h')) || 72;
+  canvas.width = W;
+  canvas.height = H;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+
+  const sl = el('gantt-body').scrollLeft;
+  const startPx = sl;
+
+  if (zoomLevel === 0) renderTimelineWeek(ctx, W, H, startPx);
+  else if (zoomLevel === 1) renderTimelineDay(ctx, W, H, startPx);
+  else renderTimeline4h(ctx, W, H, startPx);
+}
+
+function renderTimelineDay(ctx, W, H, startPx) {
+  // Row 1: months; Row 2: days
+  const rowH1 = 34, rowH2 = H - rowH1;
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--surface') || '#1a1d27';
+
+  // iterate days visible
+  const startDay = Math.floor(startPx / dayPx);
+  const endDay = Math.ceil((startPx + W) / dayPx);
+
+  let curMonth = null;
+  let monthStartX = 0;
+
+  for (let d = startDay; d <= endDay + 1; d++) {
+    const date = xToDate(d * dayPx);
+    const x = d * dayPx - startPx;
+    const dow = date.getDay();
+
+    // Month band
+    const monthKey = date.getFullYear() + '-' + date.getMonth();
+    if (monthKey !== curMonth) {
+      if (curMonth !== null) {
+        // draw month label
+        const mDate = xToDate((d-1) * dayPx);
+        const label = new Date(mDate.getFullYear(), mDate.getMonth(), 1).toLocaleDateString('en-US',{month:'long', year:'numeric'});
+        ctx.fillStyle = 'rgba(100,116,139,.7)';
+        ctx.font = '600 11px Inter,system-ui';
+        ctx.fillText(label, monthStartX + 8, rowH1 - 12);
+      }
+      curMonth = monthKey;
+      monthStartX = x;
+      ctx.beginPath();
+      ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, rowH1);
+      ctx.strokeStyle = 'rgba(255,255,255,.08)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Day column
+    if (dow === 0 || dow === 6) {
+      ctx.fillStyle = 'rgba(255,255,255,.02)';
+      ctx.fillRect(x, rowH1, dayPx, rowH2);
+    }
+
+    // Day number
+    const isToday = date.getTime() === t0;
+    ctx.fillStyle = isToday ? '#4f7cff' : (dow===0||dow===6 ? 'rgba(100,116,139,.5)' : 'rgba(148,163,184,.7)');
+    ctx.font = (isToday ? '700' : '500') + ' 11px Inter,system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText(date.getDate(), x + dayPx/2, H - 8);
+
+    // day separator
+    ctx.beginPath();
+    ctx.moveTo(x + .5, rowH1); ctx.lineTo(x + .5, H);
+    ctx.strokeStyle = 'rgba(255,255,255,.05)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  // Last month label
+  if (curMonth !== null) {
+    const mDate = xToDate(startDay * dayPx);
+    const label = new Date(mDate.getFullYear(), mDate.getMonth(), 1).toLocaleDateString('en-US',{month:'long', year:'numeric'});
+    ctx.fillStyle = 'rgba(100,116,139,.7)';
+    ctx.font = '600 11px Inter,system-ui';
+    ctx.textAlign = 'left';
+    ctx.fillText(label, monthStartX + 8, rowH1 - 12);
+  }
+}
+
+function renderTimelineWeek(ctx, W, H, startPx) {
+  const rowH1 = 34;
+  const startDay = Math.floor(startPx / dayPx);
+  const endDay = Math.ceil((startPx + W) / dayPx);
+
+  // Find week boundaries
+  let curMonth = null, monthStartX = 0;
+  for (let d = startDay; d <= endDay + 7; d++) {
+    const date = xToDate(d * dayPx);
+    if (date.getDay() !== 1 && d !== startDay) continue; // only Mondays
+    const x = d * dayPx - startPx;
+
+    // Month
+    const monthKey = date.getFullYear() + '-' + date.getMonth();
+    if (monthKey !== curMonth) {
+      if (curMonth !== null) {
+        const prevDate = xToDate((d-7)*dayPx);
+        const label = new Date(prevDate.getFullYear(), prevDate.getMonth(),1).toLocaleDateString('en-US',{month:'long',year:'numeric'});
+        ctx.fillStyle = 'rgba(100,116,139,.7)';
+        ctx.font = '600 11px Inter,system-ui';
+        ctx.textAlign = 'left';
+        ctx.fillText(label, monthStartX + 6, rowH1 - 12);
+      }
+      curMonth = monthKey;
+      monthStartX = x;
+      ctx.beginPath(); ctx.moveTo(x+.5,0); ctx.lineTo(x+.5,rowH1);
+      ctx.strokeStyle='rgba(255,255,255,.08)'; ctx.lineWidth=1; ctx.stroke();
+    }
+
+    // Week label
+    const weekEnd = new Date(date); weekEnd.setDate(weekEnd.getDate() + 6);
+    const label = fmtDate(date) + '–' + weekEnd.getDate();
+    ctx.fillStyle = 'rgba(148,163,184,.6)';
+    ctx.font = '500 10px Inter,system-ui';
+    ctx.textAlign = 'left';
+    ctx.fillText(label, x + 4, H - 8);
+
+    ctx.beginPath(); ctx.moveTo(x+.5, rowH1); ctx.lineTo(x+.5, H);
+    ctx.strokeStyle='rgba(255,255,255,.05)'; ctx.lineWidth=1; ctx.stroke();
+  }
+  if (curMonth) {
+    const date = xToDate(startDay * dayPx);
+    const label = new Date(date.getFullYear(), date.getMonth(),1).toLocaleDateString('en-US',{month:'long',year:'numeric'});
+    ctx.fillStyle = 'rgba(100,116,139,.7)';
+    ctx.font = '600 11px Inter,system-ui';
+    ctx.textAlign = 'left';
+    ctx.fillText(label, monthStartX + 6, rowH1 - 12);
+  }
+}
+
+function renderTimeline4h(ctx, W, H, startPx) {
+  const rowH1 = 34;
+  const pxPerHour = dayPx / 24;
+  const pxPer4h = pxPerHour * 4;
+  const start4h = Math.floor(startPx / pxPer4h);
+  const end4h = Math.ceil((startPx + W) / pxPer4h);
+
+  let curDay = null, dayStartX = 0;
+  for (let i = start4h; i <= end4h; i++) {
+    const ms = t0 + (i * 4 / 24) * DAY;
+    const date = new Date(ms);
+    const x = i * pxPer4h - startPx;
+    const dayKey = date.toDateString();
+    if (dayKey !== curDay) {
+      if (curDay !== null) {
+        const prevDate = new Date(ms - 4*3600000);
+        const label = prevDate.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+        ctx.fillStyle = 'rgba(100,116,139,.7)'; ctx.font='600 11px Inter,system-ui'; ctx.textAlign='left';
+        ctx.fillText(label, dayStartX+6, rowH1-12);
+      }
+      curDay = dayKey; dayStartX = x;
+      ctx.beginPath(); ctx.moveTo(x+.5,0); ctx.lineTo(x+.5,rowH1);
+      ctx.strokeStyle='rgba(255,255,255,.1)'; ctx.lineWidth=1; ctx.stroke();
+    }
+    const h = date.getHours();
+    const label = h === 0 ? '12am' : h === 12 ? '12pm' : h < 12 ? h+'am' : (h-12)+'pm';
+    ctx.fillStyle = 'rgba(148,163,184,.6)'; ctx.font='500 10px Inter,system-ui'; ctx.textAlign='left';
+    ctx.fillText(label, x+4, H-8);
+    ctx.beginPath(); ctx.moveTo(x+.5,rowH1); ctx.lineTo(x+.5,H);
+    ctx.strokeStyle='rgba(255,255,255,.05)'; ctx.lineWidth=1; ctx.stroke();
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   GANTT BACKGROUND CANVAS
+══════════════════════════════════════════════════════════════════════════ */
+function renderBgCanvas() {
+  const canvas = el('gantt-bg-canvas');
+  const body = el('gantt-body');
+  const W = Math.max(ganttWidth(), body.clientWidth);
+  const Hc = Math.max(totalHeight(), body.clientHeight);
+  canvas.width = W; canvas.height = Hc;
+  canvas.style.width = W + 'px'; canvas.style.height = Hc + 'px';
+
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, Hc);
+
+  // weekend shading
+  if (zoomLevel >= 1) {
+    const startDay = 0, endDay = Math.ceil(W / dayPx);
+    for (let d = startDay; d <= endDay; d++) {
+      const date = xToDate(d * dayPx);
+      if (date.getDay() === 0 || date.getDay() === 6) {
+        ctx.fillStyle = 'rgba(255,255,255,.02)';
+        ctx.fillRect(d * dayPx, 0, dayPx, Hc);
+      }
+    }
+  }
+
+  // vertical grid lines
+  const startDay = 0, endDay = Math.ceil(W / dayPx);
+  const step = zoomLevel === 0 ? 7 : 1;
+  for (let d = 0; d <= endDay; d += step) {
+    const x = d * dayPx;
+    ctx.beginPath(); ctx.moveTo(x+.5,0); ctx.lineTo(x+.5,Hc);
+    ctx.strokeStyle = 'rgba(255,255,255,.04)'; ctx.lineWidth=1; ctx.stroke();
+  }
+
+  // horizontal row lines
+  const rh = rowH();
+  for (let i = 0; i <= visibleRows.length; i++) {
+    const y = i * rh;
+    ctx.beginPath(); ctx.moveTo(0,y+.5); ctx.lineTo(W,y+.5);
+    ctx.strokeStyle = 'rgba(255,255,255,.03)'; ctx.lineWidth=1; ctx.stroke();
+  }
+
+  // today line
+  const todayX = dateToX(today);
+  if (todayX >= 0 && todayX <= W) {
+    ctx.beginPath(); ctx.moveTo(todayX+.5,0); ctx.lineTo(todayX+.5,Hc);
+    ctx.strokeStyle = 'rgba(239,68,68,.5)'; ctx.lineWidth=2; ctx.stroke();
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   GANTT ROWS & BARS
+══════════════════════════════════════════════════════════════════════════ */
+function renderGanttRows() {
+  const wrap = el('gantt-canvas-wrap');
+  const body = el('gantt-body');
+  const W = Math.max(ganttWidth(), body.clientWidth);
+  const Ht = Math.max(totalHeight(), body.clientHeight);
+
+  wrap.style.width = W + 'px';
+  wrap.style.height = Ht + 'px';
+
+  const rows = el('gantt-rows');
+  rows.style.width = W + 'px';
+  rows.style.height = Ht + 'px';
+  rows.style.position = 'absolute';
+  rows.style.top = '0'; rows.style.left = '0';
+
+  // Remove old bars (keep svg)
+  Array.from(rows.children).forEach(c => { if (c.id !== 'dep-svg') c.remove(); });
+
+  const rh = rowH();
+
+  for (let i = 0; i < visibleRows.length; i++) {
+    const id = visibleRows[i];
+    const task = getTask(id);
+    const y = i * rh;
+
+    if (task.type === 'milestone') {
+      renderMilestone(rows, task, y, rh);
+    } else {
+      renderBar(rows, task, y, rh);
+    }
+  }
+
+  renderDependencies();
+  renderTodayLine(rows, W, Ht);
+}
+
+function renderBar(container, task, y, rh) {
+  const x = dateToX(task.start);
+  const dur = Math.max(daysBetween(task.start, task.end), 1);
+  const w = Math.max(dur * dayPx, 12);
+  const bh = 22;
+  const by = y + (rh - bh) / 2;
+
+  const bar = document.createElement('div');
+  bar.className = 'gantt-bar';
+  bar.dataset.id = task.id;
+  bar.style.cssText = `left:${x}px;top:${by}px;width:${w}px;background:${task.color};z-index:${task.parentId?2:1};`;
+
+  // Progress fill
+  if (task.progress > 0) {
+    const prog = document.createElement('div');
+    prog.className = 'gantt-bar-progress';
+    prog.style.cssText = `width:${task.progress}%;background:rgba(255,255,255,.4);`;
+    bar.appendChild(prog);
+  }
+
+  // Resize handle left
+  const rl = document.createElement('div');
+  rl.className = 'resize-handle resize-handle-left';
+  rl.innerHTML = '<div class="resize-handle-icon"></div>';
+  rl.addEventListener('mousedown', e => startResize(e, task.id, 'left'));
+  bar.appendChild(rl);
+
+  // Label
+  const inner = document.createElement('div');
+  inner.className = 'gantt-bar-inner';
+  const lbl = document.createElement('span');
+  lbl.className = 'gantt-bar-label';
+  lbl.textContent = task.name;
+  inner.appendChild(lbl);
+  bar.appendChild(inner);
+
+  // Resize handle right
+  const rr = document.createElement('div');
+  rr.className = 'resize-handle resize-handle-right';
+  rr.innerHTML = '<div class="resize-handle-icon"></div>';
+  rr.addEventListener('mousedown', e => startResize(e, task.id, 'right'));
+  bar.appendChild(rr);
+
+  // Events
+  bar.addEventListener('mousedown', e => {
+    if (e.target.closest('.resize-handle')) return;
+    startDrag(e, task.id);
+  });
+  bar.addEventListener('mouseenter', e => showTooltip(e, task));
+  bar.addEventListener('mouseleave', hideTooltip);
+  bar.addEventListener('click', e => { e.stopPropagation(); selectTask(task.id); });
+
+  container.appendChild(bar);
+}
+
+function renderMilestone(container, task, y, rh) {
+  const x = dateToX(task.start);
+  const size = 18;
+  const mx = x - size/2;
+  const my = y + (rh - size) / 2;
+
+  const diamond = document.createElement('div');
+  diamond.className = 'milestone-diamond';
+  diamond.dataset.id = task.id;
+  diamond.style.cssText = `left:${mx}px;top:${my}px;background:${task.color};`;
+
+  diamond.addEventListener('mouseenter', e => showTooltip(e, task));
+  diamond.addEventListener('mouseleave', hideTooltip);
+  diamond.addEventListener('click', e => { e.stopPropagation(); selectTask(task.id); });
+  diamond.addEventListener('mousedown', e => startDragMilestone(e, task.id));
+
+  container.appendChild(diamond);
+}
+
+function renderTodayLine(container, W, Ht) {
+  const x = dateToX(today);
+  const line = document.createElement('div');
+  line.className = 'today-line';
+  line.style.cssText = `left:${x}px;height:${Ht}px;`;
+  const lbl = document.createElement('div');
+  lbl.className = 'today-label';
+  lbl.textContent = 'Today';
+  lbl.style.left = x + 'px';
+  container.appendChild(line);
+  container.appendChild(lbl);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   DEPENDENCY ARROWS
+══════════════════════════════════════════════════════════════════════════ */
+function renderDependencies() {
+  const svg = el('dep-svg');
+  const body = el('gantt-body');
+  const W = Math.max(ganttWidth(), body.clientWidth);
+  const Ht = Math.max(totalHeight(), body.clientHeight);
+  svg.setAttribute('width', W);
+  svg.setAttribute('height', Ht);
+  svg.innerHTML = '';
+
+  const rh = rowH();
+
+  for (const task of tasks) {
+    if (!task.deps || task.deps.length === 0) continue;
+    if (!visibleRows.includes(task.id)) continue;
+
+    const toIdx = visibleRows.indexOf(task.id);
+    const toY = toIdx * rh + rh / 2;
+    let toX;
+    if (task.type === 'milestone') {
+      toX = dateToX(task.start);
+    } else {
+      toX = dateToX(task.start);
+    }
+
+    for (const depId of task.deps) {
+      if (!visibleRows.includes(depId)) continue;
+      const dep = getTask(depId);
+      if (!dep) continue;
+
+      const fromIdx = visibleRows.indexOf(depId);
+      const fromY = fromIdx * rh + rh / 2;
+      let fromX;
+      if (dep.type === 'milestone') {
+        fromX = dateToX(dep.start);
+      } else {
+        fromX = dateToX(dep.end) + dep.type === 'milestone' ? 0 : 0;
+        fromX = dateToX(dep.end);
+      }
+
+      // Draw elbow arrow
+      const mx = fromX + Math.max((toX - fromX) / 2, 16);
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      const d = `M${fromX},${fromY} C${mx},${fromY} ${mx},${toY} ${toX},${toY}`;
+      path.setAttribute('d', d);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', 'rgba(100,116,139,.5)');
+      path.setAttribute('stroke-width', '1.5');
+      path.setAttribute('stroke-dasharray', '4,3');
+      path.setAttribute('marker-end', 'url(#arrowhead)');
+      svg.appendChild(path);
+    }
+  }
+
+  // Arrowhead marker
+  const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+  marker.setAttribute('id', 'arrowhead');
+  marker.setAttribute('markerWidth', '8');
+  marker.setAttribute('markerHeight', '6');
+  marker.setAttribute('refX', '7');
+  marker.setAttribute('refY', '3');
+  marker.setAttribute('orient', 'auto');
+  const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+  poly.setAttribute('points', '0 0, 8 3, 0 6');
+  poly.setAttribute('fill', 'rgba(100,116,139,.7)');
+  marker.appendChild(poly);
+  defs.appendChild(marker);
+  svg.insertBefore(defs, svg.firstChild);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   DRAG & DROP
+══════════════════════════════════════════════════════════════════════════ */
+let dragState = null;
+
+function startDrag(e, taskId) {
+  e.preventDefault();
+  const task = getTask(taskId);
+  const bar = document.querySelector(`.gantt-bar[data-id="${taskId}"]`);
+  if (!bar) return;
+  bar.classList.add('dragging');
+
+  dragState = {
+    type: 'move',
+    taskId,
+    startX: e.clientX,
+    origStart: new Date(task.start),
+    origEnd: new Date(task.end),
+    bar,
+  };
+  document.addEventListener('mousemove', onDragMove);
+  document.addEventListener('mouseup', onDragEnd);
+}
+
+function startDragMilestone(e, taskId) {
+  e.preventDefault();
+  const task = getTask(taskId);
+  const diamond = document.querySelector(`.milestone-diamond[data-id="${taskId}"]`);
+  if (!diamond) return;
+
+  dragState = {
+    type: 'milestone',
+    taskId,
+    startX: e.clientX,
+    origStart: new Date(task.start),
+    diamond,
+  };
+  document.addEventListener('mousemove', onDragMove);
+  document.addEventListener('mouseup', onDragEnd);
+}
+
+function startResize(e, taskId, side) {
+  e.preventDefault(); e.stopPropagation();
+  const task = getTask(taskId);
+  const bar = document.querySelector(`.gantt-bar[data-id="${taskId}"]`);
+  if (!bar) return;
+  bar.classList.add('dragging');
+
+  dragState = {
+    type: 'resize',
+    side,
+    taskId,
+    startX: e.clientX,
+    origStart: new Date(task.start),
+    origEnd: new Date(task.end),
+    bar,
+  };
+  document.addEventListener('mousemove', onDragMove);
+  document.addEventListener('mouseup', onDragEnd);
+}
+
+function onDragMove(e) {
+  if (!dragState) return;
+  const dx = e.clientX - dragState.startX;
+  const daysDelta = dx / dayPx;
+
+  const task = getTask(dragState.taskId);
+
+  if (dragState.type === 'move') {
+    const dur = dragState.origEnd - dragState.origStart;
+    task.start = new Date(dragState.origStart.getTime() + daysDelta * DAY);
+    task.end = new Date(task.start.getTime() + dur);
+    // snap to day
+    task.start.setHours(0,0,0,0);
+    task.end.setHours(0,0,0,0);
+    updateBarPosition(dragState.bar, task);
+    renderDependencies();
+    showTooltip(e, task);
+  } else if (dragState.type === 'resize') {
+    if (dragState.side === 'right') {
+      task.end = new Date(dragState.origEnd.getTime() + daysDelta * DAY);
+      task.end.setHours(0,0,0,0);
+      if (task.end <= task.start) task.end = new Date(task.start.getTime() + DAY);
+    } else {
+      task.start = new Date(dragState.origStart.getTime() + daysDelta * DAY);
+      task.start.setHours(0,0,0,0);
+      if (task.start >= task.end) task.start = new Date(task.end.getTime() - DAY);
+    }
+    updateBarPosition(dragState.bar, task);
+    renderDependencies();
+    showTooltip(e, task);
+  } else if (dragState.type === 'milestone') {
+    task.start = new Date(dragState.origStart.getTime() + daysDelta * DAY);
+    task.start.setHours(0,0,0,0);
+    task.end = new Date(task.start);
+    // update diamond position
+    const x = dateToX(task.start);
+    const size = 18;
+    dragState.diamond.style.left = (x - size/2) + 'px';
+    renderDependencies();
+    showTooltip(e, task);
+  }
+}
+
+function updateBarPosition(bar, task) {
+  const x = dateToX(task.start);
+  const dur = Math.max(daysBetween(task.start, task.end), 1);
+  const w = Math.max(dur * dayPx, 12);
+  bar.style.left = x + 'px';
+  bar.style.width = w + 'px';
+}
+
+function onDragEnd() {
+  if (!dragState) return;
+  if (dragState.bar) dragState.bar.classList.remove('dragging');
+  // Update group bounds
+  updateGroupBounds();
+  renderAll();
+  hideTooltip();
+  dragState = null;
+  document.removeEventListener('mousemove', onDragMove);
+  document.removeEventListener('mouseup', onDragEnd);
+}
+
+function updateGroupBounds() {
+  const groups = tasks.filter(t => t.type === 'group');
+  for (const g of groups) {
+    const children = tasks.filter(t => t.parentId === g.id);
+    if (children.length === 0) continue;
+    g.start = new Date(Math.min(...children.map(c => c.start.getTime())));
+    g.end = new Date(Math.max(...children.map(c => c.end.getTime())));
+    g.progress = Math.round(children.reduce((acc,c)=>acc+c.progress,0) / children.length);
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   TOOLTIP
+══════════════════════════════════════════════════════════════════════════ */
+function showTooltip(e, task) {
+  const tt = el('tooltip');
+  el('tt-title').textContent = task.name;
+  el('tt-start').textContent = fmtDateFull(task.start);
+  el('tt-end').textContent = fmtDateFull(task.end);
+  const dur = daysBetween(task.start, task.end);
+  el('tt-dur').textContent = dur === 0 ? 'Milestone' : dur + (dur===1?' day':' days');
+  const progRow = el('tt-progress-row');
+  if (task.type === 'milestone') { progRow.style.display='none'; }
+  else { progRow.style.display='flex'; el('tt-progress').textContent = task.progress + '%'; }
+  tt.classList.add('visible');
+  moveTooltip(e);
+}
+
+function moveTooltip(e) {
+  const tt = el('tooltip');
+  let x = e.clientX + 12, y = e.clientY + 12;
+  if (x + 260 > window.innerWidth) x = e.clientX - 270;
+  if (y + 120 > window.innerHeight) y = e.clientY - 130;
+  tt.style.left = x + 'px';
+  tt.style.top = y + 'px';
+}
+
+function hideTooltip() { el('tooltip').classList.remove('visible'); }
+
+document.addEventListener('mousemove', e => {
+  if (el('tooltip').classList.contains('visible') && !dragState) moveTooltip(e);
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+   SELECTION & DETAIL PANEL
+══════════════════════════════════════════════════════════════════════════ */
+function selectTask(id) {
+  selectedId = id;
+  const task = getTask(id);
+  openDetailPanel(task);
+  renderTaskList();
+}
+
+function openDetailPanel(task) {
+  el('dp-title').textContent = task.name;
+  el('dp-sub').textContent = task.type.charAt(0).toUpperCase() + task.type.slice(1)
+    + (task.parentId ? ' · ' + getTask(task.parentId)?.name : '');
+  el('dp-start').textContent = fmtDateFull(task.start);
+  el('dp-end').textContent = fmtDateFull(task.end);
+  const dur = daysBetween(task.start, task.end);
+  el('dp-dur').textContent = dur === 0 ? 'Milestone' : dur + (dur===1?' day':' days');
+
+  const progSec = el('dp-progress-section');
+  if (task.type === 'milestone') { progSec.style.display='none'; }
+  else {
+    progSec.style.display='block';
+    el('dp-pct').textContent = task.progress + '%';
+    el('dp-bar').style.width = task.progress + '%';
+    el('dp-bar').style.background = task.color;
+  }
+
+  const depsSec = el('dp-deps-section');
+  const depsDiv = el('dp-deps');
+  if (!task.deps || task.deps.length === 0) { depsSec.style.display='none'; }
+  else {
+    depsSec.style.display='block';
+    depsDiv.innerHTML = task.deps.map(dId => {
+      const dep = getTask(dId);
+      return dep ? `<div class="detail-field"><span class="detail-field-label">${dep.name}</span><span class="detail-field-value" style="color:${dep.color}">${dep.type}</span></div>` : '';
+    }).join('');
+  }
+
+  el('detail-panel').classList.add('open');
+}
+
+el('detail-close').addEventListener('click', () => {
+  el('detail-panel').classList.remove('open');
+  selectedId = null;
+  renderTaskList();
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+   SCROLL SYNC
+══════════════════════════════════════════════════════════════════════════ */
+el('gantt-body').addEventListener('scroll', () => {
+  el('task-list').scrollTop = el('gantt-body').scrollTop;
+  renderTimeline();
+});
+el('task-list').addEventListener('scroll', () => {
+  el('gantt-body').scrollTop = el('task-list').scrollTop;
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+   ZOOM
+══════════════════════════════════════════════════════════════════════════ */
+el('zoom-in').addEventListener('click', () => {
+  if (zoomLevel < 2) { zoomLevel++; applyZoom(); }
+});
+el('zoom-out').addEventListener('click', () => {
+  if (zoomLevel > 0) { zoomLevel--; applyZoom(); }
+});
+
+function applyZoom() {
+  dayPx = DAY_PX[zoomLevel];
+  el('zoom-label').textContent = ZOOM_NAMES[zoomLevel];
+  renderAll();
+  scrollToToday();
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   TODAY BUTTON
+══════════════════════════════════════════════════════════════════════════ */
+el('btn-today').addEventListener('click', scrollToToday);
+
+function scrollToToday() {
+  const body = el('gantt-body');
+  const todayX = dateToX(today);
+  const targetScroll = todayX - body.clientWidth / 2;
+  body.scrollLeft = Math.max(0, targetScroll);
+  renderTimeline();
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   ADD TASK
+══════════════════════════════════════════════════════════════════════════ */
+el('btn-add-task').addEventListener('click', () => {
+  const names = ['New Feature','Bug Fix','Code Review','Documentation','Testing','Deployment'];
+  const colors = ['#4f7cff','#3ecf8e','#f59e0b','#ef4444','#a855f7','#06b6d4'];
+  const ci = Math.floor(Math.random()*colors.length);
+  const id = 't_' + Date.now();
+  tasks.push({
+    id, name: names[Math.floor(Math.random()*names.length)],
+    type:'task', color: colors[ci], parentId: null,
+    start: new Date(today), end: new Date(t0 + 7*DAY),
+    progress: 0, deps: []
+  });
+  renderAll();
+  selectTask(id);
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+   RENDER ALL
+══════════════════════════════════════════════════════════════════════════ */
+function renderAll() {
+  buildVisibleRows();
+  renderTaskList();
+  renderBgCanvas();
+  renderGanttRows();
+  renderTimeline();
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   RESIZE OBSERVER
+══════════════════════════════════════════════════════════════════════════ */
+const ro = new ResizeObserver(() => { renderAll(); });
+ro.observe(el('gantt-panel'));
+ro.observe(el('task-panel'));
+
+/* ══════════════════════════════════════════════════════════════════════════
+   INIT
+══════════════════════════════════════════════════════════════════════════ */
+updateGroupBounds();
+renderAll();
+// small delay to allow layout, then scroll to a good position
+setTimeout(() => {
+  scrollToToday();
+  // Scroll gantt to show ~2 weeks before today
+  const body = el('gantt-body');
+  body.scrollLeft = Math.max(0, dateToX(today) - body.clientWidth * 0.35);
+  renderTimeline();
+}, 50);
+</script>
+</body>
+</html>

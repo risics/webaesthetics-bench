@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>图片批量压缩工具</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- JSZip -->
+    <script src="https://cdn.bootcdn.net/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: #f3f4f6;
+        }
+        .dropzone {
+            border: 2px dashed #cbd5e1;
+            transition: all 0.3s ease;
+        }
+        .dropzone.dragover {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+        [v-cloak] {
+            display: none;
+        }
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8;
+        }
+    </style>
+</head>
+<body class="text-gray-800">
+    <div id="app" v-cloak class="min-h-screen p-4 md:p-8">
+        <div class="max-w-7xl mx-auto bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col h-[90vh]">
+            <!-- Header -->
+            <header class="bg-gradient-to-r from-blue-600 to-indigo-600 text-white p-5 flex justify-between items-center shrink-0">
+                <div>
+                    <h1 class="text-2xl font-bold tracking-tight">图片批量压缩工具</h1>
+                    <p class="text-sm text-blue-100 mt-1">本地处理，保护隐私，高效快速</p>
+                </div>
+                <div class="text-sm bg-white/20 px-3 py-1.5 rounded-full backdrop-blur-sm">
+                    纯前端实现
+                </div>
+            </header>
+
+            <div class="flex flex-col md:flex-row flex-1 overflow-hidden">
+                <!-- 左侧：控制面板 -->
+                <div class="w-full md:w-80 bg-gray-50 border-r border-gray-200 flex flex-col shrink-0 overflow-y-auto">
+                    <div class="p-5 flex-1 flex flex-col">
+                        <!-- 拖拽上传区域 -->
+                        <div
+                            class="dropzone bg-white rounded-xl p-8 text-center cursor-pointer mb-6 hover:border-blue-400"
+                            :class="{ 'dragover': isDragging }"
+                            @dragover.prevent="isDragging = true"
+                            @dragleave.prevent="isDragging = false"
+                            @drop.prevent="handleDrop"
+                            @click="$refs.fileInput.click()"
+                        >
+                            <input type="file" ref="fileInput" multiple accept="image/jpeg, image/png, image/webp" class="hidden" @change="handleFileSelect">
+                            <svg class="w-12 h-12 text-blue-500 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+                            <p class="text-gray-700 font-medium text-lg">点击或拖拽上传</p>
+                            <p class="text-xs text-gray-500 mt-2">支持 JPG, PNG, WebP 格式</p>
+                        </div>
+
+                        <!-- 设置区域 -->
+                        <div class="space-y-6 mb-8 flex-1">
+                            <div class="bg-white p-4 rounded-xl border border-gray-100 shadow-sm">
+                                <label class="flex justify-between text-sm font-semibold text-gray-700 mb-3">
+                                    <span>压缩质量</span>
+                                    <span class="text-blue-600">{{ quality }}%</span>
+                                </label>
+                                <input type="range" v-model="quality" min="1" max="100" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                                <div class="flex justify-between text-xs text-gray-400 mt-2">
+                                    <span>体积小</span>
+                                    <span>画质高</span>
+                                </div>
+                            </div>
+
+                            <div class="bg-white p-4 rounded-xl border border-gray-100 shadow-sm">
+                                <label class="block text-sm font-semibold text-gray-700 mb-3">输出格式</label>
+                                <select v-model="format" class="w-full border-gray-200 rounded-lg shadow-sm p-2.5 border focus:ring-blue-500 focus:border-blue-500 outline-none bg-gray-50 text-sm">
+                                    <option value="image/jpeg">JPEG (体积较小，推荐)</option>
+                                    <option value="image/webp">WebP (体积最小，现代浏览器)</option>
+                                    <option value="image/png">PNG (保留透明度，体积大)</option>
+                                    <option value="original">保持原格式</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- 操作按钮 -->
+                        <div class="space-y-3 shrink-0 mt-auto">
+                            <button
+                                @click="startCompression"
+                                class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 px-4 rounded-lg transition-colors flex justify-center items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+                                :disabled="images.length === 0 || isCompressing"
+                            >
+                                <svg v-if="isCompressing" class="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                </svg>
+                                <span>{{ isCompressing ? '正在处理中...' : '开始批量压缩' }}</span>
+                            </button>
+
+                            <button
+                                @click="downloadZip"
+                                class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-2.5 px-4 rounded-lg transition-colors flex justify-center items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+                                :disabled="doneCount === 0 || isZipping"
+                            >
+                                <svg v-if="isZipping" class="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                </svg>
+                                <svg v-else class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                                <span>{{ isZipping ? '正在打包...' : `打包下载完成项 (${doneCount})` }}</span>
+                            </button>
+
+                            <button
+                                @click="clearAll"
+                                class="w-full bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 font-medium py-2 px-4 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                :disabled="images.length === 0 || isCompressing"
+                            >
+                                清空列表
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右侧：图片列表区域 -->
+                <div class="flex-1 bg-white flex flex-col overflow-hidden relative">
+                    <!-- 空状态 -->
+                    <div v-if="images.length === 0" class="flex-1 flex flex-col items-center justify-center text-gray-400 p-8 text-center">
+                        <div class="w-32 h-32 bg-gray-50 rounded-full flex items-center justify-center mb-6">
+                            <svg class="w-16 h-16 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                        </div>
+                        <h3 class="text-xl font-medium text-gray-700 mb-2">暂无待处理图片</h3>
+                        <p class="text-sm">请从左侧面板上传图片或将图片拖拽至此</p>
+                    </div>
+
+                    <!-- 列表内容 -->
+                    <div v-else class="flex-1 flex flex-col overflow-hidden">
+                        <!-- 统计状态栏 -->
+                        <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-white shrink-0">
+                            <div class="flex items-center gap-4">
+                                <h2 class="text-lg font-bold text-gray-800">处理列表</h2>
+                                <span class="bg-gray-100 text-gray-600 text-xs py-1 px-2.5 rounded-full font-medium">总计: {{ images.length }} 张</span>
+                            </div>
+                            <div class="text-sm flex items-center gap-2">
+                                <span class="text-gray-500">总体积节省:</span>
+                                <span class="bg-green-50 text-green-700 px-2 py-0.5 rounded font-bold">{{ formatSize(totalSavedSize) }}</span>
+                            </div>
+                        </div>
+
+                        <!-- 卡片网格 -->
+                        <div class="flex-1 p-6 overflow-y-auto">
+                            <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5">
+                                <div v-for="img in images" :key="img.id" class="border border-gray-200 rounded-xl p-4 relative hover:shadow-lg transition-shadow bg-white group flex flex-col">
+
+                                    <!-- 删除按钮 -->
+                                    <button @click="removeImage(img.id)" class="absolute top-3 right-3 text-gray-400 hover:text-red-500 bg-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity z-10 shadow-sm border border-gray-100" title="移除">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                                    </button>
+
+                                    <div class="flex gap-4">
+                                        <!-- 缩略图 -->
+                                        <div class="w-20 h-20 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0 border border-gray-200">
+                                            <img :src="img.previewUrl" class="w-full h-full object-cover">
+                                        </div>
+
+                                        <!-- 信息 -->
+                                        <div class="flex-1 min-w-0 py-1 flex flex-col">
+                                            <p class="text-sm font-semibold text-gray-800 truncate" :title="img.name">{{ img.name }}</p>
+
+                                            <div class="mt-auto mb-1">
+                                                <div class="flex items-center text-xs text-gray-500 mb-1">
+                                                    <span class="w-16">原大小:</span>
+                                                    <span>{{ formatSize(img.originalSize) }}</span>
+                                                </div>
+                                                <div class="flex items-center text-xs" v-if="img.compressedSize">
+                                                    <span class="w-16 text-gray-500">压缩后:</span>
+                                                    <span class="font-bold" :class="img.compressedSize < img.originalSize ? 'text-green-600' : 'text-orange-500'">
+                                                        {{ formatSize(img.compressedSize) }}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- 状态栏 & 操作 -->
+                                    <div class="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between">
+                                        <div class="flex items-center gap-1.5 text-xs font-medium" :class="statusColor(img.status)">
+                                            <!-- 状态图标 -->
+                                            <svg v-if="img.status === 'pending'" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                            <svg v-else-if="img.status === 'compressing'" class="w-3.5 h-3.5 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                            <svg v-else-if="img.status === 'done'" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                                            <svg v-else class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+
+                                            <span>{{ statusText(img.status) }}</span>
+
+                                            <!-- 压缩率标签 -->
+                                            <span v-if="img.compressedSize && img.status === 'done'" class="ml-1 px-1.5 py-0.5 rounded text-[10px]" :class="img.compressedSize < img.originalSize ? 'bg-green-100 text-green-700' : 'bg-orange-100 text-orange-700'">
+                                                {{ img.compressedSize < img.originalSize ? '-' : '+' }}{{ Math.abs(calculateRatio(img.originalSize, img.compressedSize)) }}%
+                                            </span>
+                                        </div>
+
+                                        <button v-if="img.status === 'done'" @click="downloadSingle(img)" class="text-blue-600 hover:text-blue-800 text-xs font-medium hover:underline flex items-center gap-1">
+                                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                                            下载
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, computed } = Vue;
+
+        createApp({
+            setup() {
+                const images = ref([]);
+                const isDragging = ref(false);
+                const quality = ref(80);
+                const format = ref('image/jpeg');
+                const isCompressing = ref(false);
+                const isZipping = ref(false);
+
+                // 计算属性
+                const doneCount = computed(() => images.value.filter(img => img.status === 'done').length);
+                const totalSavedSize = computed(() => {
+                    return images.value.reduce((acc, img) => {
+                        if (img.status === 'done' && img.compressedSize < img.originalSize) {
+                            return acc + (img.originalSize - img.compressedSize);
+                        }
+                        return acc;
+                    }, 0);
+                });
+
+                // 格式化文件大小
+                const formatSize = (bytes) => {
+                    if (bytes === 0) return '0 B';
+                    const k = 1024;
+                    const sizes = ['B', 'KB', 'MB', 'GB'];
+                    const i = Math.floor(Math.log(bytes) / Math.log(k));
+                    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+                };
+
+                // 计算压缩率
+                const calculateRatio = (orig, comp) => {
+                    if (orig === 0) return 0;
+                    return Math.round(((orig - comp) / orig) * 100);
+                };
+
+                // 状态文本
+                const statusText = (status) => {
+                    const map = {
+                        pending: '等待处理',
+                        compressing: '压缩中...',
+                        done: '处理完成',
+                        error: '处理失败'
+                    };
+                    return map[status] || status;
+                };
+
+                // 状态颜色
+                const statusColor = (status) => {
+                    const map = {
+                        pending: 'text-gray-500',
+                        compressing: 'text-blue-600',
+                        done: 'text-green-600',
+                        error: 'text-red-500'
+                    };
+                    return map[status] || 'text-gray-500';
+                };
+
+                // 处理选择的文件
+                const processFiles = (files) => {
+                    for (let file of files) {
+                        if (!file.type.startsWith('image/')) continue;
+
+                        // 避免重复添加（通过名称和大小判断）
+                        const isDuplicate = images.value.some(img => img.name === file.name && img.originalSize === file.size);
+                        if (isDuplicate) continue;
+
+                        images.value.push({
+                            id: Date.now() + Math.random().toString(36).substr(2, 9),
+                            file: file,
+                            name: file.name,
+                            originalSize: file.size,
+                            type: file.type,
+                            previewUrl: URL.createObjectURL(file),
+                            compressedBlob: null,
+                            compressedSize: 0,
+                            compressedName: '',
+                            status: 'pending'
+                        });
+                    }
+                };
+
+                // 拖拽事件处理
+                const handleDrop = (e) => {
+                    isDragging.value = false;
+                    processFiles(e.dataTransfer.files);
+                };
+
+                // 文件选择事件处理
+                const handleFileSelect = (e) => {
+                    processFiles(e.target.files);
+                    e.target.value = ''; // 重置 input 允许重复选择同名文件
+                };
+
+                // 移除单张图片
+                const removeImage = (id) => {
+                    const idx = images.value.findIndex(img => img.id === id);
+                    if (idx > -1) {
+                        URL.revokeObjectURL(images.value[idx].previewUrl);
+                        images.value.splice(idx, 1);
+                    }
+                };
+
+                // 清空全部
+                const clearAll = () => {
+                    images.value.forEach(img => URL.revokeObjectURL(img.previewUrl));
+                    images.value = [];
+                };
+
+                // 核心压缩逻辑（使用 Canvas）
+                const compressImage = async (imgObj) => {
+                    return new Promise((resolve, reject) => {
+                        const img = new Image();
+                        img.onload = () => {
+                            const canvas = document.createElement('canvas');
+                            const ctx = canvas.getContext('2d');
+
+                            canvas.width = img.width;
+                            canvas.height = img.height;
+
+                            // 绘制图像到 Canvas
+                            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+                            // 确定输出格式
+                            let outFormat = format.value;
+                            if (outFormat === 'original') {
+                                outFormat = imgObj.type;
+                            }
+                            // 如果是不支持的格式，默认转为 jpeg
+                            if (['image/jpeg', 'image/png', 'image/webp'].indexOf(outFormat) === -1) {
+                                outFormat = 'image/jpeg';
+                            }
+
+                            const outQuality = quality.value / 100;
+
+                            canvas.toBlob((blob) => {
+                                if (blob) {
+                                    resolve(blob);
+                                } else {
+                                    reject(new Error('Canvas 转 Blob 失败'));
+                                }
+                            }, outFormat, outQuality);
+                        };
+                        img.onerror = () => reject(new Error('图片加载失败'));
+                        img.src = imgObj.previewUrl;
+                    });
+                };
+
+                // 开始批量压缩
+                const startCompression = async () => {
+                    isCompressing.value = true;
+
+                    // 压缩所有图片（即使是压缩过的，方便用户调整参数后重新压缩）
+                    for (let img of images.value) {
+                        img.status = 'compressing';
+
+                        try {
+                            const blob = await compressImage(img);
+
+                            img.compressedBlob = blob;
+                            img.compressedSize = blob.size;
+                            img.status = 'done';
+
+                            // 生成压缩后的文件名
+                            let currentFormat = format.value === 'original' ? img.type : format.value;
+                            let ext = img.name.split('.').pop();
+
+                            if (currentFormat === 'image/jpeg') ext = 'jpg';
+                            else if (currentFormat === 'image/webp') ext = 'webp';
+                            else if (currentFormat === 'image/png') ext = 'png';
+
+                            const lastDot = img.name.lastIndexOf('.');
+                            const nameWithoutExt = lastDot !== -1 ? img.name.substring(0, lastDot) : img.name;
+                            img.compressedName = `${nameWithoutExt}_compressed.${ext}`;
+
+                        } catch (err) {
+                            console.error('压缩异常:', err);
+                            img.status = 'error';
+                        }
+                    }
+
+                    isCompressing.value = false;
+                };
+
+                // 下载单张图片
+                const downloadSingle = (img) => {
+                    if (!img.compressedBlob) return;
+                    const url = URL.createObjectURL(img.compressedBlob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = img.compressedName;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                };
+
+                // 打包下载 ZIP
+                const downloadZip = async () => {
+                    if (doneCount.value === 0) return;
+                    isZipping.value = true;
+
+                    try {
+                        const zip = new JSZip();
+
+                        // 将所有已完成的图片添加到 zip 中
+                        images.value.filter(img => img.status === 'done').forEach(img => {
+                            zip.file(img.compressedName, img.compressedBlob);
+                        });
+
+                        const content = await zip.generateAsync({ type: 'blob' });
+                        const url = URL.createObjectURL(content);
+                        const a = document.createElement('a');
+                        a.href = url;
+
+                        const date = new Date();
+                        const timeStr = `${date.getFullYear()}${(date.getMonth()+1).toString().padStart(2,'0')}${date.getDate().toString().padStart(2,'0')}_${date.getHours().toString().padStart(2,'0')}${date.getMinutes().toString().padStart(2,'0')}`;
+
+                        a.download = `images_compressed_${timeStr}.zip`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                    } catch (err) {
+                        console.error('ZIP 打包失败:', err);
+                        alert('打包失败，请重试');
+                    } finally {
+                        isZipping.value = false;
+                    }
+                };
+
+                return {
+                    images,
+                    isDragging,
+                    quality,
+                    format,
+                    isCompressing,
+                    isZipping,
+                    doneCount,
+                    totalSavedSize,
+                    formatSize,
+                    calculateRatio,
+                    statusText,
+                    statusColor,
+                    handleDrop,
+                    handleFileSelect,
+                    removeImage,
+                    clearAll,
+                    startCompression,
+                    downloadSingle,
+                    downloadZip
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HR System - Employee Records</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        .tree-item { cursor: pointer; user-select: none; transition: all 0.2s; }
+        .tree-item:hover { background-color: #f1f5f9; }
+        .tree-item.active { background-color: #e2e8f0; font-weight: 600; color: #0f172a; border-left: 3px solid #3b82f6; }
+
+        .fade-in { animation: fadeIn 0.25s ease-in-out; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .step-active { border-color: #3b82f6; color: #3b82f6; }
+        .step-completed { border-color: #10b981; color: #10b981; }
+        .step-line-active { background-color: #3b82f6; }
+        .step-line-completed { background-color: #10b981; }
+
+        /* Loading spinner */
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 16px;
+            height: 16px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 h-screen flex overflow-hidden font-sans">
+
+    <!-- Sidebar: Department Tree -->
+    <aside class="w-72 bg-white border-r border-slate-200 flex flex-col shadow-sm z-10 flex-shrink-0">
+        <div class="h-16 flex items-center px-6 border-b border-slate-200">
+            <div class="flex items-center gap-3 text-blue-600">
+                <i class="fa-solid fa-layer-group text-xl"></i>
+                <h1 class="text-xl font-bold text-slate-800 tracking-tight">HRMS<span class="text-blue-500">.</span></h1>
+            </div>
+        </div>
+        <div class="p-4 border-b border-slate-100">
+            <h2 class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Organization</h2>
+            <div id="dept-tree" class="text-sm">
+                <!-- Tree rendered by JS -->
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 flex flex-col min-w-0">
+        <!-- Top Header / Toolbar -->
+        <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-8 shadow-sm">
+            <div>
+                <h2 class="text-lg font-semibold text-slate-800" id="current-dept-title">All Departments</h2>
+                <p class="text-xs text-slate-500" id="employee-count">Loading employees...</p>
+            </div>
+
+            <div class="flex items-center gap-4">
+                <!-- View Toggles -->
+                <div class="bg-slate-100 p-1 rounded-lg flex items-center border border-slate-200">
+                    <button onclick="setViewMode('grid')" id="btn-grid" class="p-1.5 px-3 rounded-md bg-white shadow-sm text-blue-600 transition-all text-sm font-medium">
+                        <i class="fa-solid fa-grip mr-1"></i> Grid
+                    </button>
+                    <button onclick="setViewMode('list')" id="btn-list" class="p-1.5 px-3 rounded-md text-slate-500 hover:text-slate-700 transition-all text-sm font-medium">
+                        <i class="fa-solid fa-list mr-1"></i> List
+                    </button>
+                </div>
+
+                <div class="w-px h-8 bg-slate-200"></div>
+
+                <!-- Add Employee Button -->
+                <button onclick="openModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm flex items-center gap-2">
+                    <i class="fa-solid fa-plus"></i> New Employee
+                </button>
+            </div>
+        </header>
+
+        <!-- Search and Filters (Optional) -->
+        <div class="px-8 py-4 bg-slate-50 border-b border-slate-200 flex items-center gap-4">
+            <div class="relative flex-1 max-w-md">
+                <i class="fa-solid fa-search absolute left-3 top-2.5 text-slate-400"></i>
+                <input type="text" id="search-input" placeholder="Search employees by name or role..."
+                    class="w-full pl-9 pr-4 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all">
+            </div>
+            <div class="flex items-center gap-2 text-sm">
+                <input type="checkbox" id="expiring-filter" class="rounded text-blue-600 focus:ring-blue-500">
+                <label for="expiring-filter" class="text-slate-600 cursor-pointer flex items-center gap-2">
+                    <i class="fa-solid fa-triangle-exclamation text-amber-500"></i> Expiring Soon Only
+                </label>
+            </div>
+        </div>
+
+        <!-- Employee Container (Scrollable) -->
+        <div class="flex-1 overflow-y-auto p-8 bg-slate-50" id="employee-container">
+            <!-- Employees rendered here -->
+        </div>
+    </main>
+
+    <!-- Multi-Step Modal Overlay -->
+    <div id="add-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-300">
+        <div class="bg-white w-full max-w-2xl rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] transform scale-95 transition-transform duration-300" id="modal-content">
+
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                <h3 class="text-lg font-semibold text-slate-800">Add New Employee</h3>
+                <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600 transition-colors">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="flex-1 overflow-y-auto p-6">
+                <!-- Progress Stepper -->
+                <div class="flex items-center justify-between mb-8 relative">
+                    <div class="absolute left-0 top-1/2 transform -translate-y-1/2 w-full h-1 bg-slate-200 -z-10 rounded-full">
+                        <div id="step-progress-bar" class="h-full bg-slate-200 rounded-full transition-all duration-300 w-0"></div>
+                    </div>
+
+                    <div class="flex flex-col items-center bg-white px-2" id="step-ind-1">
+                        <div class="w-8 h-8 rounded-full border-2 flex items-center justify-center font-bold text-sm bg-white step-active">1</div>
+                        <span class="text-xs font-medium mt-1 text-slate-500">Personal Info</span>
+                    </div>
+                    <div class="flex flex-col items-center bg-white px-2" id="step-ind-2">
+                        <div class="w-8 h-8 rounded-full border-2 border-slate-300 text-slate-400 flex items-center justify-center font-bold text-sm bg-white">2</div>
+                        <span class="text-xs font-medium mt-1 text-slate-500">Role & Dept</span>
+                    </div>
+                    <div class="flex flex-col items-center bg-white px-2" id="step-ind-3">
+                        <div class="w-8 h-8 rounded-full border-2 border-slate-300 text-slate-400 flex items-center justify-center font-bold text-sm bg-white">3</div>
+                        <span class="text-xs font-medium mt-1 text-slate-500">Contract</span>
+                    </div>
+                </div>
+
+                <!-- Form -->
+                <form id="add-employee-form" onsubmit="event.preventDefault();">
+                    <!-- Step 1: Personal Info -->
+                    <div id="form-step-1" class="fade-in">
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">First Name *</label>
+                                <input type="text" id="f_fname" required class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Last Name *</label>
+                                <input type="text" id="f_lname" required class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div class="col-span-2">
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Email Address *</label>
+                                <input type="email" id="f_email" required class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div class="col-span-2">
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Phone Number</label>
+                                <input type="tel" id="f_phone" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Step 2: Role & Department -->
+                    <div id="form-step-2" class="hidden fade-in">
+                        <div class="grid grid-cols-1 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Department *</label>
+                                <select id="f_dept" required class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <option value="">Select a department...</option>
+                                    <option value="fe">Engineering - Frontend</option>
+                                    <option value="be">Engineering - Backend</option>
+                                    <option value="qa">Engineering - QA</option>
+                                    <option value="sales_us">Sales - US</option>
+                                    <option value="sales_eu">Sales - EU</option>
+                                    <option value="hr">Human Resources</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Job Title *</label>
+                                <input type="text" id="f_role" required class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Employment Type</label>
+                                <select id="f_type" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <option value="Full-time">Full-time</option>
+                                    <option value="Part-time">Part-time</option>
+                                    <option value="Contractor">Contractor</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Step 3: Contract -->
+                    <div id="form-step-3" class="hidden fade-in">
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Contract Start Date *</label>
+                                <input type="date" id="f_start" required class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Contract End Date *</label>
+                                <input type="date" id="f_end" required class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <p class="text-xs text-slate-500 mt-1">Used for expiration alerts.</p>
+                            </div>
+                            <div class="col-span-2">
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Salary / Compensation</label>
+                                <div class="relative">
+                                    <span class="absolute left-3 top-2.5 text-slate-500">$</span>
+                                    <input type="number" id="f_salary" placeholder="0.00" class="w-full pl-8 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-between rounded-b-xl">
+                <button type="button" id="btn-prev" onclick="prevStep()" class="invisible px-4 py-2 border border-slate-300 rounded-lg text-slate-700 font-medium hover:bg-slate-100 transition-colors">
+                    Back
+                </button>
+                <button type="button" id="btn-next" onclick="nextStep()" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors flex items-center gap-2">
+                    Next Step <i class="fa-solid fa-arrow-right"></i>
+                </button>
+                <button type="button" id="btn-submit" onclick="submitForm()" class="hidden px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 transition-colors flex items-center gap-2">
+                    <i class="fa-solid fa-check"></i> Complete & Add
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Javascript Application Logic -->
+    <script>
+        // --- DATA & STATE ---
+        const today = new Date();
+        const dateOffset = (days) => {
+            const d = new Date(today);
+            d.setDate(d.getDate() + days);
+            return d.toISOString().split('T')[0];
+        };
+
+        const deptMap = {
+            'all': 'All Departments',
+            'eng': 'Engineering',
+            'fe': 'Frontend',
+            'be': 'Backend',
+            'qa': 'QA',
+            'sales': 'Sales & Marketing',
+            'sales_us': 'US Sales',
+            'sales_eu': 'EU Sales',
+            'hr': 'Human Resources'
+        };
+
+        const deptTreeData = [
+            { id: 'all', name: 'All Departments', icon: 'fa-sitemap', children: [
+                { id: 'eng', name: 'Engineering', icon: 'fa-code', children: [
+                    { id: 'fe', name: 'Frontend', icon: 'fa-desktop' },
+                    { id: 'be', name: 'Backend', icon: 'fa-server' },
+                    { id: 'qa', name: 'QA', icon: 'fa-bug' }
+                ]},
+                { id: 'sales', name: 'Sales & Marketing', icon: 'fa-chart-line', children: [
+                    { id: 'sales_us', name: 'US Sales', icon: 'fa-earth-americas' },
+                    { id: 'sales_eu', name: 'EU Sales', icon: 'fa-earth-europe' }
+                ]},
+                { id: 'hr', name: 'Human Resources', icon: 'fa-users', children: [] }
+            ]}
+        ];
+
+        let employees = [
+            { id: 1, name: 'Alice Smith', role: 'Senior Frontend Engineer', dept: 'fe', email: 'alice.s@company.com', type: 'Full-time', contractEnd: dateOffset(365), status: 'Active' },
+            { id: 2, name: 'Bob Jones', role: 'Backend Developer', dept: 'be', email: 'bob.j@company.com', type: 'Full-time', contractEnd: dateOffset(14), status: 'Active' },
+            { id: 3, name: 'Charlie Davis', role: 'QA Automation', dept: 'qa', email: 'charlie.d@company.com', type: 'Contractor', contractEnd: dateOffset(5), status: 'Active' },
+            { id: 4, name: 'Diana Prince', role: 'VP of Sales', dept: 'sales', email: 'diana.p@company.com', type: 'Full-time', contractEnd: dateOffset(730), status: 'Active' },
+            { id: 5, name: 'Evan Wright', role: 'US Account Executive', dept: 'sales_us', email: 'evan.w@company.com', type: 'Full-time', contractEnd: dateOffset(-2), status: 'Expired' },
+            { id: 6, name: 'Fiona Gallagher', role: 'HR Manager', dept: 'hr', email: 'fiona.g@company.com', type: 'Full-time', contractEnd: dateOffset(180), status: 'Active' },
+            { id: 7, name: 'George Martin', role: 'EU Sales Rep', dept: 'sales_eu', email: 'george.m@company.com', type: 'Contractor', contractEnd: dateOffset(25), status: 'Active' }
+        ];
+
+        const state = {
+            selectedDept: 'all',
+            viewMode: 'grid', // 'grid' or 'list'
+            searchQuery: '',
+            expiringOnly: false,
+            formStep: 1
+        };
+
+        // --- UTILS ---
+        function getAvatarInitials(name) {
+            return name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+        }
+
+        function getAvatarColor(name) {
+            const colors = ['bg-blue-500', 'bg-emerald-500', 'bg-violet-500', 'bg-amber-500', 'bg-rose-500', 'bg-cyan-500', 'bg-indigo-500'];
+            let hash = 0;
+            for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+            return colors[Math.abs(hash) % colors.length];
+        }
+
+        function isExpiringSoon(dateStr) {
+            const expDate = new Date(dateStr);
+            const today = new Date();
+            const diffTime = expDate - today;
+            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+            return diffDays >= 0 && diffDays <= 30;
+        }
+
+        function isExpired(dateStr) {
+            const expDate = new Date(dateStr);
+            const today = new Date();
+            today.setHours(0,0,0,0);
+            return expDate < today;
+        }
+
+        function getDaysRemainingText(dateStr) {
+            const expDate = new Date(dateStr);
+            const today = new Date();
+            const diffTime = expDate - today;
+            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+            if (diffDays < 0) return `Expired ${Math.abs(diffDays)} days ago`;
+            if (diffDays === 0) return `Expires today!`;
+            return `Expires in ${diffDays} days`;
+        }
+
+        // Recursively find all nested department IDs
+        function getAllSubDeptIds(node, targetId, found = false, result = []) {
+            if (node.id === targetId) found = true;
+            if (found) result.push(node.id);
+
+            if (node.children) {
+                for (let child of node.children) {
+                    getAllSubDeptIds(child, targetId, found, result);
+                }
+            }
+            return result;
+        }
+
+        // Get an array of allowed department IDs based on tree selection
+        function getFilterDeptIds(targetId) {
+            let result = [];
+            for (let rootNode of deptTreeData) {
+                const subIds = getAllSubDeptIds(rootNode, targetId);
+                if (subIds.length > 0) return subIds; // Return early if found in this root branch
+            }
+            return [targetId]; // Fallback
+        }
+
+        // --- RENDER FUNCTIONS ---
+
+        function renderTree(nodes, containerElement, level = 0) {
+            const ul = document.createElement('ul');
+            if (level > 0) {
+                ul.className = 'pl-4 border-l border-slate-100 ml-2 mt-1';
+            }
+
+            nodes.forEach(node => {
+                const li = document.createElement('li');
+                li.className = 'mt-1';
+
+                const div = document.createElement('div');
+                div.className = `tree-item px-3 py-2 rounded-lg text-slate-700 flex items-center gap-2 ${state.selectedDept === node.id ? 'active' : ''}`;
+                div.onclick = (e) => {
+                    e.stopPropagation();
+                    selectDepartment(node.id, node.name);
+                };
+
+                // Icon handling
+                const icon = document.createElement('i');
+                icon.className = `fa-solid ${node.icon || 'fa-folder'} w-4 text-center ${state.selectedDept === node.id ? 'text-blue-500' : 'text-slate-400'}`;
+
+                const span = document.createElement('span');
+                span.textContent = node.name;
+                span.className = 'flex-1 truncate';
+
+                div.appendChild(icon);
+                div.appendChild(span);
+
+                // Expiring badge in tree (optional visual enhancement)
+                const subIds = getFilterDeptIds(node.id);
+                const expiringCount = employees.filter(e => subIds.includes(e.dept) && isExpiringSoon(e.contractEnd)).length;
+                if (expiringCount > 0) {
+                    const badge = document.createElement('span');
+                    badge.className = 'bg-amber-100 text-amber-700 text-[10px] font-bold px-1.5 py-0.5 rounded-full';
+                    badge.textContent = expiringCount;
+                    div.appendChild(badge);
+                }
+
+                li.appendChild(div);
+
+                if (node.children && node.children.length > 0) {
+                    renderTree(node.children, li, level + 1);
+                }
+                ul.appendChild(li);
+            });
+            containerElement.appendChild(ul);
+        }
+
+        function updateSidebar() {
+            const container = document.getElementById('dept-tree');
+            container.innerHTML = '';
+            renderTree(deptTreeData, container);
+        }
+
+        function renderEmployees() {
+            const container = document.getElementById('employee-container');
+            container.innerHTML = '';
+
+            // Filtering
+            const allowedDepts = getFilterDeptIds(state.selectedDept);
+
+            let filtered = employees.filter(emp => {
+                const deptMatch = allowedDepts.includes(emp.dept);
+                const searchMatch = emp.name.toLowerCase().includes(state.searchQuery) || emp.role.toLowerCase().includes(state.searchQuery);
+
+                if (state.expiringOnly) {
+                    const isExp = isExpiringSoon(emp.contractEnd) || isExpired(emp.contractEnd);
+                    return deptMatch && searchMatch && isExp;
+                }
+
+                return deptMatch && searchMatch;
+            });
+
+            // Update Header Count
+            document.getElementById('employee-count').textContent = `${filtered.length} Employee${filtered.length !== 1 ? 's' : ''}`;
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="flex flex-col items-center justify-center h-full text-slate-400">
+                        <i class="fa-solid fa-folder-open text-4xl mb-4 text-slate-300"></i>
+                        <p class="text-lg font-medium">No employees found.</p>
+                        <p class="text-sm mt-1">Try adjusting your filters or department selection.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            if (state.viewMode === 'grid') {
+                const grid = document.createElement('div');
+                grid.className = 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6';
+
+                filtered.forEach(emp => {
+                    const isExp = isExpired(emp.contractEnd);
+                    const isWarn = isExpiringSoon(emp.contractEnd);
+                    const alertHtml = (isExp || isWarn) ? `
+                        <div class="absolute top-0 right-0 m-4 flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded-full ${isExp ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'} border ${isExp ? 'border-rose-200' : 'border-amber-200'} shadow-sm">
+                            <i class="fa-solid fa-triangle-exclamation"></i>
+                            ${getDaysRemainingText(emp.contractEnd)}
+                        </div>
+                    ` : '';
+
+                    grid.innerHTML += `
+                        <div class="bg-white rounded-xl p-6 shadow-sm border border-slate-200 hover:shadow-md transition-shadow relative fade-in group cursor-pointer">
+                            ${alertHtml}
+                            <div class="flex items-center gap-4 mb-4">
+                                <div class="w-14 h-14 rounded-full flex items-center justify-center text-white font-bold text-lg shadow-inner ${getAvatarColor(emp.name)}">
+                                    ${getAvatarInitials(emp.name)}
+                                </div>
+                                <div>
+                                    <h3 class="font-bold text-slate-800 text-lg group-hover:text-blue-600 transition-colors">${emp.name}</h3>
+                                    <p class="text-sm text-slate-500">${emp.role}</p>
+                                </div>
+                            </div>
+                            <div class="space-y-2 mt-4 text-sm">
+                                <div class="flex items-center gap-3 text-slate-600">
+                                    <i class="fa-solid fa-building w-4 text-center text-slate-400"></i>
+                                    <span class="bg-slate-100 px-2 py-0.5 rounded text-xs font-medium">${deptMap[emp.dept] || emp.dept}</span>
+                                </div>
+                                <div class="flex items-center gap-3 text-slate-600">
+                                    <i class="fa-solid fa-envelope w-4 text-center text-slate-400"></i>
+                                    <a href="mailto:${emp.email}" class="hover:text-blue-600 hover:underline truncate">${emp.email}</a>
+                                </div>
+                                <div class="flex items-center gap-3 text-slate-600">
+                                    <i class="fa-solid fa-briefcase w-4 text-center text-slate-400"></i>
+                                    <span>${emp.type}</span>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+                container.appendChild(grid);
+            } else {
+                // List View
+                const tableWrap = document.createElement('div');
+                tableWrap.className = 'bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden fade-in';
+
+                let tbody = '';
+                filtered.forEach(emp => {
+                    const isExp = isExpired(emp.contractEnd);
+                    const isWarn = isExpiringSoon(emp.contractEnd);
+                    let alertHtml = '';
+                    if (isExp || isWarn) {
+                         alertHtml = `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold ${isExp ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}">
+                            <i class="fa-solid fa-triangle-exclamation"></i> ${getDaysRemainingText(emp.contractEnd)}
+                        </span>`;
+                    } else {
+                        alertHtml = `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
+                            <i class="fa-solid fa-check"></i> Active
+                        </span>`;
+                    }
+
+                    tbody += `
+                        <tr class="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+                            <td class="px-6 py-4">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-xs shadow-inner ${getAvatarColor(emp.name)}">
+                                        ${getAvatarInitials(emp.name)}
+                                    </div>
+                                    <div>
+                                        <div class="font-semibold text-slate-800">${emp.name}</div>
+                                        <div class="text-xs text-slate-500">${emp.email}</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="px-6 py-4">
+                                <div class="font-medium text-slate-700 text-sm">${emp.role}</div>
+                                <div class="text-xs text-slate-500">${deptMap[emp.dept]}</div>
+                            </td>
+                            <td class="px-6 py-4 text-sm text-slate-600">
+                                ${emp.type}
+                            </td>
+                            <td class="px-6 py-4">
+                                ${alertHtml}
+                            </td>
+                            <td class="px-6 py-4 text-right">
+                                <button class="text-slate-400 hover:text-blue-600 transition-colors p-1"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+                            </td>
+                        </tr>
+                    `;
+                });
+
+                tableWrap.innerHTML = `
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 font-semibold">
+                                <th class="px-6 py-3">Employee</th>
+                                <th class="px-6 py-3">Role & Dept</th>
+                                <th class="px-6 py-3">Type</th>
+                                <th class="px-6 py-3">Status / Contract</th>
+                                <th class="px-6 py-3 text-right">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>${tbody}</tbody>
+                    </table>
+                `;
+                container.appendChild(tableWrap);
+            }
+        }
+
+        // --- ACTIONS & EVENTS ---
+
+        function selectDepartment(id, name) {
+            state.selectedDept = id;
+            document.getElementById('current-dept-title').textContent = name;
+            updateSidebar();
+            renderEmployees();
+        }
+
+        function setViewMode(mode) {
+            state.viewMode = mode;
+
+            const btnGrid = document.getElementById('btn-grid');
+            const btnList = document.getElementById('btn-list');
+
+            if(mode === 'grid') {
+                btnGrid.className = "p-1.5 px-3 rounded-md bg-white shadow-sm text-blue-600 transition-all text-sm font-medium";
+                btnList.className = "p-1.5 px-3 rounded-md text-slate-500 hover:text-slate-700 transition-all text-sm font-medium";
+            } else {
+                btnList.className = "p-1.5 px-3 rounded-md bg-white shadow-sm text-blue-600 transition-all text-sm font-medium";
+                btnGrid.className = "p-1.5 px-3 rounded-md text-slate-500 hover:text-slate-700 transition-all text-sm font-medium";
+            }
+
+            renderEmployees();
+        }
+
+        // Event Listeners for Filters
+        document.getElementById('search-input').addEventListener('input', (e) => {
+            state.searchQuery = e.target.value.toLowerCase();
+            renderEmployees();
+        });
+
+        document.getElementById('expiring-filter').addEventListener('change', (e) => {
+            state.expiringOnly = e.target.checked;
+            renderEmployees();
+        });
+
+        // --- MODAL & FORM LOGIC ---
+        const modal = document.getElementById('add-modal');
+        const modalContent = document.getElementById('modal-content');
+
+        function openModal() {
+            modal.classList.remove('hidden');
+            // Trigger reflow for transition
+            void modal.offsetWidth;
+            modal.classList.remove('opacity-0');
+            modalContent.classList.remove('scale-95');
+            resetForm();
+        }
+
+        function closeModal() {
+            modal.classList.add('opacity-0');
+            modalContent.classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+            }, 300);
+        }
+
+        function resetForm() {
+            document.getElementById('add-employee-form').reset();
+            state.formStep = 1;
+            updateFormUI();
+        }
+
+        function updateFormUI() {
+            // Manage Step visibility
+            document.getElementById('form-step-1').classList.add('hidden');
+            document.getElementById('form-step-2').classList.add('hidden');
+            document.getElementById('form-step-3').classList.add('hidden');
+            document.getElementById(`form-step-${state.formStep}`).classList.remove('hidden');
+
+            // Manage Buttons
+            const btnPrev = document.getElementById('btn-prev');
+            const btnNext = document.getElementById('btn-next');
+            const btnSubmit = document.getElementById('btn-submit');
+
+            if (state.formStep === 1) {
+                btnPrev.classList.add('invisible');
+                btnNext.classList.remove('hidden');
+                btnSubmit.classList.add('hidden');
+            } else if (state.formStep === 2) {
+                btnPrev.classList.remove('invisible');
+                btnNext.classList.remove('hidden');
+                btnSubmit.classList.add('hidden');
+            } else if (state.formStep === 3) {
+                btnPrev.classList.remove('invisible');
+                btnNext.classList.add('hidden');
+                btnSubmit.classList.remove('hidden');
+            }
+
+            // Update Progress Indicators
+            const bar = document.getElementById('step-progress-bar');
+            bar.style.width = state.formStep === 1 ? '0%' : (state.formStep === 2 ? '50%' : '100%');
+            if(state.formStep > 1) bar.classList.add('step-line-active');
+
+            for (let i = 1; i <= 3; i++) {
+                const ind = document.getElementById(`step-ind-${i}`).querySelector('div');
+                const text = document.getElementById(`step-ind-${i}`).querySelector('span');
+
+                // Reset
+                ind.className = "w-8 h-8 rounded-full border-2 flex items-center justify-center font-bold text-sm bg-white transition-colors duration-300";
+                text.className = "text-xs font-medium mt-1 transition-colors duration-300";
+
+                if (i < state.formStep) {
+                    ind.classList.add('step-completed');
+                    ind.innerHTML = '<i class="fa-solid fa-check"></i>';
+                    text.classList.add('text-emerald-500');
+                } else if (i === state.formStep) {
+                    ind.classList.add('step-active');
+                    ind.innerHTML = i;
+                    text.classList.add('text-blue-600');
+                } else {
+                    ind.classList.add('border-slate-300', 'text-slate-400');
+                    ind.innerHTML = i;
+                    text.classList.add('text-slate-400');
+                }
+            }
+        }
+
+        function validateStep() {
+            // Simple HTML5 validation check for the current step
+            const currentStepDiv = document.getElementById(`form-step-${state.formStep}`);
+            const inputs = currentStepDiv.querySelectorAll('input[required], select[required]');
+            let isValid = true;
+            inputs.forEach(input => {
+                if (!input.checkValidity()) {
+                    input.reportValidity();
+                    isValid = false;
+                }
+            });
+            return isValid;
+        }
+
+        function nextStep() {
+            if (!validateStep()) return;
+            if (state.formStep < 3) {
+                state.formStep++;
+                updateFormUI();
+            }
+        }
+
+        function prevStep() {
+            if (state.formStep > 1) {
+                state.formStep--;
+                updateFormUI();
+            }
+        }
+
+        function submitForm() {
+            if (!validateStep()) return;
+
+            const btnSubmit = document.getElementById('btn-submit');
+            btnSubmit.innerHTML = '<div class="loader mr-2"></div> Saving...';
+            btnSubmit.disabled = true;
+
+            // Simulate API Call
+            setTimeout(() => {
+                const newEmp = {
+                    id: employees.length + 1,
+                    name: `${document.getElementById('f_fname').value} ${document.getElementById('f_lname').value}`,
+                    email: document.getElementById('f_email').value,
+                    dept: document.getElementById('f_dept').value,
+                    role: document.getElementById('f_role').value,
+                    type: document.getElementById('f_type').value,
+                    contractEnd: document.getElementById('f_end').value,
+                    status: 'Active'
+                };
+
+                employees.unshift(newEmp); // Add to top
+
+                btnSubmit.innerHTML = '<i class="fa-solid fa-check"></i> Complete & Add';
+                btnSubmit.disabled = false;
+
+                closeModal();
+                updateSidebar(); // Update badge counts
+                renderEmployees();
+
+                // Show success toast (basic implementation)
+                const toast = document.createElement('div');
+                toast.className = 'fixed bottom-4 right-4 bg-slate-800 text-white px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 z-50 fade-in';
+                toast.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-400"></i> Employee added successfully!`;
+                document.body.appendChild(toast);
+                setTimeout(() => {
+                    toast.style.opacity = '0';
+                    toast.style.transition = 'opacity 0.3s';
+                    setTimeout(() => toast.remove(), 300);
+                }, 3000);
+
+            }, 800);
+        }
+
+        // Close modal on outside click
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closeModal();
+        });
+
+        // INIT
+        updateSidebar();
+        renderEmployees();
+
+    </script>
+</body>
+</html>

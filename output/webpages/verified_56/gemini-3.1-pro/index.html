@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>任务管理看板</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            background-color: #f3f4f6;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        .board-container {
+            display: flex;
+            overflow-x: auto;
+            align-items: flex-start;
+            padding-bottom: 1rem;
+            min-height: calc(100vh - 120px);
+        }
+        .column {
+            min-width: 320px;
+            max-width: 320px;
+            background-color: #e5e7eb;
+            border-radius: 0.5rem;
+            display: flex;
+            flex-direction: column;
+            max-height: 100%;
+        }
+        .column-header {
+            padding: 1rem;
+            cursor: pointer;
+        }
+        .column-body {
+            padding: 0 1rem;
+            overflow-y: auto;
+            flex-grow: 1;
+            min-height: 50px;
+        }
+        .card {
+            background-color: white;
+            border-radius: 0.375rem;
+            padding: 0.75rem;
+            margin-bottom: 0.75rem;
+            box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+            cursor: grab;
+            transition: box-shadow 0.2s;
+        }
+        .card:hover {
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+        .card:active {
+            cursor: grabbing;
+        }
+        .card.dragging {
+            opacity: 0.5;
+        }
+        .modal-overlay {
+            background-color: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(2px);
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body>
+    <div id="app" class="h-screen flex flex-col">
+        <!-- Header -->
+        <header class="bg-blue-600 text-white p-4 shadow-md flex justify-between items-center shrink-0">
+            <h1 class="text-2xl font-bold flex items-center"><i class="fas fa-clipboard-list mr-3"></i> 任务看板</h1>
+            <div class="flex space-x-4 items-center">
+                <div class="relative">
+                    <i class="fas fa-search absolute left-3 top-3 text-gray-400"></i>
+                    <input type="text" v-model="searchQuery" placeholder="搜索卡片、标签..."
+                           class="pl-10 pr-4 py-2 rounded-md text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-300 w-64 shadow-inner">
+                </div>
+                <button @click="showArchived = !showArchived" class="bg-blue-700 hover:bg-blue-800 px-4 py-2 rounded-md transition duration-200 flex items-center shadow-sm">
+                    <i :class="showArchived ? 'fas fa-columns' : 'fas fa-archive'" class="mr-2"></i>
+                    {{ showArchived ? '返回看板' : '查看归档' }}
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Board -->
+        <main class="flex-1 overflow-hidden p-4">
+            <div v-if="!showArchived" class="board-container gap-6">
+                <!-- Columns -->
+                <div v-for="column in columns" :key="column.id" class="column shadow-sm border border-gray-300"
+                     @dragover.prevent="onDragOver"
+                     @drop="onDrop($event, column.id)">
+
+                    <!-- Column Header -->
+                    <div class="column-header flex justify-between items-center group">
+                        <div v-if="editingColumnId !== column.id" @click="editColumn(column)" class="font-semibold text-gray-700 flex-1 truncate select-none">
+                            {{ column.title }}
+                            <span class="bg-gray-300 text-gray-600 text-xs font-bold px-2 py-0.5 rounded-full ml-2 align-middle">
+                                {{ getCardsForColumn(column.id).length }}
+                            </span>
+                        </div>
+                        <input v-else v-model="columnEditTitle" @blur="saveColumn(column)" @keyup.enter="saveColumn(column)" v-focus
+                               class="flex-1 px-2 py-1 rounded border border-blue-400 focus:outline-none w-full mr-2 shadow-inner">
+
+                        <button @click="deleteColumn(column.id)" class="text-gray-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity ml-2">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </div>
+
+                    <!-- Cards Container -->
+                    <div class="column-body pb-2">
+                        <div v-for="card in getCardsForColumn(column.id)" :key="card.id"
+                             class="card group border border-gray-200"
+                             draggable="true"
+                             @dragstart="onDragStart($event, card.id)"
+                             @dragend="onDragEnd"
+                             @click="openCardModal(card)">
+                            <div class="flex flex-wrap gap-1 mb-2" v-if="card.labels && card.labels.length > 0">
+                                <span v-for="(label, index) in card.labels" :key="index"
+                                      class="px-2 py-0.5 rounded text-xs font-semibold tracking-wide"
+                                      :class="getLabelColor(label)">
+                                    {{ label }}
+                                </span>
+                            </div>
+                            <h3 class="font-medium text-gray-800 mb-1 leading-snug">{{ card.title }}</h3>
+                            <div v-if="card.description" class="flex items-center text-xs text-gray-500 mt-2">
+                                <i class="fas fa-align-left mr-1"></i> 包含描述
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Add Card Button -->
+                    <div class="p-3 mt-auto border-t border-gray-300 bg-gray-100 rounded-b-lg">
+                        <div v-if="addingCardToColumn === column.id" class="bg-white p-2 rounded shadow-sm border border-gray-300">
+                            <textarea v-model="newCardTitle" v-focus @keydown.enter.prevent="addCard(column.id)" placeholder="输入卡片标题..." class="w-full resize-none outline-none text-sm text-gray-700" rows="2"></textarea>
+                            <div class="flex justify-end space-x-2 mt-2">
+                                <button @click="addingCardToColumn = null" class="text-gray-500 hover:text-gray-700 text-sm px-2 py-1">取消</button>
+                                <button @click="addCard(column.id)" class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-3 py-1 rounded shadow-sm">添加卡片</button>
+                            </div>
+                        </div>
+                        <button v-else @click="showAddCardInput(column.id)" class="w-full text-left text-gray-600 hover:text-gray-800 hover:bg-gray-200 px-3 py-2 rounded transition duration-150 flex items-center font-medium">
+                            <i class="fas fa-plus mr-2"></i> 添加卡片
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Add Column Button -->
+                <div class="min-width-320px flex-shrink-0 w-80">
+                    <div v-if="isAddingColumn" class="bg-gray-200 rounded-lg p-3 shadow-sm border border-gray-300">
+                        <input v-model="newColumnTitle" v-focus @keydown.enter="addColumn" placeholder="输入列表标题..." class="w-full px-3 py-2 rounded border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 mb-3 shadow-inner">
+                        <div class="flex items-center space-x-2">
+                            <button @click="addColumn" class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-1.5 rounded font-medium shadow-sm">添加列表</button>
+                            <button @click="isAddingColumn = false" class="text-gray-500 hover:text-gray-700 p-2"><i class="fas fa-times text-lg"></i></button>
+                        </div>
+                    </div>
+                    <button v-else @click="isAddingColumn = true" class="w-full bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-lg p-3 text-left transition duration-150 flex items-center font-medium shadow-sm border border-gray-300">
+                        <i class="fas fa-plus mr-2"></i> 添加其他列表
+                    </button>
+                </div>
+            </div>
+
+            <!-- Archived View -->
+            <div v-else class="h-full overflow-y-auto bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+                <h2 class="text-2xl font-bold mb-6 flex items-center text-gray-800 border-b pb-4"><i class="fas fa-archive mr-3 text-gray-500"></i> 归档的卡片</h2>
+                <div v-if="archivedCards.length === 0" class="text-gray-500 text-center py-16 flex flex-col items-center">
+                    <i class="fas fa-box-open text-6xl text-gray-300 mb-4"></i>
+                    <p class="text-lg">没有归档的卡片</p>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                    <div v-for="card in archivedCards" :key="card.id" class="border border-gray-200 rounded-lg p-5 bg-gray-50 hover:bg-white hover:shadow-md transition">
+                        <div class="flex justify-between items-start mb-3">
+                            <h3 class="font-bold text-lg text-gray-800">{{ card.title }}</h3>
+                            <button @click="restoreCard(card)" class="text-blue-600 hover:text-blue-800 hover:bg-blue-100 p-1.5 rounded text-sm flex items-center transition" title="恢复卡片">
+                                <i class="fas fa-undo"></i>
+                            </button>
+                        </div>
+                        <p class="text-gray-600 text-sm mb-4 line-clamp-3 whitespace-pre-wrap">{{ card.description || '无详细描述' }}</p>
+                        <div class="flex flex-wrap gap-2 mb-4">
+                            <span v-for="label in card.labels" :key="label" class="px-2 py-1 rounded text-xs font-semibold bg-gray-200 text-gray-700">
+                                {{ label }}
+                            </span>
+                        </div>
+                        <div class="text-xs text-gray-500 bg-gray-200 inline-block px-2 py-1 rounded">
+                            <i class="fas fa-columns mr-1"></i> 原所在列: <span class="font-medium">{{ getColumnName(card.columnId) }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Card Edit Modal -->
+        <div v-if="isModalOpen" class="fixed inset-0 z-50 flex items-center justify-center modal-overlay p-4" @click.self="closeModal">
+            <div class="bg-white rounded-xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden transform transition-all">
+                <!-- Modal Header -->
+                <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
+                    <div class="flex items-center text-gray-500 text-sm font-medium">
+                        <i class="fas fa-list-alt mr-2 text-gray-400"></i> 在列 <span class="bg-gray-200 text-gray-700 px-2 py-0.5 rounded mx-2">{{ getColumnName(activeCard.columnId) }}</span> 中
+                    </div>
+                    <button @click="closeModal" class="text-gray-400 hover:text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-full w-8 h-8 flex items-center justify-center transition">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+
+                <!-- Modal Body -->
+                <div class="p-8 overflow-y-auto flex-1 flex gap-8">
+                    <div class="flex-1">
+                        <!-- Title -->
+                        <div class="mb-8">
+                            <label class="block text-sm font-bold text-gray-700 mb-2 flex items-center">
+                                <i class="fas fa-heading mr-2 text-gray-400"></i> 标题
+                            </label>
+                            <input v-model="activeCard.title" class="w-full text-xl font-bold px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm">
+                        </div>
+
+                        <!-- Description -->
+                        <div class="mb-8">
+                            <label class="block text-sm font-bold text-gray-700 mb-2 flex items-center">
+                                <i class="fas fa-align-left mr-2 text-gray-400"></i> 详细描述
+                            </label>
+                            <textarea v-model="activeCard.description" rows="6" placeholder="添加更详细的描述..."
+                                      class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y shadow-sm text-gray-700"></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Sidebar in Modal -->
+                    <div class="w-64 flex flex-col gap-6">
+                        <!-- Labels -->
+                        <div class="bg-gray-50 p-4 rounded-lg border border-gray-200">
+                            <label class="block text-sm font-bold text-gray-700 mb-3 flex items-center">
+                                <i class="fas fa-tags mr-2 text-gray-400"></i> 标签管理
+                            </label>
+                            <div class="flex flex-wrap gap-2 mb-4">
+                                <span v-for="(label, index) in activeCard.labels" :key="index"
+                                      class="px-2.5 py-1 rounded text-xs font-bold flex items-center group cursor-pointer shadow-sm"
+                                      :class="getLabelColor(label)">
+                                    {{ label }}
+                                    <span @click.stop="removeLabel(index)" class="ml-2 w-4 h-4 rounded-full flex items-center justify-center hover:bg-black hover:bg-opacity-20 transition">
+                                        <i class="fas fa-times text-[10px]"></i>
+                                    </span>
+                                </span>
+                                <div v-if="!activeCard.labels || activeCard.labels.length === 0" class="text-xs text-gray-500 italic">
+                                    暂无标签
+                                </div>
+                            </div>
+                            <div class="flex mt-2">
+                                <input v-model="newLabel" @keydown.enter="addLabel" placeholder="输入新标签..." class="flex-1 px-3 py-1.5 border border-gray-300 rounded-l focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm">
+                                <button @click="addLabel" class="bg-blue-50 hover:bg-blue-100 text-blue-700 px-3 py-1.5 rounded-r text-sm font-bold border border-l-0 border-blue-200 transition">
+                                    添加
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Actions -->
+                        <div class="bg-gray-50 p-4 rounded-lg border border-gray-200">
+                            <label class="block text-sm font-bold text-gray-700 mb-3 flex items-center">
+                                <i class="fas fa-bolt mr-2 text-gray-400"></i> 操作
+                            </label>
+                            <button @click="archiveCard" class="w-full text-left text-red-600 hover:text-red-700 hover:bg-red-50 px-3 py-2 rounded-md transition font-medium flex items-center">
+                                <i class="fas fa-archive w-5 text-center mr-2"></i> 归档此卡片
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Modal Footer -->
+                <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end">
+                    <button @click="closeModal" class="bg-blue-600 hover:bg-blue-700 text-white px-8 py-2.5 rounded-lg font-bold transition shadow-md">
+                        保存并关闭
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const { createApp, ref, computed, watch } = Vue;
+
+        const App = {
+            setup() {
+                // Initialize default data or load from localStorage
+                const loadData = () => {
+                    const saved = localStorage.getItem('kanban_data_v2');
+                    if (saved) {
+                        try {
+                            return JSON.parse(saved);
+                        } catch(e) { console.error('Failed to parse local storage', e); }
+                    }
+                    return {
+                        columns: [
+                            { id: 'c1', title: '待办事项' },
+                            { id: 'c2', title: '进行中' },
+                            { id: 'c3', title: '已完成' }
+                        ],
+                        cards: [
+                            { id: 'k1', columnId: 'c1', title: '设计主页UI', description: '完成UI/UX设计并出图给前端。', labels: ['设计', '高优先级'], archived: false },
+                            { id: 'k2', columnId: 'c1', title: '编写API文档', description: '详细描述所有REST endpoints及其参数和返回值。', labels: ['后端', '文档'], archived: false },
+                            { id: 'k3', columnId: 'c2', title: '实现用户鉴权', description: '基于JWT实现登录和注册逻辑。', labels: ['后端', '安全'], archived: false },
+                            { id: 'k4', columnId: 'c3', title: '项目初始化配置', description: '设置Vue3, TailwindCSS环境并配置代码规范。', labels: ['前端', '工程化'], archived: false }
+                        ]
+                    };
+                };
+
+                const data = loadData();
+                const columns = ref(data.columns);
+                const cards = ref(data.cards);
+
+                // Save to localStorage whenever data changes
+                watch([columns, cards], () => {
+                    localStorage.setItem('kanban_data_v2', JSON.stringify({
+                        columns: columns.value,
+                        cards: cards.value
+                    }));
+                }, { deep: true });
+
+                const searchQuery = ref('');
+                const showArchived = ref(false);
+
+                // Derived state
+                const activeCards = computed(() => cards.value.filter(c => !c.archived));
+                const archivedCardsList = computed(() => cards.value.filter(c => c.archived));
+
+                const filteredActiveCards = computed(() => {
+                    if (!searchQuery.value) return activeCards.value;
+                    const query = searchQuery.value.toLowerCase();
+                    return activeCards.value.filter(card =>
+                        card.title.toLowerCase().includes(query) ||
+                        (card.description && card.description.toLowerCase().includes(query)) ||
+                        (card.labels && card.labels.some(l => l.toLowerCase().includes(query)))
+                    );
+                });
+
+                const getCardsForColumn = (columnId) => {
+                    return filteredActiveCards.value.filter(c => c.columnId === columnId);
+                };
+
+                // Drag and Drop
+                const draggedCardId = ref(null);
+
+                const onDragStart = (event, cardId) => {
+                    draggedCardId.value = cardId;
+                    event.dataTransfer.effectAllowed = 'move';
+                    // We can optionally set data here but global state is easier for within-app drag
+                    setTimeout(() => {
+                        event.target.classList.add('dragging');
+                    }, 0);
+                };
+
+                const onDragEnd = (event) => {
+                    event.target.classList.remove('dragging');
+                    draggedCardId.value = null;
+                };
+
+                const onDragOver = (event) => {
+                    // Necessary to allow dropping
+                    event.dataTransfer.dropEffect = 'move';
+                };
+
+                const onDrop = (event, columnId) => {
+                    if (draggedCardId.value) {
+                        const card = cards.value.find(c => c.id === draggedCardId.value);
+                        if (card && card.columnId !== columnId) {
+                            card.columnId = columnId;
+                        }
+                    }
+                };
+
+                // Column Management
+                const isAddingColumn = ref(false);
+                const newColumnTitle = ref('');
+                const editingColumnId = ref(null);
+                const columnEditTitle = ref('');
+
+                const addColumn = () => {
+                    if (newColumnTitle.value.trim()) {
+                        columns.value.push({
+                            id: 'c' + Date.now(),
+                            title: newColumnTitle.value.trim()
+                        });
+                        newColumnTitle.value = '';
+                        isAddingColumn.value = false;
+                    }
+                };
+
+                const editColumn = (column) => {
+                    editingColumnId.value = column.id;
+                    columnEditTitle.value = column.title;
+                };
+
+                const saveColumn = (column) => {
+                    if (columnEditTitle.value.trim()) {
+                        column.title = columnEditTitle.value.trim();
+                    }
+                    editingColumnId.value = null;
+                };
+
+                const deleteColumn = (columnId) => {
+                    if (confirm('确定要删除这个列表吗？列表中的所有卡片将被归档。')) {
+                        cards.value.forEach(c => {
+                            if (c.columnId === columnId && !c.archived) {
+                                c.archived = true;
+                            }
+                        });
+                        columns.value = columns.value.filter(c => c.id !== columnId);
+                    }
+                };
+
+                const getColumnName = (columnId) => {
+                    const col = columns.value.find(c => c.id === columnId);
+                    return col ? col.title : '未知列表';
+                };
+
+                // Card Management
+                const addingCardToColumn = ref(null);
+                const newCardTitle = ref('');
+
+                const showAddCardInput = (columnId) => {
+                    addingCardToColumn.value = columnId;
+                    newCardTitle.value = '';
+                };
+
+                const addCard = (columnId) => {
+                    if (newCardTitle.value.trim()) {
+                        cards.value.push({
+                            id: 'k' + Date.now(),
+                            columnId: columnId,
+                            title: newCardTitle.value.trim(),
+                            description: '',
+                            labels: [],
+                            archived: false
+                        });
+                        addingCardToColumn.value = null;
+                        newCardTitle.value = '';
+                    }
+                };
+
+                // Card Modal
+                const isModalOpen = ref(false);
+                const activeCard = ref(null);
+                const newLabel = ref('');
+
+                const openCardModal = (card) => {
+                    activeCard.value = card;
+                    isModalOpen.value = true;
+                    newLabel.value = '';
+                };
+
+                const closeModal = () => {
+                    isModalOpen.value = false;
+                    activeCard.value = null;
+                };
+
+                const archiveCard = () => {
+                    if (activeCard.value) {
+                        activeCard.value.archived = true;
+                        closeModal();
+                    }
+                };
+
+                const restoreCard = (card) => {
+                    const colExists = columns.value.some(c => c.id === card.columnId);
+                    if (!colExists) {
+                        if (columns.value.length > 0) {
+                            card.columnId = columns.value[0].id;
+                        } else {
+                            const newColId = 'c' + Date.now();
+                            columns.value.push({ id: newColId, title: '已恢复卡片' });
+                            card.columnId = newColId;
+                        }
+                    }
+                    card.archived = false;
+                };
+
+                const addLabel = () => {
+                    if (newLabel.value.trim() && activeCard.value) {
+                        if (!activeCard.value.labels) {
+                            activeCard.value.labels = [];
+                        }
+                        const label = newLabel.value.trim();
+                        if (!activeCard.value.labels.includes(label)) {
+                            activeCard.value.labels.push(label);
+                        }
+                        newLabel.value = '';
+                    }
+                };
+
+                const removeLabel = (index) => {
+                    if (activeCard.value && activeCard.value.labels) {
+                        activeCard.value.labels.splice(index, 1);
+                    }
+                };
+
+                // Utility for dynamic label colors based on name hash
+                const colorClasses = [
+                    'bg-red-100 text-red-800 border border-red-200',
+                    'bg-green-100 text-green-800 border border-green-200',
+                    'bg-blue-100 text-blue-800 border border-blue-200',
+                    'bg-yellow-100 text-yellow-800 border border-yellow-200',
+                    'bg-purple-100 text-purple-800 border border-purple-200',
+                    'bg-pink-100 text-pink-800 border border-pink-200',
+                    'bg-indigo-100 text-indigo-800 border border-indigo-200',
+                    'bg-teal-100 text-teal-800 border border-teal-200',
+                    'bg-orange-100 text-orange-800 border border-orange-200'
+                ];
+
+                const getLabelColor = (label) => {
+                    let hash = 0;
+                    for (let i = 0; i < label.length; i++) {
+                        hash = label.charCodeAt(i) + ((hash << 5) - hash);
+                    }
+                    return colorClasses[Math.abs(hash) % colorClasses.length];
+                };
+
+                return {
+                    columns,
+                    cards,
+                    searchQuery,
+                    showArchived,
+                    archivedCards: archivedCardsList,
+                    getCardsForColumn,
+
+                    onDragStart,
+                    onDragEnd,
+                    onDragOver,
+                    onDrop,
+
+                    isAddingColumn,
+                    newColumnTitle,
+                    addColumn,
+                    editingColumnId,
+                    columnEditTitle,
+                    editColumn,
+                    saveColumn,
+                    deleteColumn,
+                    getColumnName,
+
+                    addingCardToColumn,
+                    newCardTitle,
+                    showAddCardInput,
+                    addCard,
+
+                    isModalOpen,
+                    activeCard,
+                    openCardModal,
+                    closeModal,
+                    archiveCard,
+                    restoreCard,
+
+                    newLabel,
+                    addLabel,
+                    removeLabel,
+                    getLabelColor
+                };
+            }
+        };
+
+        const app = createApp(App);
+
+        // Custom directive for auto-focusing inputs when they appear
+        app.directive('focus', {
+            mounted(el) {
+                el.focus();
+            }
+        });
+
+        app.mount('#app');
+    </script>
+</body>
+</html>

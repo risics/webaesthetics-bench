@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>吃豆人</title>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{
+      background:#000;
+      display:flex;flex-direction:column;
+      align-items:center;justify-content:center;
+      min-height:100vh;
+      font-family:Arial,sans-serif;
+      color:#fff;user-select:none;
+      overflow:hidden;
+    }
+    #hud{
+      display:flex;justify-content:space-between;align-items:center;
+      width:560px;padding:6px 2px;
+    }
+    .hud-item{display:flex;align-items:center;gap:6px}
+    .hud-label{color:#ffdd00;font-size:13px;font-weight:bold;letter-spacing:1px}
+    .hud-val{color:#fff;font-size:17px;font-weight:bold;min-width:44px;text-align:right}
+    #lives-wrap{display:flex;gap:5px;align-items:center}
+    #canvas{display:block;border:2px solid #2222cc;
+      box-shadow:0 0 18px #1a1aff,0 0 36px #00008888}
+    #overlay{
+      position:absolute;inset:0;
+      display:flex;flex-direction:column;
+      align-items:center;justify-content:center;gap:16px;
+      pointer-events:none;
+    }
+    #overlay.hidden{display:none}
+    .ov-title{
+      font-size:52px;font-weight:900;
+      color:#ffdd00;text-shadow:0 0 24px #ff8800,2px 2px 0 #886600;
+      letter-spacing:5px;
+      animation:pulse 1s ease-in-out infinite alternate;
+    }
+    .ov-sub{font-size:20px;color:#fff;animation:blink .9s step-end infinite}
+    .ov-gameover{font-size:40px;font-weight:bold;color:#ff4444;text-shadow:0 0 18px #ff0000}
+    .ov-score{font-size:22px;color:#ffdd00}
+    .ov-hint{font-size:15px;color:#888;animation:blink 1.2s step-end infinite}
+    @keyframes pulse{from{transform:scale(1)}to{transform:scale(1.07)}}
+    @keyframes blink{50%{opacity:0}}
+    #lvl-banner{
+      position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+      font-size:30px;font-weight:bold;color:#00ffcc;
+      text-shadow:0 0 14px #00ffcc;pointer-events:none;
+      opacity:0;transition:opacity .35s;
+    }
+    #lvl-banner.show{opacity:1}
+    #tips{width:560px;padding:6px 2px 0;font-size:11px;color:#444;text-align:center}
+  </style>
+</head>
+<body>
+<div id="hud">
+  <div class="hud-item">
+    <span class="hud-label">得分</span>
+    <span class="hud-val" id="sco">0</span>
+  </div>
+  <div class="hud-item">
+    <span class="hud-label">最高分</span>
+    <span class="hud-val" id="hi">0</span>
+  </div>
+  <div class="hud-item">
+    <span class="hud-label">关卡</span>
+    <span class="hud-val" id="lv">1</span>
+  </div>
+  <div class="hud-item">
+    <span class="hud-label">生命</span>
+    <div id="lives-wrap"></div>
+  </div>
+</div>
+<div style="position:relative">
+  <canvas id="canvas"></canvas>
+  <div id="overlay">
+    <div class="ov-title">吃豆人</div>
+    <div class="ov-sub">按方向键 / WASD 开始游戏</div>
+    <div class="ov-hint">吃大豆子可以反击幽灵！</div>
+  </div>
+  <div id="lvl-banner"></div>
+</div>
+<div id="tips">↑↓←→ 或 WASD 移动 &nbsp;·&nbsp; P 暂停 &nbsp;·&nbsp; 吃大豆后变蓝幽灵可获额外分</div>
+
+<script>
+(()=>{
+// ═══════════════════════════════════════════════════════════
+//  CONFIG
+// ═══════════════════════════════════════════════════════════
+const CELL=20, COLS=28, ROWS=31;
+const W=COLS*CELL, H=ROWS*CELL;
+const [EMPTY,WALL,DOT,POWER,TELE,GHOUSE]=[ 0,1,2,3,4,5 ];
+const DOT_PTS=10, POW_PTS=50, GHOST_BASE=200;
+const FRIGHT_DUR=7000, FLASH_AT=2200;
+const GHOST_COLORS=['#ff0000','#ffb8ff','#00ffff','#ffb852'];
+const GHOST_EXIT_COL=14, GHOST_EXIT_ROW=11;
+
+// ═══════════════════════════════════════════════════════════
+//  MAP  (28×31)
+//  1=wall, 2=dot, 3=power, 4=tunnel, 5=ghost-house, 0=blank
+// ═══════════════════════════════════════════════════════════
+const RAW=[
+ "1111111111111111111111111111",
+ "1222222222222112222222222221",
+ "1211112111112112111121111121",
+ "1311112111112112111121111131",
+ "1211112111112112111121111121",
+ "1222222222222222222222222221",
+ "1211112211111111111122111121",
+ "1211112211111111111122111121",
+ "1222222211222112221122222221",
+ "1111112111100110011111111111",
+ "4444441111100110011111144444",
+ "1111121110111111110111121111",
+ "1111121110155555510111121111",
+ "4000002000155555510000200004",//row13 tunnels
+ "1111121110155555510111121111",
+ "1111121110111111110111121111",
+ "4444441111100110011111144444",
+ "1111112111100110011111111111",
+ "1222222222222112222222222221",
+ "1211112111112112111121111121",
+ "1211112111112112111121111121",
+ "1322211222222002222221122231",
+ "1112112111112112111121121111",
+ "1112112111112112111121121111",
+ "1222222211222222221122222221",
+ "1211111111111111111111111121",
+ "1211111111111111111111111121",
+ "1222222222222112222222222221",
+ "1211112111112112111121111121",
+ "1211112111112112111121111121",
+ "1222222222222002222222222221",
+];
+
+// Parse into 2D number array
+function buildTemplate(){
+  return RAW.map(row=>[...row].map(ch=>{
+    if(ch==='1')return WALL;
+    if(ch==='2')return DOT;
+    if(ch==='3')return POWER;
+    if(ch==='4')return TELE;
+    if(ch==='5')return GHOUSE;
+    return EMPTY;
+  }));
+}
+
+// ═══════════════════════════════════════════════════════════
+//  CANVAS
+// ═══════════════════════════════════════════════════════════
+const canvas=document.getElementById('canvas');
+canvas.width=W; canvas.height=H;
+const ctx=canvas.getContext('2d');
+const overlay=document.getElementById('overlay');
+const lvlBanner=document.getElementById('lvl-banner');
+
+// ═══════════════════════════════════════════════════════════
+//  GAME STATE
+// ═══════════════════════════════════════════════════════════
+let map,totalDots,dotsLeft;
+let score,hiScore,lives,level;
+let pac,ghosts;
+let frightMs,ghostEatIdx;
+let flashPhase=false, flashTick=0;
+let state; // 'title'|'playing'|'paused'|'dying'|'lvlup'|'gameover'
+let dyingMs,lvlupMs;
+let lastTs=0;
+let rafId=null;
+let floats=[];
+
+hiScore=+( localStorage.getItem('pm_hi')||0 );
+
+// ═══════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════
+function freshMap(){
+  map=buildTemplate();
+  let d=0;
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){if(map[r][c]===DOT||map[r][c]===POWER)d++;}
+  totalDots=d; dotsLeft=d;
+}
+
+function makePac(){
+  return {x:14*CELL,y:23*CELL,dx:0,dy:0,ndx:0,ndy:0,
+    mouth:0,mDir:1,deathAng:0};
+}
+
+function makeGhost(id){
+  const startPos=[
+    {x:14*CELL,y:11*CELL,hx:14*CELL,hy:11*CELL,inHouse:false,exitMs:0},  // Blinky
+    {x:13*CELL,y:14*CELL,hx:13*CELL,hy:14*CELL,inHouse:true, exitMs:3000},
+    {x:14*CELL,y:14*CELL,hx:14*CELL,hy:14*CELL,inHouse:true, exitMs:6000},
+    {x:15*CELL,y:14*CELL,hx:15*CELL,hy:14*CELL,inHouse:true, exitMs:9000},
+  ][id];
+  return {
+    id, color:GHOST_COLORS[id],
+    x:startPos.x, y:startPos.y,
+    hx:startPos.hx, hy:startPos.hy,
+    dx:0, dy:id===0?-1:1,
+    inHouse:startPos.inHouse,
+    exitMs:startPos.exitMs,
+    exitAcc:0,
+    frightened:false, eaten:false,
+    mode:'scatter', modeTick:0, modeCycle:0,
+    flashOn:true,
+  };
+}
+
+function initLevel(){
+  freshMap();
+  pac=makePac();
+  ghosts=[0,1,2,3].map(makeGhost);
+  frightMs=0; ghostEatIdx=0;
+  floats=[];
+}
+
+function newGame(){
+  score=0; lives=3; level=1;
+  initLevel();
+  updateHUD();
+  hideOverlay();
+  state='playing';
+  lastTs=0;
+  startLoop();
+  showBanner('第 1 关');
+}
+
+// ═══════════════════════════════════════════════════════════
+//  INPUT
+// ═══════════════════════════════════════════════════════════
+const DIR_MAP={
+  ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],
+  w:[0,-1],s:[0,1],a:[-1,0],d:[1,0],
+  W:[0,-1],S:[0,1],A:[-1,0],D:[1,0],
+};
+document.addEventListener('keydown',e=>{
+  if(DIR_MAP[e.key]){
+    e.preventDefault();
+    const[ndx,ndy]=DIR_MAP[e.key];
+    if(state==='title'||state==='gameover'){newGame();return;}
+    if(state==='playing'){pac.ndx=ndx;pac.ndy=ndy;}
+  }
+  if((e.key==='p'||e.key==='P')){
+    if(state==='playing'){state='paused';stopLoop();}
+    else if(state==='paused'){state='playing';lastTs=0;startLoop();}
+  }
+  if(e.key===' '||e.key==='Enter'){
+    if(state==='title'||state==='gameover'){newGame();}
+    else if(state==='paused'){state='playing';lastTs=0;startLoop();}
+  }
+});
+
+// Touch
+let tx0=0,ty0=0;
+canvas.addEventListener('touchstart',e=>{tx0=e.touches[0].clientX;ty0=e.touches[0].clientY;e.preventDefault();},{passive:false});
+canvas.addEventListener('touchend',e=>{
+  e.preventDefault();
+  const dx=e.changedTouches[0].clientX-tx0;
+  const dy=e.changedTouches[0].clientY-ty0;
+  if(state==='title'||state==='gameover'){newGame();return;}
+  if(Math.abs(dx)>Math.abs(dy)){pac.ndx=dx>0?1:-1;pac.ndy=0;}
+  else{pac.ndx=0;pac.ndy=dy>0?1:-1;}
+},{passive:false});
+
+// ═══════════════════════════════════════════════════════════
+//  LOOP
+// ═══════════════════════════════════════════════════════════
+function startLoop(){if(!rafId)rafId=requestAnimationFrame(loop);}
+function stopLoop(){if(rafId){cancelAnimationFrame(rafId);rafId=null;}}
+
+function loop(ts){
+  rafId=null;
+  const dt=lastTs?Math.min(ts-lastTs,50):16;
+  lastTs=ts;
+
+  if(state==='playing')update(dt);
+  else if(state==='dying')updateDying(dt);
+  else if(state==='lvlup')updateLvlUp(dt);
+
+  draw();
+
+  if(state==='playing'||state==='dying'||state==='lvlup')
+    rafId=requestAnimationFrame(loop);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  UPDATE
+// ═══════════════════════════════════════════════════════════
+function update(dt){
+  updateFright(dt);
+  movePac(dt);
+  moveGhosts(dt);
+  checkHits();
+  updateFloats(dt);
+}
+
+// ── Fright ──
+function updateFright(dt){
+  if(frightMs<=0)return;
+  frightMs-=dt;
+  if(frightMs<=0){
+    frightMs=0; ghostEatIdx=0;
+    ghosts.forEach(g=>{if(!g.eaten)g.frightened=false;});
+    return;
+  }
+  if(frightMs<FLASH_AT){
+    flashTick+=dt;
+    if(flashTick>220){flashTick=0; ghosts.forEach(g=>{if(g.frightened)g.flashOn=!g.flashOn;});}
+  }
+}
+
+// ── Pac ──
+function cellAt(col,row){
+  if(row<0||row>=ROWS)return WALL;
+  col=((col%COLS)+COLS)%COLS;
+  return map[row][col];
+}
+
+function wallAt(col,row){
+  const c=cellAt(col,row);
+  return c===WALL;
+}
+
+function isSnapped(v,tol=3){return Math.abs(v-Math.round(v/CELL)*CELL)<=tol;}
+function snap(v){return Math.round(v/CELL)*CELL;}
+
+function canStep(x,y,dx,dy,s=1){
+  const nx=x+dx*s, ny=y+dy*s, m=3;
+  for(const [cx,cy] of [[nx+m,ny+m],[nx+CELL-m,ny+m],[nx+m,ny+CELL-m],[nx+CELL-m,ny+CELL-m]]){
+    if(wallAt(Math.floor(cx/CELL),Math.floor(cy/CELL)))return false;
+  }
+  return true;
+}
+
+function movePac(dt){
+  const spd=Math.min(2+level*0.15, 3.5);
+  const steps=Math.ceil(spd*dt/16);
+  const ss=spd*dt/16/steps;
+  for(let i=0;i<steps;i++){
+    // Try queued dir
+    if((pac.ndx!==pac.dx||pac.ndy!==pac.dy)&&isSnapped(pac.x)&&isSnapped(pac.y)){
+      const sx=snap(pac.x),sy=snap(pac.y);
+      if(canStep(sx,sy,pac.ndx,pac.ndy,1)){
+        pac.x=sx;pac.y=sy;pac.dx=pac.ndx;pac.dy=pac.ndy;
+      }
+    }
+    if(canStep(pac.x,pac.y,pac.dx,pac.dy,ss)){
+      pac.x+=pac.dx*ss; pac.y+=pac.dy*ss;
+    } else {
+      if(isSnapped(pac.x)&&isSnapped(pac.y)){pac.dx=0;pac.dy=0;}
+    }
+    // Tunnel
+    if(pac.x<-CELL+1)pac.x=W-CELL;
+    if(pac.x>W-CELL)pac.x=-CELL+2;
+    // Eat
+    eatCell(Math.round(pac.x/CELL),Math.round(pac.y/CELL));
+  }
+  // Mouth
+  if(pac.dx||pac.dy){
+    pac.mouth+=pac.mDir*4*dt/16;
+    if(pac.mouth>38)pac.mDir=-1;
+    if(pac.mouth<2) pac.mDir=1;
+  }
+}
+
+function eatCell(col,row){
+  if(row<0||row>=ROWS)return;
+  col=((col%COLS)+COLS)%COLS;
+  const c=map[row][col];
+  if(c===DOT){
+    map[row][col]=EMPTY; dotsLeft--; score+=DOT_PTS; checkWin();
+  } else if(c===POWER){
+    map[row][col]=EMPTY; dotsLeft--; score+=POW_PTS;
+    startFright(); checkWin();
+  }
+  if(score>hiScore){hiScore=score;localStorage.setItem('pm_hi',hiScore);}
+  updateHUD();
+}
+
+function startFright(){
+  let dur=Math.max(3000, FRIGHT_DUR-(level-1)*600);
+  frightMs=dur; ghostEatIdx=0; flashTick=0;
+  ghosts.forEach(g=>{
+    if(!g.inHouse&&!g.eaten){
+      g.frightened=true; g.flashOn=true;
+      g.dx=-g.dx; g.dy=-g.dy;
+    }
+  });
+}
+
+function checkWin(){
+  if(dotsLeft<=0){state='lvlup';lvlupMs=2000;}
+}
+
+// ── Ghosts ──
+const SCATTER_TARGETS=[{c:25,r:0},{c:2,r:0},{c:27,r:30},{c:0,r:30}];
+// Mode schedule: alternating scatter/chase ms
+const MODE_SCHED=[7000,20000,7000,20000,5000,9999999];
+
+function moveGhosts(dt){ghosts.forEach(g=>moveGhost(g,dt));}
+
+function moveGhost(g,dt){
+  if(g.eaten){returnToHouse(g,dt);return;}
+  if(g.inHouse){houseBounce(g,dt);return;}
+
+  // Mode update
+  if(!g.frightened){
+    g.modeTick+=dt;
+    const idx=g.modeCycle;
+    if(idx<MODE_SCHED.length&&g.modeTick>=MODE_SCHED[idx]){
+      g.modeTick=0; g.modeCycle++;
+      g.mode=g.modeCycle%2===0?'scatter':'chase';
+    }
+  }
+
+  const spd=g.frightened ? Math.min(1.4+level*0.1,2.4) : Math.min(1.9+level*0.18,3.2);
+  const mv=spd*dt/16;
+
+  if(!isSnapped(g.x,4)||!isSnapped(g.y,4)){
+    g.x+=g.dx*mv; g.y+=g.dy*mv;
+    wrapX(g); return;
+  }
+  // Snap
+  g.x=snap(g.x); g.y=snap(g.y);
+  const col=Math.round(g.x/CELL), row=Math.round(g.y/CELL);
+
+  // Available dirs (no reverse, no GHOUSE from outside)
+  const dirs=[{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
+  const valid=dirs.filter(d=>{
+    if(d.dx===-g.dx&&d.dy===-g.dy)return false;
+    const nc=col+d.dx, nr=row+d.dy;
+    const ct=cellAt(nc,nr);
+    if(ct===WALL)return false;
+    if(ct===GHOUSE)return false;
+    return true;
+  });
+
+  let chosen;
+  if(!valid.length){chosen={dx:-g.dx,dy:-g.dy};}
+  else if(valid.length===1){chosen=valid[0];}
+  else if(g.frightened){
+    chosen=valid[Math.floor(Math.random()*valid.length)];
+  } else {
+    const tgt=getTarget(g);
+    chosen=valid.reduce((b,d)=>{
+      const nc=col+d.dx,nr=row+d.dy;
+      const dist=(nc-tgt.c)**2+(nr-tgt.r)**2;
+      return dist<b.dist?{d,dist}:b;
+    },{d:valid[0],dist:Infinity}).d;
+  }
+  g.dx=chosen.dx; g.dy=chosen.dy;
+  g.x+=g.dx*mv; g.y+=g.dy*mv;
+  wrapX(g);
+}
+
+function wrapX(g){
+  if(g.x<-CELL+1)g.x=W-CELL;
+  if(g.x>W-CELL) g.x=-CELL+2;
+}
+
+function getTarget(g){
+  const pc=Math.round(pac.x/CELL), pr=Math.round(pac.y/CELL);
+  switch(g.id){
+    case 0: return {c:pc,r:pr};
+    case 1: return {c:pc+pac.dx*4,r:pr+pac.dy*4};
+    case 2:{
+      const b=ghosts[0];
+      const bc=Math.round(b.x/CELL),br=Math.round(b.y/CELL);
+      return {c:(pc+pac.dx*2-bc)*2+bc, r:(pr+pac.dy*2-br)*2+br};
+    }
+    case 3:{
+      const d2=(Math.round(g.x/CELL)-pc)**2+(Math.round(g.y/CELL)-pr)**2;
+      return d2>64?{c:pc,r:pr}:SCATTER_TARGETS[3];
+    }
+  }
+  return SCATTER_TARGETS[g.id];
+}
+
+function houseBounce(g,dt){
+  g.exitAcc+=dt;
+  // Bounce vertically
+  g.y+=g.dy*0.8;
+  if(g.y>14.3*CELL)g.dy=-1;
+  if(g.y<13.0*CELL)g.dy=1;
+  if(g.exitAcc>=g.exitMs){
+    g.inHouse=false;
+    g.x=GHOST_EXIT_COL*CELL; g.y=GHOST_EXIT_ROW*CELL;
+    g.dx=0; g.dy=-1;
+  }
+}
+
+function returnToHouse(g,dt){
+  const spd=4.5;
+  const tx=GHOST_EXIT_COL*CELL, ty=GHOST_EXIT_ROW*CELL;
+  const dx=tx-g.x, dy=ty-g.y;
+  if(Math.abs(dx)<spd&&Math.abs(dy)<spd){
+    g.x=tx; g.y=ty; g.eaten=false; g.frightened=false;
+    g.inHouse=true; g.exitAcc=g.exitMs-(g.id*1000); // quick re-exit
+    g.dx=0; g.dy=1; g.mode='scatter'; g.modeTick=0;
+  } else {
+    if(Math.abs(dx)>Math.abs(dy)){g.x+=Math.sign(dx)*spd;}
+    else{g.y+=Math.sign(dy)*spd;}
+  }
+}
+
+// ── Collisions ──
+function checkHits(){
+  for(const g of ghosts){
+    if(g.inHouse)continue;
+    const dist=Math.hypot(pac.x-g.x, pac.y-g.y);
+    if(dist<CELL*0.85){
+      if(g.frightened&&!g.eaten){
+        ghostEatIdx++;
+        const pts=GHOST_BASE*(1<<(ghostEatIdx-1));
+        score+=pts; if(score>hiScore){hiScore=score;localStorage.setItem('pm_hi',hiScore);}
+        g.eaten=true; g.frightened=false;
+        floats.push({x:g.x,y:g.y,pts,ms:1000});
+        updateHUD();
+      } else if(!g.eaten&&!g.frightened){
+        state='dying'; dyingMs=2200;
+        pac.deathAng=0;
+        return;
+      }
+    }
+  }
+}
+
+// ── Floats ──
+function updateFloats(dt){
+  for(let i=floats.length-1;i>=0;i--){
+    floats[i].ms-=dt;
+    floats[i].y-=0.4;
+    if(floats[i].ms<=0)floats.splice(i,1);
+  }
+}
+
+// ── Death ──
+function updateDying(dt){
+  dyingMs-=dt;
+  pac.deathAng+=dt/30;
+  updateFloats(dt);
+  if(dyingMs<=0){
+    lives--;
+    updateHUD();
+    if(lives<=0){
+      state='gameover';
+      showOverlay('gameover');
+    } else {
+      resetPosOnly();
+      state='playing'; lastTs=0;
+    }
+  }
+}
+
+function resetPosOnly(){
+  pac=makePac();
+  ghosts=[0,1,2,3].map(makeGhost);
+  frightMs=0; ghostEatIdx=0;
+}
+
+// ── Level Up ──
+function updateLvlUp(dt){
+  lvlupMs-=dt;
+  updateFloats(dt);
+  if(lvlupMs<=0){
+    level++;
+    initLevel();
+    updateHUD();
+    state='playing'; lastTs=0;
+    showBanner('第 '+level+' 关');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+//  DRAW
+// ═══════════════════════════════════════════════════════════
+let tick=0;
+function draw(){
+  tick+=0.05;
+  ctx.fillStyle='#000';
+  ctx.fillRect(0,0,W,H);
+  drawMap();
+  if(state!=='title'){
+    ghosts.forEach(drawGhost);
+    drawPac();
+  }
+  drawFloats();
+  if(state==='paused'){
+    ctx.fillStyle='rgba(0,0,0,.55)';
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff';
+    ctx.font='bold 38px Arial';
+    ctx.textAlign='center';
+    ctx.fillText('⏸ 暂停',W/2,H/2-10);
+    ctx.font='17px Arial';
+    ctx.fillStyle='#aaa';
+    ctx.fillText('按 P 继续',W/2,H/2+32);
+    ctx.textAlign='left';
+  }
+}
+
+// ── Map ──
+function drawMap(){
+  for(let r=0;r<ROWS;r++){
+    for(let c=0;c<COLS;c++){
+      const v=map[r][c], x=c*CELL, y=r*CELL;
+      if(v===WALL){drawWallCell(x,y,c,r);}
+      else if(v===GHOUSE){
+        ctx.fillStyle='#1a0028';
+        ctx.fillRect(x,y,CELL,CELL);
+      }
+      else if(v===DOT){
+        ctx.fillStyle='#ffcc99';
+        ctx.beginPath();
+        ctx.arc(x+CELL/2,y+CELL/2,2.2,0,Math.PI*2);
+        ctx.fill();
+      }
+      else if(v===POWER){
+        const p=3.8+Math.sin(tick)*1.8;
+        ctx.shadowColor='#ffcc99'; ctx.shadowBlur=10;
+        ctx.fillStyle=`rgba(255,200,140,${0.75+Math.sin(tick)*0.25})`;
+        ctx.beginPath();
+        ctx.arc(x+CELL/2,y+CELL/2,p,0,Math.PI*2);
+        ctx.fill();
+        ctx.shadowBlur=0;
+      }
+    }
+  }
+  // Ghost-house door (pink bar)
+  ctx.fillStyle='#cc88ff';
+  ctx.fillRect(13*CELL, 12*CELL, 2*CELL, 4);
+}
+
+function hasWall(c,r){
+  if(r<0||r>=ROWS||c<0||c>=COLS)return true;
+  return map[r][c]===WALL;
+}
+
+function drawWallCell(x,y,c,r){
+  // Fill base
+  ctx.fillStyle='#00008b';
+  ctx.fillRect(x,y,CELL,CELL);
+
+  // Inner bevel
+  const pad=3;
+  const hasN=hasWall(c,r-1), hasS=hasWall(c,r+1);
+  const hasW=hasWall(c-1,r), hasE=hasWall(c+1,r);
+
+  ctx.strokeStyle='#3333ff';
+  ctx.lineWidth=2.5;
+  ctx.lineCap='round';
+
+  // Draw edges facing open cells
+  if(!hasN){drawEdge(x+pad,y+pad,x+CELL-pad,y+pad);}
+  if(!hasS){drawEdge(x+pad,y+CELL-pad,x+CELL-pad,y+CELL-pad);}
+  if(!hasW){drawEdge(x+pad,y+pad,x+pad,y+CELL-pad);}
+  if(!hasE){drawEdge(x+CELL-pad,y+pad,x+CELL-pad,y+CELL-pad);}
+
+  // Rounded corners
+  ctx.strokeStyle='#3333ff';
+  if(!hasN&&!hasW&&hasWall(c-1,r-1)){arc(x+pad,y+pad,pad,Math.PI,1.5*Math.PI);}
+  if(!hasN&&!hasE&&hasWall(c+1,r-1)){arc(x+CELL-pad,y+pad,pad,1.5*Math.PI,2*Math.PI);}
+  if(!hasS&&!hasW&&hasWall(c-1,r+1)){arc(x+pad,y+CELL-pad,pad,0.5*Math.PI,Math.PI);}
+  if(!hasS&&!hasE&&hasWall(c+1,r+1)){arc(x+CELL-pad,y+CELL-pad,pad,0,0.5*Math.PI);}
+}
+
+function drawEdge(x1,y1,x2,y2){
+  ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+}
+
+function arc(cx,cy,r,a0,a1){
+  ctx.beginPath();ctx.arc(cx,cy,r,a0,a1);ctx.stroke();
+}
+
+// ── Pac ──
+function drawPac(){
+  const cx=pac.x+CELL/2, cy=pac.y+CELL/2, r=CELL/2-1.5;
+
+  if(state==='dying'){
+    const prog=Math.min(pac.deathAng/25,1);
+    if(prog>=1)return;
+    const open=Math.PI*2*prog;
+    ctx.fillStyle='#ffdd00';
+    ctx.shadowColor='#ffcc00'; ctx.shadowBlur=10;
+    ctx.beginPath();
+    ctx.arc(cx,cy,r*(1-prog*0.4),open,Math.PI*2-open);
+    ctx.lineTo(cx,cy);
+    ctx.fill();
+    ctx.shadowBlur=0;
+    return;
+  }
+
+  const mRad=(pac.mouth*Math.PI)/180;
+  let fa=0;
+  if(pac.dx===1)fa=0;
+  else if(pac.dx===-1)fa=Math.PI;
+  else if(pac.dy===-1)fa=-Math.PI/2;
+  else if(pac.dy===1) fa=Math.PI/2;
+
+  ctx.fillStyle='#ffdd00';
+  ctx.shadowColor='#ffcc00'; ctx.shadowBlur=8;
+  ctx.beginPath();
+  ctx.arc(cx,cy,r,fa+mRad,fa+Math.PI*2-mRad);
+  ctx.lineTo(cx,cy);
+  ctx.fill();
+  ctx.shadowBlur=0;
+
+  // Eye
+  const ex=cx+Math.cos(fa-Math.PI/2)*r*0.45;
+  const ey=cy+Math.sin(fa-Math.PI/2)*r*0.45;
+  ctx.fillStyle='#000';
+  ctx.beginPath();ctx.arc(ex,ey,2,0,Math.PI*2);ctx.fill();
+}
+
+// ── Ghosts ──
+function drawGhost(g){
+  if(g.inHouse&&state==='title')return;
+  const cx=g.x+CELL/2, cy=g.y+CELL/2, r=CELL/2-1;
+
+  if(g.eaten){
+    drawEyes(cx,cy,r,'#fff','#00f',g);
+    return;
+  }
+
+  let body=g.color;
+  let eyeC='#fff', pupilC='#00b';
+
+  if(g.frightened){
+    if(g.flashOn||frightMs>FLASH_AT){body='#1111cc';eyeC='#ff6666';pupilC='#ff3333';}
+    else{body='#fff';eyeC='#ff0000';pupilC='#aa0000';}
+  }
+
+  ctx.fillStyle=body;
+  ctx.shadowColor=body; ctx.shadowBlur=7;
+
+  // Head dome
+  ctx.beginPath();
+  ctx.arc(cx,cy-2,r,Math.PI,0);
+
+  // Wavy skirt
+  const bY=cy+r-2;
+  const segW=(CELL-2)/3;
+  ctx.lineTo(g.x+CELL-1,bY-3);
+  for(let i=3;i>=0;i--){
+    const sx=g.x+1+i*segW;
+    ctx.lineTo(sx,i%2===0?bY-1:bY-6);
+  }
+  ctx.lineTo(g.x+1,bY-3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur=0;
+
+  if(g.frightened){
+    // Wobbly mouth
+    ctx.strokeStyle=eyeC; ctx.lineWidth=2;
+    ctx.beginPath();
+    ctx.moveTo(cx-r*0.5,cy+r*0.2);
+    for(let i=0;i<=4;i++){
+      ctx.lineTo(cx-r*0.5+i*r*0.25, cy+r*0.2+(i%2===0?r*0.1:-r*0.1));
+    }
+    ctx.stroke();
+  }
+
+  drawEyes(cx,cy,r,eyeC,pupilC,g);
+}
+
+function drawEyes(cx,cy,r,ec,pc,g){
+  for(const ox of [-r*0.35,r*0.35]){
+    ctx.fillStyle=ec;
+    ctx.beginPath();ctx.arc(cx+ox,cy-r*0.05,r*0.27,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle=pc;
+    ctx.beginPath();ctx.arc(cx+ox+g.dx*r*0.1,cy-r*0.05+g.dy*r*0.1,r*0.14,0,Math.PI*2);ctx.fill();
+  }
+}
+
+// ── Floats ──
+function drawFloats(){
+  ctx.textAlign='center';
+  for(const f of floats){
+    const a=Math.min(1,f.ms/400);
+    ctx.fillStyle=`rgba(0,255,180,${a})`;
+    ctx.font='bold 13px Arial';
+    ctx.fillText('+'+f.pts,f.x+CELL/2,f.y);
+  }
+  ctx.textAlign='left';
+}
+
+// ═══════════════════════════════════════════════════════════
+//  HUD / OVERLAY
+// ═══════════════════════════════════════════════════════════
+function updateHUD(){
+  document.getElementById('sco').textContent=score;
+  document.getElementById('hi').textContent=hiScore;
+  document.getElementById('lv').textContent=level;
+  const wrap=document.getElementById('lives-wrap');
+  wrap.innerHTML='';
+  for(let i=0;i<lives;i++){
+    const c=document.createElement('canvas');
+    c.width=18;c.height=18;
+    const x=c.getContext('2d');
+    x.fillStyle='#ffdd00';
+    x.beginPath();x.arc(9,9,7.5,.3,Math.PI*2-.3);x.lineTo(9,9);x.fill();
+    wrap.appendChild(c);
+  }
+}
+
+function hideOverlay(){overlay.classList.add('hidden');overlay.innerHTML='';}
+function showOverlay(type){
+  overlay.classList.remove('hidden');
+  if(type==='gameover'){
+    overlay.innerHTML=`
+      <div class="ov-gameover">游戏结束</div>
+      <div class="ov-score">得分：${score}</div>
+      <div class="ov-score" style="font-size:16px;color:#888">最高分：${hiScore}</div>
+      <div class="ov-hint">按方向键 / 空格重新开始</div>`;
+  }
+}
+
+function showBanner(txt){
+  lvlBanner.textContent=txt;
+  lvlBanner.classList.add('show');
+  setTimeout(()=>lvlBanner.classList.remove('show'),1600);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════════════════════════
+function boot(){
+  freshMap();
+  pac=makePac();
+  ghosts=[0,1,2,3].map(makeGhost);
+  lives=3; score=0; level=1; state='title';
+  updateHUD();
+  // Animate title screen
+  (function titleLoop(){
+    if(state!=='title')return;
+    tick+=0.05;
+    ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+    drawMap();
+    requestAnimationFrame(titleLoop);
+  })();
+}
+
+boot();
+
+})();
+</script>
+</body>
+</html>

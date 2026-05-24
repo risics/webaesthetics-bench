@@ -1,0 +1,1113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RSS Reader</title>
+  <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0f1117;
+      --bg2:       #161b27;
+      --bg3:       #1e2535;
+      --bg4:       #252d40;
+      --border:    #2a3347;
+      --accent:    #4f8ef7;
+      --accent2:   #6ea3ff;
+      --text:      #e2e8f0;
+      --text2:     #94a3b8;
+      --text3:     #64748b;
+      --green:     #34d399;
+      --orange:    #fbbf24;
+      --red:       #f87171;
+      --radius:    8px;
+      --sidebar-w: 260px;
+      --list-w:    340px;
+    }
+
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 14px; overflow: hidden; }
+
+    /* ── Layout ─────────────────────────────────────────── */
+    #app { display: flex; height: 100vh; }
+
+    /* ── Sidebar ─────────────────────────────────────────── */
+    #sidebar {
+      width: var(--sidebar-w); min-width: var(--sidebar-w);
+      background: var(--bg2); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .sidebar-header {
+      padding: 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px;
+    }
+    .sidebar-header .logo { color: var(--accent); font-size: 20px; }
+    .sidebar-header h1 { font-size: 15px; font-weight: 700; color: var(--text); letter-spacing: .4px; }
+    .sidebar-header .badge {
+      margin-left: auto; background: var(--accent); color: #fff;
+      font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 99px;
+    }
+
+    .sidebar-actions { padding: 10px 12px; display: flex; gap: 6px; }
+    .btn-icon {
+      flex: 1; padding: 7px 4px; border: 1px solid var(--border);
+      background: var(--bg3); color: var(--text2); border-radius: var(--radius);
+      cursor: pointer; font-size: 12px; display: flex; align-items: center;
+      justify-content: center; gap: 5px; transition: all .15s;
+    }
+    .btn-icon:hover { background: var(--bg4); color: var(--text); border-color: var(--accent); }
+
+    .sidebar-scroll { flex: 1; overflow-y: auto; padding: 6px 0; }
+    .sidebar-scroll::-webkit-scrollbar { width: 4px; }
+    .sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+    .sidebar-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    .sidebar-section { margin-bottom: 4px; }
+    .section-header {
+      display: flex; align-items: center; padding: 6px 14px;
+      cursor: pointer; color: var(--text3); font-size: 11px;
+      font-weight: 700; letter-spacing: .8px; text-transform: uppercase;
+      user-select: none;
+    }
+    .section-header:hover { color: var(--text2); }
+    .section-header .toggle-icon { margin-right: 6px; font-size: 10px; transition: transform .2s; }
+    .section-header.collapsed .toggle-icon { transform: rotate(-90deg); }
+    .section-header .group-count {
+      margin-left: auto; background: var(--bg4); color: var(--text3);
+      font-size: 10px; padding: 1px 6px; border-radius: 99px;
+    }
+
+    .feed-item {
+      display: flex; align-items: center; padding: 7px 14px 7px 26px;
+      cursor: pointer; border-radius: 0; transition: background .12s;
+      gap: 8px; position: relative;
+    }
+    .feed-item:hover { background: var(--bg3); }
+    .feed-item.active { background: var(--bg4); }
+    .feed-item.active::before {
+      content: ''; position: absolute; left: 0; top: 20%; height: 60%;
+      width: 3px; background: var(--accent); border-radius: 0 2px 2px 0;
+    }
+    .feed-favicon { width: 14px; height: 14px; border-radius: 3px; object-fit: cover; flex-shrink: 0; }
+    .feed-favicon-placeholder {
+      width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0;
+      background: var(--bg4); display: flex; align-items: center; justify-content: center;
+      font-size: 8px; color: var(--text3);
+    }
+    .feed-name { flex: 1; color: var(--text2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .feed-item.active .feed-name { color: var(--text); }
+    .feed-unread {
+      background: var(--accent); color: #fff; font-size: 10px; font-weight: 700;
+      padding: 1px 6px; border-radius: 99px; flex-shrink: 0;
+    }
+
+    .nav-item {
+      display: flex; align-items: center; padding: 7px 14px;
+      cursor: pointer; gap: 9px; border-radius: 0; transition: background .12s;
+      position: relative;
+    }
+    .nav-item:hover { background: var(--bg3); }
+    .nav-item.active { background: var(--bg4); }
+    .nav-item.active::before {
+      content: ''; position: absolute; left: 0; top: 20%; height: 60%;
+      width: 3px; background: var(--accent); border-radius: 0 2px 2px 0;
+    }
+    .nav-item i { color: var(--text3); font-size: 13px; width: 16px; text-align: center; }
+    .nav-item.active i { color: var(--accent); }
+    .nav-item span { color: var(--text2); font-size: 13px; }
+    .nav-item.active span { color: var(--text); }
+    .nav-item .nav-count {
+      margin-left: auto; background: var(--bg4); color: var(--text3);
+      font-size: 10px; padding: 1px 6px; border-radius: 99px;
+    }
+
+    .sidebar-footer { padding: 12px; border-top: 1px solid var(--border); }
+    .refresh-btn {
+      width: 100%; padding: 8px; background: var(--bg3); border: 1px solid var(--border);
+      color: var(--text2); border-radius: var(--radius); cursor: pointer;
+      font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 6px;
+      transition: all .15s;
+    }
+    .refresh-btn:hover { background: var(--bg4); color: var(--text); border-color: var(--accent); }
+    .refresh-btn i.spinning { animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Article List ─────────────────────────────────────── */
+    #list-panel {
+      width: var(--list-w); min-width: var(--list-w);
+      background: var(--bg2); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .list-header {
+      padding: 14px 16px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+    }
+    .list-title { font-size: 15px; font-weight: 700; color: var(--text); margin-bottom: 8px; }
+    .list-toolbar {
+      display: flex; align-items: center; gap: 6px;
+    }
+    .search-box {
+      flex: 1; display: flex; align-items: center; gap: 6px;
+      background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 5px 10px;
+    }
+    .search-box i { color: var(--text3); font-size: 12px; }
+    .search-box input {
+      background: none; border: none; outline: none; color: var(--text);
+      font-size: 12px; width: 100%;
+    }
+    .search-box input::placeholder { color: var(--text3); }
+
+    .filter-btn {
+      padding: 6px 8px; background: var(--bg3); border: 1px solid var(--border);
+      color: var(--text3); border-radius: var(--radius); cursor: pointer;
+      font-size: 11px; transition: all .15s; white-space: nowrap;
+    }
+    .filter-btn:hover, .filter-btn.active { background: var(--bg4); color: var(--accent); border-color: var(--accent); }
+
+    .list-scroll { flex: 1; overflow-y: auto; }
+    .list-scroll::-webkit-scrollbar { width: 4px; }
+    .list-scroll::-webkit-scrollbar-track { background: transparent; }
+    .list-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    .article-card {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      cursor: pointer; transition: background .12s; position: relative;
+    }
+    .article-card:hover { background: var(--bg3); }
+    .article-card.active { background: var(--bg4); }
+    .article-card.read { opacity: .65; }
+
+    .card-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+    .card-source {
+      font-size: 11px; color: var(--accent); font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px;
+    }
+    .card-date { font-size: 11px; color: var(--text3); margin-left: auto; white-space: nowrap; }
+    .unread-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+      flex-shrink: 0;
+    }
+    .card-title {
+      font-size: 13px; font-weight: 600; color: var(--text); line-height: 1.45;
+      margin-bottom: 5px; display: -webkit-box; -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .article-card.read .card-title { color: var(--text2); font-weight: 400; }
+    .card-summary {
+      font-size: 12px; color: var(--text3); line-height: 1.5;
+      display: -webkit-box; -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .card-tags { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
+    .tag {
+      font-size: 10px; padding: 1px 6px; border-radius: 99px;
+      background: var(--bg4); color: var(--text3); border: 1px solid var(--border);
+    }
+
+    .list-empty {
+      padding: 40px 20px; text-align: center; color: var(--text3);
+    }
+    .list-empty i { font-size: 36px; margin-bottom: 10px; display: block; }
+    .list-empty p { font-size: 13px; }
+
+    .list-footer {
+      padding: 8px 16px; border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .list-stat { font-size: 11px; color: var(--text3); }
+    .mark-all-btn {
+      font-size: 11px; color: var(--text3); cursor: pointer; padding: 3px 6px;
+      border-radius: 4px; transition: all .15s; background: none; border: none;
+    }
+    .mark-all-btn:hover { color: var(--accent); background: var(--bg4); }
+
+    /* ── Reader ──────────────────────────────────────────── */
+    #reader {
+      flex: 1; background: var(--bg); display: flex; flex-direction: column; overflow: hidden;
+    }
+    .reader-toolbar {
+      padding: 12px 24px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+    }
+    .reader-toolbar-btn {
+      padding: 6px 10px; background: var(--bg3); border: 1px solid var(--border);
+      color: var(--text2); border-radius: var(--radius); cursor: pointer;
+      font-size: 12px; display: flex; align-items: center; gap: 5px; transition: all .15s;
+    }
+    .reader-toolbar-btn:hover { background: var(--bg4); color: var(--text); border-color: var(--accent); }
+    .reader-toolbar-btn.starred { color: var(--orange); border-color: var(--orange); }
+    .reader-toolbar-btn.read-toggle { color: var(--green); border-color: var(--green); }
+
+    .reader-scroll { flex: 1; overflow-y: auto; padding: 0 24px 40px; }
+    .reader-scroll::-webkit-scrollbar { width: 5px; }
+    .reader-scroll::-webkit-scrollbar-track { background: transparent; }
+    .reader-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    .reader-inner { max-width: 720px; margin: 0 auto; padding-top: 32px; }
+    .reader-source { font-size: 12px; color: var(--accent); font-weight: 600; margin-bottom: 10px; }
+    .reader-title { font-size: 26px; font-weight: 800; color: var(--text); line-height: 1.3; margin-bottom: 14px; }
+    .reader-meta {
+      display: flex; align-items: center; gap: 14px; margin-bottom: 24px;
+      padding-bottom: 20px; border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .reader-meta span { font-size: 12px; color: var(--text3); display: flex; align-items: center; gap: 5px; }
+    .reader-meta i { font-size: 11px; }
+
+    .reader-image {
+      width: 100%; max-height: 360px; object-fit: cover; border-radius: var(--radius);
+      margin-bottom: 24px; border: 1px solid var(--border);
+    }
+
+    .reader-body { font-size: 15px; color: var(--text2); line-height: 1.8; }
+    .reader-body p { margin-bottom: 16px; }
+    .reader-body h2 { font-size: 20px; color: var(--text); margin: 28px 0 12px; font-weight: 700; }
+    .reader-body h3 { font-size: 16px; color: var(--text); margin: 22px 0 10px; font-weight: 600; }
+    .reader-body a { color: var(--accent2); text-decoration: none; }
+    .reader-body a:hover { text-decoration: underline; }
+    .reader-body blockquote {
+      border-left: 3px solid var(--accent); padding: 10px 16px; margin: 18px 0;
+      background: var(--bg2); border-radius: 0 var(--radius) var(--radius) 0;
+      color: var(--text3); font-style: italic;
+    }
+    .reader-body code {
+      background: var(--bg3); color: var(--green); padding: 2px 6px;
+      border-radius: 4px; font-family: 'JetBrains Mono', monospace; font-size: 13px;
+    }
+    .reader-body pre {
+      background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px; overflow-x: auto; margin: 16px 0;
+    }
+    .reader-body pre code { background: none; padding: 0; }
+    .reader-body ul, .reader-body ol { margin: 0 0 16px 24px; }
+    .reader-body li { margin-bottom: 6px; }
+    .reader-body img { max-width: 100%; border-radius: var(--radius); margin: 12px 0; }
+
+    .reader-empty {
+      flex: 1; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; color: var(--text3); gap: 14px;
+    }
+    .reader-empty i { font-size: 52px; color: var(--bg4); }
+    .reader-empty h2 { font-size: 18px; font-weight: 600; color: var(--text3); }
+    .reader-empty p { font-size: 13px; color: var(--text3); text-align: center; max-width: 280px; line-height: 1.6; }
+
+    /* ── Modal ───────────────────────────────────────────── */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,.7);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 1000; backdrop-filter: blur(4px);
+    }
+    .modal {
+      background: var(--bg2); border: 1px solid var(--border);
+      border-radius: 12px; padding: 24px; width: 480px; max-width: 95vw;
+      box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    }
+    .modal h2 { font-size: 17px; font-weight: 700; margin-bottom: 18px; }
+    .modal-form { display: flex; flex-direction: column; gap: 12px; }
+    .form-row { display: flex; flex-direction: column; gap: 5px; }
+    .form-row label { font-size: 12px; color: var(--text2); font-weight: 600; }
+    .form-row input, .form-row select {
+      padding: 9px 12px; background: var(--bg3); border: 1px solid var(--border);
+      border-radius: var(--radius); color: var(--text); font-size: 13px; outline: none;
+      transition: border-color .15s;
+    }
+    .form-row input:focus, .form-row select:focus { border-color: var(--accent); }
+    .form-row select option { background: var(--bg2); }
+    .modal-actions { display: flex; gap: 10px; margin-top: 6px; justify-content: flex-end; }
+    .btn-primary {
+      padding: 8px 20px; background: var(--accent); border: none;
+      color: #fff; border-radius: var(--radius); cursor: pointer; font-size: 13px; font-weight: 600;
+      transition: opacity .15s;
+    }
+    .btn-primary:hover { opacity: .85; }
+    .btn-secondary {
+      padding: 8px 20px; background: var(--bg3); border: 1px solid var(--border);
+      color: var(--text2); border-radius: var(--radius); cursor: pointer; font-size: 13px;
+      transition: all .15s;
+    }
+    .btn-secondary:hover { background: var(--bg4); color: var(--text); }
+
+    /* ── Toast ───────────────────────────────────────────── */
+    #toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; }
+    .toast {
+      padding: 10px 16px; background: var(--bg3); border: 1px solid var(--border);
+      border-radius: var(--radius); color: var(--text); font-size: 13px;
+      box-shadow: 0 4px 20px rgba(0,0,0,.4); display: flex; align-items: center; gap: 8px;
+      animation: slideIn .2s ease;
+    }
+    .toast.success { border-color: var(--green); }
+    .toast.success i { color: var(--green); }
+    .toast.error { border-color: var(--red); }
+    .toast.error i { color: var(--red); }
+    @keyframes slideIn { from { opacity:0; transform: translateX(20px); } to { opacity:1; transform: none; } }
+
+    /* ── Loading skeleton ─────────────────────────────────── */
+    .skeleton {
+      background: linear-gradient(90deg, var(--bg3) 25%, var(--bg4) 50%, var(--bg3) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.5s infinite;
+      border-radius: 4px;
+    }
+    @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+    /* ── Responsive ───────────────────────────────────────── */
+    @media (max-width: 900px) {
+      #sidebar { width: 220px; min-width: 220px; }
+      #list-panel { width: 280px; min-width: 280px; }
+    }
+    @media (max-width: 640px) {
+      #sidebar { display: none; }
+      #list-panel { width: 100%; }
+      #reader { display: none; }
+      #app.show-reader #list-panel { display: none; }
+      #app.show-reader #reader { display: flex; }
+    }
+
+    .progress-bar {
+      height: 2px; background: var(--accent);
+      position: fixed; top: 0; left: 0; z-index: 500;
+      transition: width .3s ease;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <!-- Sidebar -->
+  <aside id="sidebar">
+    <div class="sidebar-header">
+      <i class="fa-solid fa-rss logo"></i>
+      <h1>RSS Reader</h1>
+      <span class="badge" id="total-unread">0</span>
+    </div>
+    <div class="sidebar-actions">
+      <button class="btn-icon" onclick="openAddFeedModal()"><i class="fa-solid fa-plus"></i> 添加订阅</button>
+      <button class="btn-icon" onclick="openAddGroupModal()"><i class="fa-solid fa-folder-plus"></i> 新建分组</button>
+    </div>
+    <div class="sidebar-scroll" id="sidebar-nav"></div>
+    <div class="sidebar-footer">
+      <button class="refresh-btn" id="refresh-btn" onclick="refreshAll()">
+        <i class="fa-solid fa-rotate-right" id="refresh-icon"></i> 刷新所有订阅
+      </button>
+    </div>
+  </aside>
+
+  <!-- Article List -->
+  <section id="list-panel">
+    <div class="list-header">
+      <div class="list-title" id="list-title">全部文章</div>
+      <div class="list-toolbar">
+        <div class="search-box">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="text" placeholder="搜索文章…" id="search-input" oninput="handleSearch()" />
+        </div>
+        <button class="filter-btn" id="unread-filter" onclick="toggleUnreadFilter()">未读</button>
+        <button class="filter-btn" id="star-filter" onclick="toggleStarFilter()">★</button>
+      </div>
+    </div>
+    <div class="list-scroll" id="article-list"></div>
+    <div class="list-footer">
+      <span class="list-stat" id="list-stat">0 篇文章</span>
+      <button class="mark-all-btn" onclick="markAllRead()"><i class="fa-solid fa-check-double"></i> 全部标为已读</button>
+    </div>
+  </section>
+
+  <!-- Reader -->
+  <main id="reader">
+    <div class="reader-empty" id="reader-empty">
+      <i class="fa-solid fa-book-open-reader"></i>
+      <h2>选择一篇文章</h2>
+      <p>从左侧列表选择文章开始阅读，享受纯净的阅读体验。</p>
+    </div>
+    <div id="reader-content" style="display:none; flex-direction:column; height:100%; overflow:hidden;">
+      <div class="reader-toolbar" id="reader-toolbar"></div>
+      <div class="reader-scroll">
+        <div class="reader-inner" id="reader-inner"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Modals -->
+<div id="modal-container"></div>
+<div id="toast-container"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+//  DATA STORE
+// ═══════════════════════════════════════════════════════════
+const DB_KEY = 'rss_reader_v2';
+
+const DEFAULT_DATA = {
+  groups: [
+    { id: 'g1', name: '科技' },
+    { id: 'g2', name: '设计' },
+    { id: 'g3', name: '新闻' },
+  ],
+  feeds: [
+    { id: 'f1', name: 'Hacker News', url: 'https://news.ycombinator.com/rss', group: 'g1', favicon: 'https://news.ycombinator.com/favicon.ico' },
+    { id: 'f2', name: 'CSS-Tricks', url: 'https://css-tricks.com/feed/', group: 'g2', favicon: 'https://css-tricks.com/favicon.ico' },
+    { id: 'f3', name: 'Smashing Magazine', url: 'https://www.smashingmagazine.com/feed/', group: 'g2', favicon: 'https://www.smashingmagazine.com/favicon.ico' },
+    { id: 'f4', name: 'The Verge', url: 'https://www.theverge.com/rss/index.xml', group: 'g3', favicon: 'https://www.theverge.com/favicon.ico' },
+    { id: 'f5', name: 'Ars Technica', url: 'https://feeds.arstechnica.com/arstechnica/index', group: 'g1', favicon: 'https://arstechnica.com/favicon.ico' },
+  ],
+  articles: [],
+  readIds: [],
+  starredIds: [],
+  collapsedGroups: [],
+};
+
+function loadData() {
+  try {
+    const raw = localStorage.getItem(DB_KEY);
+    if (!raw) return JSON.parse(JSON.stringify(DEFAULT_DATA));
+    return JSON.parse(raw);
+  } catch { return JSON.parse(JSON.stringify(DEFAULT_DATA)); }
+}
+
+function saveData() {
+  localStorage.setItem(DB_KEY, JSON.stringify(state));
+}
+
+// ═══════════════════════════════════════════════════════════
+//  MOCK ARTICLES  (realistic demo content)
+// ═══════════════════════════════════════════════════════════
+const MOCK_ARTICLES = [
+  {
+    id: 'a1', feedId: 'f1', title: 'The State of AI in 2025: What Developers Need to Know',
+    summary: 'Artificial intelligence has become an integral part of software development. From code completion to automated testing, AI tools are reshaping how engineers write and maintain code.',
+    content: `<p>Artificial intelligence has become an integral part of modern software development. From intelligent code completion to automated testing pipelines, AI tools are fundamentally reshaping how engineers write, review, and maintain code.</p>
+    <h2>Code Generation</h2>
+    <p>Large language models have reached a point where they can generate surprisingly coherent, functional code from natural-language descriptions. Tools like GitHub Copilot and Claude have been integrated into virtually every major IDE, helping developers autocomplete entire functions, refactor legacy code, and even generate test cases automatically.</p>
+    <blockquote>The question is no longer whether AI can help write code — it's about how to direct it effectively.</blockquote>
+    <h2>Testing and Quality</h2>
+    <p>AI-powered testing frameworks are now capable of exploring edge cases that human testers frequently miss. By analyzing code paths statically and dynamically, these tools generate comprehensive test suites with minimal manual intervention.</p>
+    <h3>Key Tools in 2025</h3>
+    <ul>
+      <li>Cursor — AI-native code editor built on VS Code</li>
+      <li>Devin — autonomous engineering agent</li>
+      <li>Claude Code — CLI-based AI pair programmer</li>
+    </ul>
+    <p>Despite all this progress, human judgment remains irreplaceable for architecture decisions, security analysis, and nuanced product trade-offs. The best teams treat AI as a force multiplier rather than a replacement for thoughtful engineering.</p>`,
+    date: '2025-03-28T10:30:00Z', tags: ['AI', '开发'], image: null,
+  },
+  {
+    id: 'a2', feedId: 'f2', title: 'Modern CSS Grid: Advanced Layout Techniques',
+    summary: 'CSS Grid has matured into one of the most powerful layout tools available. Learn advanced subgrid, masonry, and container query patterns.',
+    content: `<p>CSS Grid has been with us for years, but its full potential is only now being truly explored. With widespread browser support for subgrid and container queries, front-end developers have an incredibly powerful two-dimensional layout system at their fingertips.</p>
+    <h2>Subgrid</h2>
+    <p>Subgrid lets nested elements participate in the parent grid's tracks. This solves the long-standing problem of aligning items across card components without JavaScript hacks.</p>
+    <pre><code>.card-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+.card { display: grid; grid-row: span 3; grid-template-rows: subgrid; }</code></pre>
+    <h2>Masonry Layout</h2>
+    <p>Native masonry is still behind a feature flag in some browsers, but progressive enhancement patterns let you use it today with a grid fallback for unsupported environments.</p>
+    <h2>Container Queries</h2>
+    <p>Perhaps the most transformative modern CSS feature, container queries allow components to style themselves based on their container's size — not the viewport. This makes truly reusable, context-aware components possible.</p>`,
+    date: '2025-03-27T14:00:00Z', tags: ['CSS', '布局'], image: null,
+  },
+  {
+    id: 'a3', feedId: 'f1', title: 'Rust Continues to Dominate the Systems Programming Space',
+    summary: 'For the tenth year running, Rust tops the "most loved language" survey. Its memory-safety guarantees and performance profile make it the go-to for systems, WebAssembly, and embedded work.',
+    content: `<p>Rust has once again claimed the top spot in the annual developer satisfaction survey, extending its unbroken streak. This year the language saw adoption across a broader range of domains including kernel development, high-performance web services, and embedded systems.</p>
+    <h2>Why Rust?</h2>
+    <p>The answer largely comes down to its ownership model, which provides memory safety at compile time without a garbage collector. This means Rust programs are both <em>safe by default</em> and as fast as hand-optimised C.</p>
+    <blockquote>Memory unsafety causes an estimated 70% of high-severity security bugs in large C/C++ codebases. Rust eliminates this entire class of bugs by design.</blockquote>
+    <h2>The Ecosystem Matures</h2>
+    <p>Crates.io now hosts over 150,000 packages. The async ecosystem, once fragmented, has consolidated around Tokio for most production workloads. And the compile times — historically a complaint — have improved dramatically with incremental compilation and parallel front-ends.</p>`,
+    date: '2025-03-26T09:15:00Z', tags: ['Rust', '编程语言'], image: null,
+  },
+  {
+    id: 'a4', feedId: 'f3', title: 'Design Systems at Scale: Lessons from Large Teams',
+    summary: 'Building a design system that serves hundreds of product teams requires careful governance, clear ownership, and tooling that gets out of engineers\' way.',
+    content: `<p>Design systems have evolved from simple component libraries into comprehensive design language ecosystems. But at scale — when dozens or hundreds of teams consume your system — the organisational challenges dwarf the technical ones.</p>
+    <h2>Governance Models</h2>
+    <p>Successful large-scale design systems tend to adopt one of three governance models: <strong>centralised</strong> (one team owns everything), <strong>federated</strong> (contributing teams own specific domains), or <strong>hybrid</strong> (core team + community contributors).</p>
+    <h2>Versioning and Migration</h2>
+    <p>Semantic versioning is table stakes. The real challenge is tooling that makes upgrades easy — automated codemods, visual diff tools, and clear changelogs reduce the friction of staying current.</p>
+    <h2>Documentation as a Product</h2>
+    <p>Teams with the best adoption rates treat documentation as a first-class product. Interactive playgrounds, real-world usage examples, and searchable pattern libraries drive organic adoption far more effectively than mandates.</p>`,
+    date: '2025-03-25T16:45:00Z', tags: ['设计系统', 'UX'], image: null,
+  },
+  {
+    id: 'a5', feedId: 'f4', title: 'Apple Announces New Spatial Computing SDK',
+    summary: 'Apple\'s visionOS 3 SDK brings dramatic improvements to spatial audio, eye-tracking APIs, and cross-device continuity, opening new possibilities for immersive apps.',
+    content: `<p>At its spring developer event, Apple unveiled a sweeping update to the visionOS SDK. The release focuses on three pillars: spatial audio fidelity, richer eye-tracking primitives, and tighter integration with iPhone and Mac.</p>
+    <h2>Spatial Audio</h2>
+    <p>The new PHASE (Physical Audio Spatialization Engine) bindings give developers fine-grained control over how sounds propagate through virtual space — including reverb, occlusion, and directional attenuation — with a high-level declarative API that handles the physics automatically.</p>
+    <h2>Eye-Tracking for Interaction</h2>
+    <p>Previously, eye-tracking was limited to accessibility use cases. The new APIs expose gaze position and fixation duration to all apps, enabling novel selection mechanics that reduce the need for hand gestures.</p>
+    <h2>Cross-Device Continuity</h2>
+    <p>Developers can now handoff spatial scenes to and from iPhone, with state preserved across devices. A user can start reviewing a 3D model on Mac and seamlessly continue in Apple Vision Pro at life-size scale.</p>`,
+    date: '2025-03-24T11:00:00Z', tags: ['Apple', 'VR/AR'], image: null,
+  },
+  {
+    id: 'a6', feedId: 'f5', title: 'The Real Cost of Technical Debt: A Data-Driven Analysis',
+    summary: 'A study of 300 engineering teams quantifies the productivity and morale impact of accumulated technical debt, and identifies the most cost-effective remediation strategies.',
+    content: `<p>Technical debt is often treated as an abstract concern — something to worry about "later." A new longitudinal study across 300 engineering teams puts hard numbers on the cost, and the results are sobering.</p>
+    <h2>Velocity Impact</h2>
+    <p>Teams with high technical-debt indicators (measured by code churn, bug recurrence, and coupling metrics) shipped features <strong>47% slower</strong> on average than their low-debt counterparts. The gap widened over time: after 18 months, high-debt teams showed a 2.3× velocity gap.</p>
+    <h2>Morale and Retention</h2>
+    <p>Survey data correlated high technical debt with significantly lower developer satisfaction scores and a 35% higher six-month voluntary attrition rate. Engineers leaving specifically cited "inability to do quality work" as a primary reason.</p>
+    <blockquote>Debt is insidious because it feels cheap in the moment and expensive forever after. — Engineering VP, anonymised</blockquote>
+    <h2>What Actually Works</h2>
+    <p>The most effective teams didn't allocate a fixed "debt sprint" each quarter. Instead they embedded remediation into feature work — a strangler-fig pattern applied to the codebase itself — and saw 3× better outcomes than teams with dedicated debt sprints.</p>`,
+    date: '2025-03-23T08:00:00Z', tags: ['工程文化', '效率'], image: null,
+  },
+  {
+    id: 'a7', feedId: 'f2', title: 'Variable Fonts in Production: A Practical Guide',
+    summary: 'Variable fonts allow a single font file to replace an entire type family. Here\'s how to use them responsibly for performance and expressiveness.',
+    content: `<p>Variable fonts pack multiple axes of variation — weight, width, optical size, italic angle — into a single font file. For web performance, this is a game-changer: one HTTP request instead of four or more.</p>
+    <h2>Axes of Variation</h2>
+    <p>The registered OpenType axes are <code>wght</code>, <code>wdth</code>, <code>ital</code>, <code>slnt</code>, and <code>opsz</code>. Many fonts also expose custom axes — a "casual" axis on some display fonts, or an "expression" axis on recent variable emoji fonts.</p>
+    <pre><code>h1 {
+  font-variation-settings: 'wght' 750, 'wdth' 85;
+  font-optical-sizing: auto;
+}</code></pre>
+    <h2>Performance Tips</h2>
+    <ul>
+      <li>Use <code>font-display: swap</code> to prevent invisible text during font load.</li>
+      <li>Subset your variable font to the Unicode ranges you actually use.</li>
+      <li>Preload the font file with a <code>&lt;link rel="preload"&gt;</code> tag.</li>
+    </ul>
+    <h2>Accessibility</h2>
+    <p>Generous line-height (1.5–1.8) and sufficient contrast ratios remain the most impactful readability improvements, regardless of font choice.</p>`,
+    date: '2025-03-22T13:30:00Z', tags: ['字体', '性能'], image: null,
+  },
+  {
+    id: 'a8', feedId: 'f1', title: 'Open Source AI Models Catch Up to Proprietary Giants',
+    summary: 'The gap between open-weight models and frontier proprietary models has narrowed dramatically, with several community models now matching GPT-4-class performance on major benchmarks.',
+    content: `<p>A year ago, proprietary models from OpenAI and Anthropic sat comfortably at the top of every benchmark. That lead has eroded significantly. Several open-weight models — including Meta's LLaMA family and Mistral's latest releases — now match or exceed GPT-4-class performance on code, reasoning, and instruction following.</p>
+    <h2>What Changed?</h2>
+    <p>Three factors converged: vastly improved public training datasets (including synthetic data generated by frontier models), architectural innovations like mixture-of-experts that reduce inference cost, and a global community of fine-tuners who've pushed these base models further.</p>
+    <h2>Implications for Developers</h2>
+    <p>Organisations can now run capable models on their own infrastructure, which matters enormously for data-sensitive applications in healthcare, finance, and government. The total cost of ownership is often lower than API pricing at scale, and latency can be tuned to specific hardware.</p>
+    <h2>What Remains Proprietary</h2>
+    <p>Frontier multimodal capabilities and agentic reliability still favour the leading proprietary models. Complex tool-use chains and long-context tasks remain areas where closed models hold a meaningful edge — for now.</p>`,
+    date: '2025-03-21T07:45:00Z', tags: ['AI', '开源'], image: null,
+  },
+];
+
+// ═══════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════
+const state = loadData();
+if (!state.articles || state.articles.length === 0) {
+  state.articles = MOCK_ARTICLES;
+  saveData();
+}
+
+let currentFilter = { feedId: null, groupId: null, type: 'all' }; // type: all|unread|starred
+let currentArticleId = null;
+let searchQuery = '';
+let showUnreadOnly = false;
+let showStarredOnly = false;
+
+// ═══════════════════════════════════════════════════════════
+//  HELPERS
+// ═══════════════════════════════════════════════════════════
+function getFeed(id) { return state.feeds.find(f => f.id === id); }
+function isRead(id) { return state.readIds.includes(id); }
+function isStarred(id) { return state.starredIds.includes(id); }
+function getUnreadCount(feedId) { return state.articles.filter(a => a.feedId === feedId && !isRead(a.id)).length; }
+function getTotalUnread() { return state.articles.filter(a => !isRead(a.id)).length; }
+
+function formatDate(dateStr) {
+  const d = new Date(dateStr);
+  const now = new Date();
+  const diff = (now - d) / 1000;
+  if (diff < 60) return '刚刚';
+  if (diff < 3600) return Math.floor(diff/60) + ' 分钟前';
+  if (diff < 86400) return Math.floor(diff/3600) + ' 小时前';
+  if (diff < 604800) return Math.floor(diff/86400) + ' 天前';
+  return d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' });
+}
+
+function getFilteredArticles() {
+  let articles = [...state.articles];
+  if (currentFilter.feedId) {
+    articles = articles.filter(a => a.feedId === currentFilter.feedId);
+  } else if (currentFilter.groupId) {
+    const feeds = state.feeds.filter(f => f.group === currentFilter.groupId).map(f => f.id);
+    articles = articles.filter(a => feeds.includes(a.feedId));
+  }
+  if (showUnreadOnly) articles = articles.filter(a => !isRead(a.id));
+  if (showStarredOnly) articles = articles.filter(a => isStarred(a.id));
+  if (searchQuery) {
+    const q = searchQuery.toLowerCase();
+    articles = articles.filter(a =>
+      a.title.toLowerCase().includes(q) ||
+      a.summary.toLowerCase().includes(q)
+    );
+  }
+  return articles.sort((a,b) => new Date(b.date) - new Date(a.date));
+}
+
+// ═══════════════════════════════════════════════════════════
+//  RENDER SIDEBAR
+// ═══════════════════════════════════════════════════════════
+function renderSidebar() {
+  const nav = document.getElementById('sidebar-nav');
+  const totalUnread = getTotalUnread();
+  document.getElementById('total-unread').textContent = totalUnread;
+
+  let html = '';
+  // Smart Views
+  html += `<div class="nav-item ${currentFilter.type==='all'&&!currentFilter.feedId&&!currentFilter.groupId?'active':''}" onclick="setFilter('all')">
+    <i class="fa-solid fa-inbox"></i><span>全部文章</span>
+    <span class="nav-count">${state.articles.length}</span>
+  </div>`;
+  html += `<div class="nav-item ${showUnreadOnly&&!currentFilter.feedId&&!currentFilter.groupId?'active':''}" onclick="setFilter('unread')">
+    <i class="fa-solid fa-circle-dot"></i><span>未读文章</span>
+    <span class="nav-count">${totalUnread}</span>
+  </div>`;
+  html += `<div class="nav-item ${showStarredOnly&&!currentFilter.feedId&&!currentFilter.groupId?'active':''}" onclick="setFilter('starred')">
+    <i class="fa-solid fa-star"></i><span>已收藏</span>
+    <span class="nav-count">${state.starredIds.length}</span>
+  </div>`;
+
+  html += '<div style="height:6px;border-top:1px solid var(--border);margin:6px 0;"></div>';
+
+  // Groups
+  const ungrouped = state.feeds.filter(f => !f.group || !state.groups.find(g=>g.id===f.group));
+  state.groups.forEach(group => {
+    const feeds = state.feeds.filter(f => f.group === group.id);
+    const collapsed = state.collapsedGroups && state.collapsedGroups.includes(group.id);
+    const groupUnread = feeds.reduce((s,f)=>s+getUnreadCount(f.id),0);
+    const isActive = currentFilter.groupId === group.id;
+
+    html += `<div class="sidebar-section">
+      <div class="section-header ${collapsed?'collapsed':''}" onclick="toggleGroup('${group.id}')">
+        <i class="fa-solid fa-chevron-down toggle-icon"></i>
+        ${group.name}
+        <span class="group-count">${groupUnread > 0 ? groupUnread : feeds.length}</span>
+      </div>`;
+
+    if (!collapsed) {
+      feeds.forEach(feed => {
+        const unread = getUnreadCount(feed.id);
+        const active = currentFilter.feedId === feed.id;
+        html += `<div class="feed-item ${active?'active':''}" onclick="setFeedFilter('${feed.id}')">
+          ${feed.favicon
+            ? `<img class="feed-favicon" src="${feed.favicon}" onerror="this.style.display='none'" />`
+            : `<div class="feed-favicon-placeholder"><i class="fa-solid fa-rss"></i></div>`}
+          <span class="feed-name">${feed.name}</span>
+          ${unread > 0 ? `<span class="feed-unread">${unread}</span>` : ''}
+        </div>`;
+      });
+    }
+    html += '</div>';
+  });
+
+  if (ungrouped.length > 0) {
+    html += `<div class="sidebar-section">
+      <div class="section-header">
+        <i class="fa-solid fa-chevron-down toggle-icon"></i>
+        未分组
+        <span class="group-count">${ungrouped.length}</span>
+      </div>`;
+    ungrouped.forEach(feed => {
+      const unread = getUnreadCount(feed.id);
+      const active = currentFilter.feedId === feed.id;
+      html += `<div class="feed-item ${active?'active':''}" onclick="setFeedFilter('${feed.id}')">
+        ${feed.favicon
+          ? `<img class="feed-favicon" src="${feed.favicon}" onerror="this.style.display='none'" />`
+          : `<div class="feed-favicon-placeholder"><i class="fa-solid fa-rss"></i></div>`}
+        <span class="feed-name">${feed.name}</span>
+        ${unread > 0 ? `<span class="feed-unread">${unread}</span>` : ''}
+      </div>`;
+    });
+    html += '</div>';
+  }
+
+  nav.innerHTML = html;
+}
+
+// ═══════════════════════════════════════════════════════════
+//  RENDER ARTICLE LIST
+// ═══════════════════════════════════════════════════════════
+function renderArticleList() {
+  const container = document.getElementById('article-list');
+  const articles = getFilteredArticles();
+  const titleEl = document.getElementById('list-title');
+  const statEl = document.getElementById('list-stat');
+
+  // Set title
+  if (currentFilter.feedId) {
+    const feed = getFeed(currentFilter.feedId);
+    titleEl.textContent = feed ? feed.name : '订阅源';
+  } else if (currentFilter.groupId) {
+    const group = state.groups.find(g => g.id === currentFilter.groupId);
+    titleEl.textContent = group ? group.name : '分组';
+  } else if (showStarredOnly) {
+    titleEl.textContent = '已收藏';
+  } else if (showUnreadOnly) {
+    titleEl.textContent = '未读文章';
+  } else {
+    titleEl.textContent = '全部文章';
+  }
+
+  statEl.textContent = `${articles.length} 篇文章`;
+
+  if (articles.length === 0) {
+    container.innerHTML = `<div class="list-empty">
+      <i class="fa-solid fa-inbox"></i>
+      <p>${searchQuery ? '未找到匹配文章' : '暂无文章'}</p>
+    </div>`;
+    return;
+  }
+
+  container.innerHTML = articles.map(a => {
+    const feed = getFeed(a.feedId);
+    const read = isRead(a.id);
+    const starred = isStarred(a.id);
+    const active = currentArticleId === a.id;
+    return `<div class="article-card ${read?'read':''} ${active?'active':''}" onclick="openArticle('${a.id}')" data-id="${a.id}">
+      <div class="card-meta">
+        ${!read ? '<span class="unread-dot"></span>' : ''}
+        <span class="card-source">${feed ? feed.name : '未知来源'}</span>
+        ${starred ? '<i class="fa-solid fa-star" style="color:var(--orange);font-size:10px;"></i>' : ''}
+        <span class="card-date">${formatDate(a.date)}</span>
+      </div>
+      <div class="card-title">${a.title}</div>
+      <div class="card-summary">${a.summary}</div>
+      ${a.tags && a.tags.length ? `<div class="card-tags">${a.tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════════════════
+//  RENDER READER
+// ═══════════════════════════════════════════════════════════
+function renderReader(articleId) {
+  const emptyEl = document.getElementById('reader-empty');
+  const contentEl = document.getElementById('reader-content');
+
+  if (!articleId) {
+    emptyEl.style.display = 'flex';
+    contentEl.style.display = 'none';
+    return;
+  }
+
+  const a = state.articles.find(x => x.id === articleId);
+  if (!a) return;
+
+  const feed = getFeed(a.feedId);
+  const read = isRead(a.id);
+  const starred = isStarred(a.id);
+
+  emptyEl.style.display = 'none';
+  contentEl.style.display = 'flex';
+
+  document.getElementById('reader-toolbar').innerHTML = `
+    <button class="reader-toolbar-btn" onclick="openArticleUrl('${a.id}')">
+      <i class="fa-solid fa-arrow-up-right-from-square"></i> 原文
+    </button>
+    <button class="reader-toolbar-btn ${starred?'starred':''}" onclick="toggleStar('${a.id}')" id="star-btn">
+      <i class="fa-${starred?'solid':'regular'} fa-star"></i> ${starred?'已收藏':'收藏'}
+    </button>
+    <button class="reader-toolbar-btn ${read?'read-toggle':''}" onclick="toggleRead('${a.id}')" id="read-btn">
+      <i class="fa-solid fa-${read?'rotate-left':'check'}"></i> ${read?'标为未读':'标为已读'}
+    </button>
+    <button class="reader-toolbar-btn" onclick="copyLink('${a.id}')" style="margin-left:auto;">
+      <i class="fa-solid fa-link"></i> 复制链接
+    </button>
+    <button class="reader-toolbar-btn" onclick="deleteArticle('${a.id}')">
+      <i class="fa-solid fa-trash-can"></i>
+    </button>
+  `;
+
+  document.getElementById('reader-inner').innerHTML = `
+    <div class="reader-source">${feed ? feed.name : '未知来源'}</div>
+    <h1 class="reader-title">${a.title}</h1>
+    <div class="reader-meta">
+      <span><i class="fa-regular fa-clock"></i> ${new Date(a.date).toLocaleString('zh-CN',{year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span>
+      ${a.tags ? a.tags.map(t=>`<span><i class="fa-solid fa-tag"></i> ${t}</span>`).join('') : ''}
+      ${read ? '<span style="color:var(--green)"><i class="fa-solid fa-check-circle"></i> 已读</span>' : ''}
+    </div>
+    ${a.image ? `<img class="reader-image" src="${a.image}" alt="" onerror="this.style.display='none'" />` : ''}
+    <div class="reader-body">${a.content}</div>
+  `;
+}
+
+// ═══════════════════════════════════════════════════════════
+//  ACTIONS
+// ═══════════════════════════════════════════════════════════
+function setFilter(type) {
+  currentFilter = { feedId: null, groupId: null, type };
+  if (type === 'unread') { showUnreadOnly = true; showStarredOnly = false; }
+  else if (type === 'starred') { showStarredOnly = true; showUnreadOnly = false; }
+  else { showUnreadOnly = false; showStarredOnly = false; }
+  document.getElementById('unread-filter').classList.toggle('active', showUnreadOnly);
+  document.getElementById('star-filter').classList.toggle('active', showStarredOnly);
+  render();
+}
+
+function setFeedFilter(feedId) {
+  currentFilter = { feedId, groupId: null, type: 'feed' };
+  showUnreadOnly = false; showStarredOnly = false;
+  document.getElementById('unread-filter').classList.remove('active');
+  document.getElementById('star-filter').classList.remove('active');
+  render();
+}
+
+function toggleGroup(groupId) {
+  if (!state.collapsedGroups) state.collapsedGroups = [];
+  const idx = state.collapsedGroups.indexOf(groupId);
+  if (idx >= 0) state.collapsedGroups.splice(idx, 1);
+  else state.collapsedGroups.push(groupId);
+  saveData();
+  renderSidebar();
+}
+
+function openArticle(id) {
+  currentArticleId = id;
+  // Mark as read
+  if (!isRead(id)) {
+    state.readIds.push(id);
+    saveData();
+  }
+  document.querySelectorAll('.article-card').forEach(el => {
+    el.classList.toggle('active', el.dataset.id === id);
+    if (el.dataset.id === id) {
+      el.classList.add('read');
+      el.querySelector('.unread-dot')?.remove();
+    }
+  });
+  renderReader(id);
+  renderSidebar();
+  // Mobile
+  document.getElementById('app').classList.add('show-reader');
+}
+
+function toggleRead(id) {
+  const idx = state.readIds.indexOf(id);
+  if (idx >= 0) state.readIds.splice(idx, 1);
+  else state.readIds.push(id);
+  saveData();
+  renderReader(id);
+  renderArticleList();
+  renderSidebar();
+  showToast(isRead(id) ? '已标为已读' : '已标为未读', 'success');
+}
+
+function toggleStar(id) {
+  const idx = state.starredIds.indexOf(id);
+  if (idx >= 0) state.starredIds.splice(idx, 1);
+  else state.starredIds.push(id);
+  saveData();
+  renderReader(id);
+  renderArticleList();
+  renderSidebar();
+  showToast(isStarred(id) ? '已收藏' : '已取消收藏', 'success');
+}
+
+function toggleUnreadFilter() {
+  showUnreadOnly = !showUnreadOnly;
+  showStarredOnly = false;
+  document.getElementById('unread-filter').classList.toggle('active', showUnreadOnly);
+  document.getElementById('star-filter').classList.remove('active');
+  render();
+}
+
+function toggleStarFilter() {
+  showStarredOnly = !showStarredOnly;
+  showUnreadOnly = false;
+  document.getElementById('star-filter').classList.toggle('active', showStarredOnly);
+  document.getElementById('unread-filter').classList.remove('active');
+  render();
+}
+
+function handleSearch() {
+  searchQuery = document.getElementById('search-input').value;
+  renderArticleList();
+}
+
+function markAllRead() {
+  const articles = getFilteredArticles();
+  articles.forEach(a => { if (!isRead(a.id)) state.readIds.push(a.id); });
+  saveData();
+  render();
+  showToast(`已将 ${articles.length} 篇文章标为已读`, 'success');
+}
+
+function deleteArticle(id) {
+  state.articles = state.articles.filter(a => a.id !== id);
+  state.readIds = state.readIds.filter(x => x !== id);
+  state.starredIds = state.starredIds.filter(x => x !== id);
+  saveData();
+  if (currentArticleId === id) {
+    currentArticleId = null;
+    renderReader(null);
+    document.getElementById('app').classList.remove('show-reader');
+  }
+  render();
+  showToast('文章已删除', 'success');
+}
+
+function openArticleUrl(id) {
+  const a = state.articles.find(x => x.id === id);
+  if (a && a.url) window.open(a.url, '_blank');
+  else showToast('原文链接不可用', 'error');
+}
+
+function copyLink(id) {
+  const a = state.articles.find(x => x.id === id);
+  const text = a ? (a.url || a.title) : '';
+  navigator.clipboard.writeText(text).then(() => showToast('链接已复制', 'success')).catch(() => showToast('复制失败', 'error'));
+}
+
+// ═══════════════════════════════════════════════════════════
+//  REFRESH (simulated)
+// ═══════════════════════════════════════════════════════════
+function refreshAll() {
+  const btn = document.getElementById('refresh-btn');
+  const icon = document.getElementById('refresh-icon');
+  btn.disabled = true;
+  icon.classList.add('spinning');
+  setTimeout(() => {
+    // Simulate adding a new article
+    const feedIds = state.feeds.map(f => f.id);
+    const randomFeedId = feedIds[Math.floor(Math.random() * feedIds.length)];
+    const newArticle = {
+      id: 'new_' + Date.now(),
+      feedId: randomFeedId,
+      title: `新文章：${new Date().toLocaleTimeString('zh-CN')} 发现的内容`,
+      summary: '这是一篇刚刚获取的新文章，模拟从 RSS 源拉取的最新内容。点击查看详情。',
+      content: `<p>这是模拟刷新后新获取的文章内容。在实际应用中，这里将展示从 RSS 源解析出的完整文章内容。</p>
+      <p>RSS (Really Simple Syndication) 是一种网络内容聚合格式，允许用户订阅来自不同网站的更新内容，无需逐一访问每个站点。</p>`,
+      date: new Date().toISOString(),
+      tags: ['新文章'],
+    };
+    state.articles.unshift(newArticle);
+    saveData();
+    icon.classList.remove('spinning');
+    btn.disabled = false;
+    render();
+    showToast('刷新完成，发现 1 篇新文章', 'success');
+  }, 1800);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  MODALS
+// ═══════════════════════════════════════════════════════════
+function openAddFeedModal() {
+  const groupOptions = state.groups.map(g => `<option value="${g.id}">${g.name}</option>`).join('');
+  showModal(`
+    <h2><i class="fa-solid fa-plus" style="color:var(--accent);margin-right:8px;"></i>添加订阅源</h2>
+    <div class="modal-form">
+      <div class="form-row">
+        <label>订阅名称</label>
+        <input type="text" id="feed-name" placeholder="例：Hacker News" />
+      </div>
+      <div class="form-row">
+        <label>RSS 链接</label>
+        <input type="url" id="feed-url" placeholder="https://example.com/feed.xml" />
+      </div>
+      <div class="form-row">
+        <label>分组</label>
+        <select id="feed-group">
+          <option value="">不分组</option>
+          ${groupOptions}
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeModal()">取消</button>
+        <button class="btn-primary" onclick="addFeed()">添加</button>
+      </div>
+    </div>
+  `);
+  setTimeout(() => document.getElementById('feed-name')?.focus(), 50);
+}
+
+function addFeed() {
+  const name = document.getElementById('feed-name').value.trim();
+  const url = document.getElementById('feed-url').value.trim();
+  const group = document.getElementById('feed-group').value;
+  if (!name || !url) { showToast('请填写订阅名称和链接', 'error'); return; }
+  const feed = {
+    id: 'f' + Date.now(),
+    name, url,
+    group: group || null,
+    favicon: null,
+  };
+  state.feeds.push(feed);
+  saveData();
+  closeModal();
+  renderSidebar();
+  showToast(`已添加订阅：${name}`, 'success');
+}
+
+function openAddGroupModal() {
+  showModal(`
+    <h2><i class="fa-solid fa-folder-plus" style="color:var(--accent);margin-right:8px;"></i>新建分组</h2>
+    <div class="modal-form">
+      <div class="form-row">
+        <label>分组名称</label>
+        <input type="text" id="group-name" placeholder="例：技术博客" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeModal()">取消</button>
+        <button class="btn-primary" onclick="addGroup()">创建</button>
+      </div>
+    </div>
+  `);
+  setTimeout(() => document.getElementById('group-name')?.focus(), 50);
+}
+
+function addGroup() {
+  const name = document.getElementById('group-name').value.trim();
+  if (!name) { showToast('请输入分组名称', 'error'); return; }
+  state.groups.push({ id: 'g' + Date.now(), name });
+  saveData();
+  closeModal();
+  renderSidebar();
+  showToast(`已创建分组：${name}`, 'success');
+}
+
+function showModal(html) {
+  const el = document.createElement('div');
+  el.className = 'modal-backdrop';
+  el.id = 'modal-backdrop';
+  el.innerHTML = `<div class="modal">${html}</div>`;
+  el.addEventListener('click', e => { if (e.target === el) closeModal(); });
+  document.getElementById('modal-container').appendChild(el);
+}
+
+function closeModal() {
+  document.getElementById('modal-backdrop')?.remove();
+}
+
+// keyboard
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+});
+
+// ═══════════════════════════════════════════════════════════
+//  TOAST
+// ═══════════════════════════════════════════════════════════
+function showToast(msg, type='success') {
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.innerHTML = `<i class="fa-solid fa-${type==='success'?'circle-check':'circle-xmark'}"></i> ${msg}`;
+  container.appendChild(el);
+  setTimeout(() => { el.style.opacity='0'; el.style.transition='opacity .3s'; setTimeout(()=>el.remove(), 300); }, 2500);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  FULL RENDER
+// ═══════════════════════════════════════════════════════════
+function render() {
+  renderSidebar();
+  renderArticleList();
+  renderReader(currentArticleId);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════
+render();
+</script>
+</body>
+</html>

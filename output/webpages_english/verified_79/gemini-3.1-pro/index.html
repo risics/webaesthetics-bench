@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Pipes Puzzle</title>
+    <style>
+        :root {
+            --bg-color: #0b0c10;
+            --board-bg: #111;
+            --tile-bg: #1f2833;
+            --tile-hover: #2b3746;
+            --empty-color: #3b4252;
+            --glow-color: #66fcf1;
+            --text-color: #c5c6c7;
+            --anim-speed: 0.3s;
+        }
+
+        .fast-speed {
+            --anim-speed: 0.05s;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            overflow-x: hidden;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        header {
+            text-align: center;
+            padding: 20px 10px;
+            width: 100%;
+            max-width: 600px;
+        }
+
+        h1 {
+            margin: 0;
+            color: var(--glow-color);
+            text-shadow: 0 0 10px rgba(102, 252, 241, 0.5);
+            font-size: 2.5rem;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+        }
+
+        .stats {
+            font-size: 1.5rem;
+            margin: 15px 0;
+            font-weight: bold;
+        }
+
+        #score {
+            color: var(--glow-color);
+            font-size: 1.8rem;
+            transition: color 0.3s;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            background: transparent;
+            border: 2px solid var(--glow-color);
+            color: var(--glow-color);
+            padding: 10px 20px;
+            font-size: 1rem;
+            cursor: pointer;
+            border-radius: 8px;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            font-weight: bold;
+            outline: none;
+        }
+
+        button:hover, button:focus-visible {
+            background: var(--glow-color);
+            color: var(--bg-color);
+            box-shadow: 0 0 15px var(--glow-color);
+        }
+
+        main {
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            padding: 0 15px 30px;
+            box-sizing: border-box;
+        }
+
+        #board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 2px;
+            background-color: var(--board-bg);
+            padding: 4px;
+            border: 2px solid var(--empty-color);
+            border-radius: 12px;
+            box-shadow: 0 0 25px rgba(102, 252, 241, 0.15);
+            width: 100%;
+            max-width: 500px;
+            aspect-ratio: 1 / 1;
+            box-sizing: border-box;
+        }
+
+        .tile {
+            background-color: var(--tile-bg);
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            border-radius: 6px;
+            position: relative;
+        }
+
+        .tile:hover {
+            background-color: var(--tile-hover);
+        }
+
+        svg {
+            width: 100%;
+            height: 100%;
+            transition: transform var(--anim-speed) cubic-bezier(0.4, 0, 0.2, 1);
+            pointer-events: none; /* Let clicks pass to the tile container */
+        }
+
+        .tile svg path, .tile svg line {
+            stroke: var(--empty-color);
+            stroke-width: 14;
+            stroke-linecap: square;
+            stroke-linejoin: miter;
+            fill: none;
+            /* Delay is customized inline via JS for chain propagation */
+            transition: stroke var(--anim-speed) ease-in-out var(--delay, 0s),
+                        filter var(--anim-speed) ease-in-out var(--delay, 0s);
+        }
+
+        .tile.filled svg path, .tile.filled svg line {
+            stroke: var(--glow-color);
+            filter: drop-shadow(0 0 6px var(--glow-color));
+        }
+
+        .source-core {
+            fill: var(--empty-color);
+            transition: fill var(--anim-speed) ease-in-out var(--delay, 0s),
+                        filter var(--anim-speed) ease-in-out var(--delay, 0s);
+        }
+
+        .tile.filled .source-core {
+            fill: var(--glow-color);
+            filter: drop-shadow(0 0 12px var(--glow-color));
+        }
+
+        #toast {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            background-color: var(--glow-color);
+            color: var(--bg-color);
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-weight: bold;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+            z-index: 1000;
+            box-shadow: 0 5px 15px rgba(102, 252, 241, 0.4);
+            pointer-events: none;
+        }
+
+        #toast.show {
+            opacity: 1;
+            visibility: visible;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        @media (max-width: 400px) {
+            h1 { font-size: 2rem; }
+            button { padding: 8px 12px; font-size: 0.85rem; }
+            .stats { font-size: 1.2rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Neon Pipes</h1>
+        <div class="stats">Connected: <span id="score">0</span></div>
+        <div class="controls">
+            <button id="toggle-speed-btn">Speed: Normal</button>
+            <button id="share-btn">Share Score</button>
+            <button id="restart-btn">New Grid</button>
+        </div>
+    </header>
+
+    <main>
+        <div id="board"></div>
+    </main>
+
+    <div id="toast">Copied to clipboard!</div>
+
+    <script>
+        const GRID_SIZE = 8;
+        const boardEl = document.getElementById('board');
+        const scoreEl = document.getElementById('score');
+
+        let board = [];
+        let score = 0;
+        let isFast = false;
+
+        // The center source coordinates
+        const sourcePos = { x: 3, y: 3 };
+
+        // Define pipe pieces.
+        // Ports array indicates connections corresponding to Directions: [Top:0, Right:1, Bottom:2, Left:3]
+        const pipeShapes = {
+            straight: { ports: [0, 2], html: '<line x1="50" y1="0" x2="50" y2="100" />' },
+            corner: { ports: [0, 1], html: '<path d="M 50 0 L 50 50 L 100 50" />' },
+            tshape: { ports: [0, 1, 2], html: '<path d="M 50 0 L 50 100 M 50 50 L 100 50" />' },
+            cross: { ports: [0, 1, 2, 3], html: '<line x1="50" y1="0" x2="50" y2="100" /><line x1="0" y1="50" x2="100" y2="50" />' },
+            source: { ports: [0, 1, 2, 3], html: '<line x1="50" y1="0" x2="50" y2="100" /><line x1="0" y1="50" x2="100" y2="50" /><circle cx="50" cy="50" r="18" class="source-core" />' }
+        };
+
+        const standardTypes = ['straight', 'corner', 'tshape', 'cross'];
+
+        // Initializes or resets the game board
+        function initGame() {
+            boardEl.innerHTML = '';
+            board = [];
+
+            for(let y = 0; y < GRID_SIZE; y++) {
+                let row = [];
+                for(let x = 0; x < GRID_SIZE; x++) {
+                    let type = standardTypes[Math.floor(Math.random() * standardTypes.length)];
+
+                    // Place the unmovable source block
+                    if(x === sourcePos.x && y === sourcePos.y) {
+                        type = 'source';
+                    }
+
+                    // Random initial rotation (0: 0deg, 1: 90deg, 2: 180deg, 3: 270deg)
+                    let rotation = Math.floor(Math.random() * 4);
+
+                    let tileData = {
+                        x, y,
+                        type,
+                        rotation,
+                        visualRotation: rotation * 90,
+                        isFilled: false,
+                        ports: pipeShapes[type].ports,
+                        element: null
+                    };
+
+                    // Create DOM structure
+                    const tileEl = document.createElement('div');
+                    tileEl.className = 'tile';
+
+                    const svgNS = "http://www.w3.org/2000/svg";
+                    const svg = document.createElementNS(svgNS, "svg");
+                    svg.setAttribute("viewBox", "0 0 100 100");
+                    svg.innerHTML = pipeShapes[type].html;
+                    svg.style.transform = `rotate(${tileData.visualRotation}deg)`;
+
+                    tileEl.appendChild(svg);
+                    tileEl.addEventListener('click', () => handleTileClick(tileData, svg));
+
+                    boardEl.appendChild(tileEl);
+                    tileData.element = tileEl;
+                    row.push(tileData);
+                }
+                board.push(row);
+            }
+
+            calculateFlow();
+        }
+
+        // Rotate tile on click and trigger recalculation
+        function handleTileClick(tile, svg) {
+            // Let the source be rotated for fun, though logically it's symmetric
+            tile.visualRotation += 90;
+            tile.rotation = (tile.rotation + 1) % 4;
+            svg.style.transform = `rotate(${tile.visualRotation}deg)`;
+            calculateFlow();
+        }
+
+        // BFS to propagate water from source to connected tiles
+        function calculateFlow() {
+            // Step 1: Reset all tiles to un-filled and remove chain delays
+            for(let y = 0; y < GRID_SIZE; y++) {
+                for(let x = 0; x < GRID_SIZE; x++) {
+                    board[y][x].isFilled = false;
+                    board[y][x].element.classList.remove('filled');
+                    board[y][x].element.style.setProperty('--delay', '0s'); // Instant disconnect
+                }
+            }
+
+            let queue = [];
+            let srcTile = board[sourcePos.y][sourcePos.x];
+            srcTile.isFilled = true;
+
+            // Queue holds coordinates and the chain-depth for visual staggering
+            queue.push({ x: sourcePos.x, y: sourcePos.y, depth: 0 });
+
+            let filledCount = 0;
+
+            // Step 2: Traverse connected pipes
+            while(queue.length > 0) {
+                let curr = queue.shift();
+                let tile = board[curr.y][curr.x];
+
+                // Visually update the tile with a delay dependent on chain depth
+                tile.element.classList.add('filled');
+                let baseDelay = isFast ? 0.02 : 0.08;
+                tile.element.style.setProperty('--delay', `${curr.depth * baseDelay}s`);
+
+                filledCount++;
+
+                // Map base ports to current absolute directions considering rotation
+                let activePorts = tile.ports.map(p => (p + tile.rotation) % 4);
+
+                for(let dir of activePorts) {
+                    let nx = curr.x;
+                    let ny = curr.y;
+
+                    if(dir === 0) ny--;      // Top
+                    else if(dir === 1) nx++; // Right
+                    else if(dir === 2) ny++; // Bottom
+                    else if(dir === 3) nx--; // Left
+
+                    // Boundary check
+                    if(nx >= 0 && nx < GRID_SIZE && ny >= 0 && ny < GRID_SIZE) {
+                        let neighbor = board[ny][nx];
+                        if(!neighbor.isFilled) {
+                            let oppDir = (dir + 2) % 4;
+                            let nActivePorts = neighbor.ports.map(p => (p + neighbor.rotation) % 4);
+
+                            // Check if neighbor accepts connection from this direction
+                            if(nActivePorts.includes(oppDir)) {
+                                neighbor.isFilled = true;
+                                queue.push({ x: nx, y: ny, depth: curr.depth + 1 });
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Step 3: Update Score
+            score = filledCount;
+            scoreEl.innerText = score;
+        }
+
+        // Toggle Animation Speed
+        document.getElementById('toggle-speed-btn').addEventListener('click', (e) => {
+            isFast = !isFast;
+            document.body.classList.toggle('fast-speed', isFast);
+            e.target.textContent = `Speed: ${isFast ? 'Fast' : 'Normal'}`;
+            // Re-calculate to adjust current transition delays immediately if desired
+            calculateFlow();
+        });
+
+        // Share Score Functionality
+        document.getElementById('share-btn').addEventListener('click', () => {
+            const text = `I connected ${score} pipes in Neon Pipes Puzzle! Can you beat my score?`;
+
+            // Clipboard API
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(showToast).catch(err => {
+                    console.error('Copy failed', err);
+                    fallbackCopy(text);
+                });
+            } else {
+                fallbackCopy(text);
+            }
+        });
+
+        function fallbackCopy(text) {
+            const textArea = document.createElement("textarea");
+            textArea.value = text;
+            textArea.style.position = "fixed";
+            textArea.style.left = "-999999px";
+            document.body.appendChild(textArea);
+            textArea.focus();
+            textArea.select();
+            try {
+                document.execCommand('copy');
+                showToast();
+            } catch (err) {
+                console.error('Fallback copy failed', err);
+                alert("Score: " + text);
+            }
+            document.body.removeChild(textArea);
+        }
+
+        function showToast() {
+            const toast = document.getElementById('toast');
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+
+        // Restart Event
+        document.getElementById('restart-btn').addEventListener('click', initGame);
+
+        // Bootstrap Game
+        initGame();
+    </script>
+</body>
+</html>

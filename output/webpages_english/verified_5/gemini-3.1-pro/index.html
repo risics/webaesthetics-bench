@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Online Table to Chart Converter</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- SheetJS for Excel parsing -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- Chart.js for data visualization -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* Custom scrollbar and table editing styles */
+        .table-container { max-height: 400px; overflow-y: auto; overflow-x: auto; }
+        th { position: sticky; top: 0; z-index: 10; }
+        td[contenteditable="true"] {
+            cursor: text;
+            transition: all 0.2s;
+        }
+        td[contenteditable="true"]:focus {
+            outline: 2px solid #3b82f6;
+            background-color: #eff6ff;
+            box-shadow: inset 0 0 0 1px #3b82f6;
+        }
+        td[contenteditable="true"]:hover {
+            background-color: #f8fafc;
+        }
+        /* Customizing the multiple select */
+        select[multiple] {
+            height: auto;
+            min-height: 100px;
+        }
+        select[multiple] option {
+            padding: 4px 8px;
+            margin-bottom: 2px;
+            border-radius: 4px;
+        }
+        select[multiple] option:checked {
+            background-color: #e0f2fe;
+            color: #0369a1;
+            font-weight: 500;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans text-gray-800">
+
+    <!-- Header -->
+    <nav class="bg-blue-600 text-white p-4 shadow-md">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-2xl font-bold flex items-center gap-2">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                Table2Chart
+            </h1>
+            <p class="text-sm opacity-80">Edit cells to sync chart in real-time</p>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <div class="container mx-auto p-4 flex flex-col xl:flex-row gap-6 mt-4">
+
+        <!-- Left Panel: Controls and Data -->
+        <div class="w-full xl:w-1/3 flex flex-col gap-6">
+
+            <!-- File Upload Card -->
+            <div class="bg-white p-5 rounded-lg shadow border border-gray-200">
+                <h2 class="text-lg font-semibold mb-3">1. Upload Data</h2>
+                <div class="flex items-center justify-center w-full">
+                    <label for="fileUpload" class="flex flex-col items-center justify-center w-full h-24 border-2 border-gray-300 border-dashed rounded-lg cursor-pointer bg-gray-50 hover:bg-gray-100">
+                        <div class="flex flex-col items-center justify-center pt-5 pb-6">
+                            <p class="mb-2 text-sm text-gray-500"><span class="font-semibold">Click to upload</span> Excel or CSV</p>
+                            <p class="text-xs text-gray-400">.xlsx, .xls, .csv</p>
+                        </div>
+                        <input id="fileUpload" type="file" class="hidden" accept=".xlsx, .xls, .csv" />
+                    </label>
+                </div>
+            </div>
+
+            <!-- Configuration Card -->
+            <div class="bg-white p-5 rounded-lg shadow border border-gray-200">
+                <h2 class="text-lg font-semibold mb-3">2. Chart Configuration</h2>
+
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Chart Type</label>
+                        <select id="chartType" class="w-full border border-gray-300 rounded-md p-2 bg-white focus:ring-blue-500 focus:border-blue-500">
+                            <option value="bar">Bar Chart</option>
+                            <option value="line">Line Chart</option>
+                            <option value="pie">Pie Chart</option>
+                            <option value="doughnut">Doughnut Chart</option>
+                            <option value="radar">Radar Chart</option>
+                            <option value="polarArea">Polar Area</option>
+                        </select>
+                    </div>
+
+                    <div class="flex gap-4">
+                        <div class="w-1/2">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">X-Axis (Labels)</label>
+                            <select id="xAxis" class="w-full border border-gray-300 rounded-md p-2 bg-white focus:ring-blue-500 focus:border-blue-500">
+                                <!-- Options populated dynamically -->
+                            </select>
+                        </div>
+                        <div class="w-1/2">
+                            <label class="block text-sm font-medium text-gray-700 mb-1 flex justify-between">
+                                <span>Y-Axis (Data)</span>
+                            </label>
+                            <select id="yAxis" multiple class="w-full border border-gray-300 rounded-md p-2 bg-white focus:ring-blue-500 focus:border-blue-500 text-sm">
+                                <!-- Options populated dynamically -->
+                            </select>
+                            <p class="text-xs text-gray-500 mt-1">Hold Ctrl/Cmd for multiple</p>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Data Range (Rows)</label>
+                        <div class="flex items-center gap-2">
+                            <input type="number" id="startRow" min="1" class="w-full border border-gray-300 rounded-md p-2" placeholder="Start">
+                            <span class="text-gray-500">to</span>
+                            <input type="number" id="endRow" min="1" class="w-full border border-gray-300 rounded-md p-2" placeholder="End">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data Table Card -->
+            <div class="bg-white p-5 rounded-lg shadow border border-gray-200 flex flex-col flex-grow">
+                <div class="flex justify-between items-center mb-3">
+                    <h2 class="text-lg font-semibold">3. Edit Data</h2>
+                    <span class="text-xs bg-green-100 text-green-800 px-2 py-1 rounded border border-green-200">Auto-sync active</span>
+                </div>
+                <div class="table-container border border-gray-200 rounded-md bg-white w-full">
+                    <table class="w-full text-sm text-left">
+                        <thead id="tableHead" class="text-xs text-gray-700 uppercase bg-gray-100 shadow-sm">
+                            <!-- Headers populated dynamically -->
+                        </thead>
+                        <tbody id="tableBody">
+                            <!-- Rows populated dynamically -->
+                        </tbody>
+                    </table>
+                    <div id="emptyTableMsg" class="p-8 text-center text-gray-500 hidden">
+                        No data available. Please upload a file.
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Right Panel: Chart Preview -->
+        <div class="w-full xl:w-2/3 flex flex-col gap-4">
+            <div class="bg-white p-5 rounded-lg shadow border border-gray-200 flex flex-col" style="min-height: 600px;">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-lg font-semibold">Chart Preview</h2>
+                    <button id="downloadBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-sm transition-colors flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                        Export as PNG
+                    </button>
+                </div>
+
+                <div class="flex-grow relative bg-gray-50 border border-gray-100 rounded-lg p-4 flex items-center justify-center">
+                    <canvas id="myChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Application Logic -->
+    <script>
+        // Global State
+        let globalData = [];
+        let myChart = null;
+        let chartColors = [
+            { bg: 'rgba(59, 130, 246, 0.5)', border: 'rgb(37, 99, 235)' },   // Blue
+            { bg: 'rgba(16, 185, 129, 0.5)', border: 'rgb(5, 150, 105)' },   // Green
+            { bg: 'rgba(245, 158, 11, 0.5)', border: 'rgb(217, 119, 6)' },   // Amber
+            { bg: 'rgba(239, 68, 68, 0.5)', border: 'rgb(220, 38, 38)' },    // Red
+            { bg: 'rgba(139, 92, 246, 0.5)', border: 'rgb(109, 40, 217)' },  // Purple
+            { bg: 'rgba(236, 72, 153, 0.5)', border: 'rgb(219, 39, 119)' },  // Pink
+            { bg: 'rgba(20, 184, 166, 0.5)', border: 'rgb(13, 148, 136)' }   // Teal
+        ];
+
+        // DOM Elements
+        const els = {
+            fileUpload: document.getElementById('fileUpload'),
+            chartType: document.getElementById('chartType'),
+            xAxis: document.getElementById('xAxis'),
+            yAxis: document.getElementById('yAxis'),
+            startRow: document.getElementById('startRow'),
+            endRow: document.getElementById('endRow'),
+            tableHead: document.getElementById('tableHead'),
+            tableBody: document.getElementById('tableBody'),
+            emptyMsg: document.getElementById('emptyTableMsg'),
+            downloadBtn: document.getElementById('downloadBtn')
+        };
+
+        // Event Listeners
+        els.fileUpload.addEventListener('change', handleFileUpload);
+        els.chartType.addEventListener('change', updateChart);
+        els.xAxis.addEventListener('change', updateChart);
+        els.yAxis.addEventListener('change', updateChart);
+        els.startRow.addEventListener('input', updateChart);
+        els.endRow.addEventListener('input', updateChart);
+        els.downloadBtn.addEventListener('click', downloadChart);
+
+        // Initialize with Dummy Data on Load
+        window.addEventListener('DOMContentLoaded', () => {
+            globalData = [
+                ['Month', 'Sales ($)', 'Expenses ($)', 'Profit ($)'],
+                ['January', 4500, 3000, 1500],
+                ['February', 5200, 3200, 2000],
+                ['March', 4800, 2900, 1900],
+                ['April', 6100, 3500, 2600],
+                ['May', 5900, 3400, 2500],
+                ['June', 7500, 4000, 3500]
+            ];
+            initDashboard();
+        });
+
+        function handleFileUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                const data = new Uint8Array(evt.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert to 2D array, mapping empty cells to empty strings
+                const rawArray = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+
+                // Filter out completely empty rows
+                globalData = rawArray.filter(row => row.some(cell => cell !== ''));
+
+                if (globalData.length > 0) {
+                    initDashboard();
+                } else {
+                    alert("The uploaded file appears to be empty.");
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function initDashboard() {
+            populateSelectors();
+            setRangeLimits();
+            renderTable();
+            updateChart();
+        }
+
+        function populateSelectors() {
+            if (globalData.length === 0) return;
+            const headers = globalData[0];
+
+            els.xAxis.innerHTML = '';
+            els.yAxis.innerHTML = '';
+
+            headers.forEach((header, index) => {
+                const colName = header || `Column ${index + 1}`;
+                els.xAxis.add(new Option(colName, index));
+                els.yAxis.add(new Option(colName, index));
+            });
+
+            // Smart defaults: First column is usually labels (X), rest are data (Y)
+            if (headers.length > 0) els.xAxis.selectedIndex = 0;
+
+            // Select all numeric columns by default, or just the second column if none clear
+            let hasSelectedY = false;
+            for (let i = 1; i < headers.length; i++) {
+                // Check if first data row for this column is a number
+                if (globalData.length > 1 && !isNaN(parseFloat(globalData[1][i]))) {
+                    els.yAxis.options[i].selected = true;
+                    hasSelectedY = true;
+                }
+            }
+            if (!hasSelectedY && headers.length > 1) {
+                els.yAxis.options[1].selected = true;
+            }
+        }
+
+        function setRangeLimits() {
+            if (globalData.length <= 1) return;
+            els.startRow.min = 1; // Row 1 in array (Row 2 visually, skipping header)
+            els.startRow.max = globalData.length - 1;
+            els.startRow.value = 1;
+
+            els.endRow.min = 1;
+            els.endRow.max = globalData.length - 1;
+            els.endRow.value = globalData.length - 1;
+        }
+
+        function renderTable() {
+            els.tableHead.innerHTML = '';
+            els.tableBody.innerHTML = '';
+            els.emptyMsg.classList.add('hidden');
+            els.tableHead.parentElement.classList.remove('hidden');
+
+            if (globalData.length === 0) {
+                els.tableHead.parentElement.classList.add('hidden');
+                els.emptyMsg.classList.remove('hidden');
+                return;
+            }
+
+            const headers = globalData[0];
+
+            // Render Head
+            let trHead = '<tr>';
+            trHead += '<th class="px-4 py-3 border-b border-r bg-gray-100 text-gray-500 w-10 text-center">#</th>'; // Row index
+            headers.forEach((h, i) => {
+                trHead += `<th class="px-4 py-3 border-b border-r bg-gray-100">${h || `Col ${i+1}`}</th>`;
+            });
+            trHead += '</tr>';
+            els.tableHead.innerHTML = trHead;
+
+            // Render Body
+            for (let r = 1; r < globalData.length; r++) {
+                let tr = document.createElement('tr');
+                tr.className = "hover:bg-gray-50 border-b";
+
+                // Row index cell
+                let tdIndex = document.createElement('td');
+                tdIndex.className = "px-4 py-2 border-r bg-gray-50 text-gray-500 font-medium text-center";
+                tdIndex.innerText = r;
+                tr.appendChild(tdIndex);
+
+                // Data cells
+                for (let c = 0; c < headers.length; c++) {
+                    let td = document.createElement('td');
+                    td.className = "px-4 py-2 border-r whitespace-nowrap";
+                    td.contentEditable = true;
+                    // Fix empty zero rendering
+                    let cellVal = globalData[r][c];
+                    td.innerText = (cellVal !== undefined && cellVal !== null) ? cellVal : '';
+                    td.dataset.row = r;
+                    td.dataset.col = c;
+
+                    // Bind real-time update
+                    td.addEventListener('input', handleCellEdit);
+                    // Prevent entering rich text
+                    td.addEventListener('paste', handlePaste);
+
+                    tr.appendChild(td);
+                }
+                els.tableBody.appendChild(tr);
+            }
+        }
+
+        function handlePaste(e) {
+            e.preventDefault();
+            const text = (e.originalEvent || e).clipboardData.getData('text/plain');
+            document.execCommand('insertText', false, text);
+        }
+
+        function handleCellEdit(e) {
+            const r = parseInt(e.target.dataset.row);
+            const c = parseInt(e.target.dataset.col);
+            globalData[r][c] = e.target.innerText;
+            updateChart(); // Real-time synchronization!
+        }
+
+        function updateChart() {
+            if (globalData.length < 2) return;
+
+            const chartType = els.chartType.value;
+            const xCol = parseInt(els.xAxis.value);
+            const yCols = Array.from(els.yAxis.selectedOptions).map(opt => parseInt(opt.value));
+
+            // Validate range
+            let start = parseInt(els.startRow.value);
+            let end = parseInt(els.endRow.value);
+
+            if (isNaN(start) || start < 1) start = 1;
+            if (isNaN(end) || end > globalData.length - 1) end = globalData.length - 1;
+            if (start > end) {
+                const temp = start;
+                start = end;
+                end = temp;
+            }
+
+            // Extract Labels (X)
+            const labels = [];
+            for (let r = start; r <= end; r++) {
+                labels.push(globalData[r][xCol] || `Row ${r}`);
+            }
+
+            // Extract Datasets (Y)
+            const isPieOrDoughnut = ['pie', 'doughnut', 'polarArea'].includes(chartType);
+
+            const datasets = yCols.map((yCol, i) => {
+                const data = [];
+                for (let r = start; r <= end; r++) {
+                    // Try parsing as float, fallback to 0 if not a number
+                    let val = parseFloat(globalData[r][yCol]);
+                    data.push(isNaN(val) ? 0 : val);
+                }
+
+                const dataset = {
+                    label: globalData[0][yCol] || `Column ${yCol+1}`,
+                    data: data,
+                    borderWidth: 1
+                };
+
+                // Assign colors differently for Pie/Doughnut vs Bar/Line
+                if (isPieOrDoughnut) {
+                    dataset.backgroundColor = data.map((_, idx) => chartColors[idx % chartColors.length].bg);
+                    dataset.borderColor = data.map((_, idx) => chartColors[idx % chartColors.length].border);
+                } else {
+                    dataset.backgroundColor = chartColors[i % chartColors.length].bg;
+                    dataset.borderColor = chartColors[i % chartColors.length].border;
+
+                    if (chartType === 'line' || chartType === 'radar') {
+                        dataset.fill = chartType === 'radar' ? true : false;
+                        dataset.tension = 0.3; // Smooth curves
+                    }
+                }
+                return dataset;
+            });
+
+            renderChartCanvas(chartType, labels, datasets);
+        }
+
+        function renderChartCanvas(type, labels, datasets) {
+            const ctx = document.getElementById('myChart').getContext('2d');
+
+            if (myChart) {
+                myChart.destroy();
+            }
+
+            const hideScales = ['pie', 'doughnut', 'polarArea'].includes(type);
+
+            myChart = new Chart(ctx, {
+                type: type,
+                data: { labels, datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                        }
+                    },
+                    scales: hideScales ? {} : {
+                        x: { display: true },
+                        y: {
+                            display: true,
+                            beginAtZero: true
+                        }
+                    },
+                    animation: {
+                        duration: 400 // Quick animation for smooth real-time typing feel
+                    }
+                }
+            });
+        }
+
+        function downloadChart() {
+            if (!myChart) return;
+            const canvas = document.getElementById('myChart');
+            const link = document.createElement('a');
+            link.download = 'chart-export.png';
+
+            // Create a temporary white background since transparent PNGs can look bad on dark themes
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = canvas.width;
+            tempCanvas.height = canvas.height;
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCtx.fillStyle = '#ffffff';
+            tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+            tempCtx.drawImage(canvas, 0, 0);
+
+            link.href = tempCanvas.toDataURL('image/png');
+            link.click();
+        }
+    </script>
+</body>
+</html>

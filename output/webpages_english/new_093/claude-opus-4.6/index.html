@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sudoku</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#f0f4f8;--surface:#ffffff;--primary:#4f46e5;--primary-hover:#4338ca;
+    --danger:#ef4444;--success:#22c55e;--warning:#f59e0b;
+    --text:#1e293b;--text-muted:#64748b;--border:#cbd5e1;
+    --cell-size:clamp(36px,8vw,56px);
+    --highlight:#e0e7ff;--conflict:#fee2e2;--given:#f1f5f9;
+    --hint-bg:#fef9c3;
+    --radius:8px;--shadow:0 4px 24px rgba(0,0,0,.08);
+  }
+  body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:16px}
+  h1{font-size:1.75rem;font-weight:700;letter-spacing:-.02em;margin-bottom:4px}
+  .subtitle{color:var(--text-muted);font-size:.85rem;margin-bottom:18px}
+
+  /* ---- Top bar ---- */
+  .top-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;margin-bottom:16px;width:100%;max-width:540px}
+  .top-bar select,.top-bar button{height:38px;border-radius:var(--radius);font-size:.85rem;cursor:pointer;transition:all .15s}
+  .top-bar select{border:1px solid var(--border);padding:0 28px 0 10px;background:var(--surface);color:var(--text);appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%2364748b'%3E%3Cpath d='M6 8L1 3h10z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center}
+  .btn{display:inline-flex;align-items:center;gap:6px;padding:0 14px;border:none;border-radius:var(--radius);font-weight:600;font-size:.8rem;color:#fff;background:var(--primary);cursor:pointer;transition:background .15s,transform .1s}
+  .btn:hover{background:var(--primary-hover)}
+  .btn:active{transform:scale(.97)}
+  .btn-outline{background:transparent;color:var(--primary);border:1.5px solid var(--primary)}
+  .btn-outline:hover{background:var(--primary);color:#fff}
+  .btn-sm{height:34px;font-size:.78rem;padding:0 12px}
+  .btn-danger{background:var(--danger)}
+  .btn-danger:hover{background:#dc2626}
+  .btn-success{background:var(--success)}
+  .btn-success:hover{background:#16a34a}
+
+  /* ---- Info row ---- */
+  .info-row{display:flex;align-items:center;justify-content:space-between;width:100%;max-width:540px;margin-bottom:12px;padding:0 2px}
+  .timer{font-variant-numeric:tabular-nums;font-size:1.1rem;font-weight:600;color:var(--text);display:flex;align-items:center;gap:6px}
+  .timer svg{width:18px;height:18px;color:var(--primary)}
+  .stats{display:flex;gap:16px;font-size:.82rem;color:var(--text-muted)}
+  .stats span{display:flex;align-items:center;gap:4px}
+
+  /* ---- Grid ---- */
+  .grid-container{position:relative;background:var(--surface);border-radius:12px;padding:12px;box-shadow:var(--shadow);margin-bottom:16px}
+  table.sudoku{border-collapse:collapse;border:2.5px solid var(--text)}
+  table.sudoku td{width:var(--cell-size);height:var(--cell-size);text-align:center;vertical-align:middle;border:1px solid var(--border);font-size:clamp(16px,3.5vw,22px);font-weight:500;position:relative;cursor:pointer;transition:background .1s;user-select:none}
+  table.sudoku td:nth-child(3),table.sudoku td:nth-child(6){border-right:2.5px solid var(--text)}
+  table.sudoku tr:nth-child(3) td,table.sudoku tr:nth-child(6) td{border-bottom:2.5px solid var(--text)}
+  table.sudoku td.given{background:var(--given);font-weight:700;color:var(--text);cursor:default}
+  table.sudoku td.selected{background:var(--highlight);outline:2.5px solid var(--primary);outline-offset:-2px;z-index:2}
+  table.sudoku td.highlighted{background:var(--highlight)}
+  table.sudoku td.conflict{background:var(--conflict);color:var(--danger);animation:shake .35s}
+  table.sudoku td.hint-cell{background:var(--hint-bg)}
+  table.sudoku td .notes{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);pointer-events:none}
+  table.sudoku td .notes span{font-size:clamp(8px,1.6vw,11px);color:var(--text-muted);display:flex;align-items:center;justify-content:center;line-height:1}
+
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+
+  /* ---- Number pad ---- */
+  .numpad{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;max-width:540px;width:100%;margin-bottom:12px}
+  .numpad button{height:44px;border:none;border-radius:var(--radius);font-size:1.1rem;font-weight:600;background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08);cursor:pointer;transition:all .12s}
+  .numpad button:hover{background:var(--primary);color:#fff}
+  .numpad button:active{transform:scale(.94)}
+  .numpad button.active-num{background:var(--primary);color:#fff}
+  .numpad button.erase-btn{font-size:.85rem;font-weight:600}
+  .numpad button.completed-num{opacity:.35;pointer-events:none}
+
+  /* ---- Actions row ---- */
+  .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:20px;max-width:540px;width:100%}
+
+  /* ---- Modal ---- */
+  .modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;z-index:100;opacity:0;visibility:hidden;transition:all .25s}
+  .modal-overlay.open{opacity:1;visibility:visible}
+  .modal{background:var(--surface);border-radius:16px;padding:36px 32px;max-width:400px;width:90%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.18);transform:scale(.9);transition:transform .25s}
+  .modal-overlay.open .modal{transform:scale(1)}
+  .modal h2{font-size:1.5rem;margin-bottom:6px}
+  .modal .trophy{font-size:3rem;margin-bottom:10px;display:block}
+  .modal .modal-stats{display:flex;justify-content:center;gap:24px;margin:16px 0 24px;font-size:.9rem;color:var(--text-muted)}
+  .modal .modal-stats div{display:flex;flex-direction:column;align-items:center;gap:2px}
+  .modal .modal-stats strong{font-size:1.15rem;color:var(--text)}
+
+  /* ---- Pause overlay ---- */
+  .pause-overlay{position:absolute;inset:0;background:rgba(255,255,255,.95);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:10;opacity:0;visibility:hidden;transition:all .2s}
+  .pause-overlay.open{opacity:1;visibility:visible}
+  .pause-overlay p{font-size:1.1rem;font-weight:600;margin-bottom:12px}
+
+  /* ---- Responsive ---- */
+  @media(max-width:420px){
+    .top-bar{gap:6px}
+    .actions .btn{font-size:.72rem;padding:0 8px;height:32px}
+  }
+</style>
+</head>
+<body>
+
+<h1>Sudoku</h1>
+<p class="subtitle">Challenge your mind, one number at a time</p>
+
+<!-- Top Bar -->
+<div class="top-bar">
+  <select id="difficulty" title="Select difficulty">
+    <option value="easy">Easy</option>
+    <option value="medium" selected>Medium</option>
+    <option value="hard">Hard</option>
+    <option value="expert">Expert</option>
+  </select>
+  <button class="btn btn-sm" id="newGameBtn" onclick="newGame()">New Game</button>
+  <button class="btn btn-sm btn-outline" id="pauseBtn" onclick="togglePause()">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+    Pause
+  </button>
+</div>
+
+<!-- Info Row -->
+<div class="info-row">
+  <div class="timer">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    <span id="timerDisplay">00:00</span>
+  </div>
+  <div class="stats">
+    <span id="mistakesDisplay">Mistakes: 0/3</span>
+    <span id="hintsDisplay">Hints: 3</span>
+  </div>
+</div>
+
+<!-- Grid -->
+<div class="grid-container">
+  <table class="sudoku" id="grid"></table>
+  <div class="pause-overlay" id="pauseOverlay">
+    <p>Game Paused</p>
+    <button class="btn btn-sm" onclick="togglePause()">Resume</button>
+  </div>
+</div>
+
+<!-- Number Pad -->
+<div class="numpad" id="numpad"></div>
+
+<!-- Action Buttons -->
+<div class="actions">
+  <button class="btn btn-sm btn-outline" onclick="undo()" title="Undo (Ctrl+Z)">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+    Undo
+  </button>
+  <button class="btn btn-sm btn-outline" onclick="toggleNoteMode()" id="noteBtn" title="Toggle notes (N)">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+    Notes
+  </button>
+  <button class="btn btn-sm btn-outline" onclick="useHint()" title="Get a hint (H)">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+    Hint
+  </button>
+  <button class="btn btn-sm btn-success" onclick="checkSolution()" title="Check your answer">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+    Check
+  </button>
+</div>
+
+<!-- Completion Modal -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <span class="trophy">&#127942;</span>
+    <h2 id="modalTitle">Congratulations!</h2>
+    <p id="modalMessage" style="color:var(--text-muted);margin-bottom:4px">You solved the puzzle!</p>
+    <div class="modal-stats">
+      <div><strong id="modalTime">00:00</strong>Time</div>
+      <div><strong id="modalDiff">Medium</strong>Difficulty</div>
+      <div><strong id="modalMistakes">0</strong>Mistakes</div>
+    </div>
+    <button class="btn" onclick="closeModal();newGame()">Play Again</button>
+    <button class="btn btn-outline" style="margin-left:8px" onclick="closeModal()">Close</button>
+  </div>
+</div>
+
+<!-- Game Over Modal -->
+<div class="modal-overlay" id="gameOverModal">
+  <div class="modal">
+    <span class="trophy" style="filter:grayscale(1)">&#128169;</span>
+    <h2>Game Over</h2>
+    <p style="color:var(--text-muted);margin-bottom:16px">You made 3 mistakes.</p>
+    <button class="btn" onclick="closeGameOver();newGame()">Try Again</button>
+  </div>
+</div>
+
+<script>
+// ======================= SUDOKU ENGINE =======================
+
+// Generate a fully solved board using backtracking
+function generateSolvedBoard() {
+  const board = Array.from({length:9}, () => Array(9).fill(0));
+  fillBoard(board);
+  return board;
+}
+
+function fillBoard(board) {
+  const empty = findEmpty(board);
+  if (!empty) return true;
+  const [r, c] = empty;
+  const nums = shuffle([1,2,3,4,5,6,7,8,9]);
+  for (const n of nums) {
+    if (isValidPlacement(board, r, c, n)) {
+      board[r][c] = n;
+      if (fillBoard(board)) return true;
+      board[r][c] = 0;
+    }
+  }
+  return false;
+}
+
+function findEmpty(board) {
+  for (let r = 0; r < 9; r++)
+    for (let c = 0; c < 9; c++)
+      if (board[r][c] === 0) return [r, c];
+  return null;
+}
+
+function isValidPlacement(board, row, col, num) {
+  for (let i = 0; i < 9; i++) {
+    if (board[row][i] === num) return false;
+    if (board[i][col] === num) return false;
+  }
+  const br = Math.floor(row / 3) * 3;
+  const bc = Math.floor(col / 3) * 3;
+  for (let r = br; r < br + 3; r++)
+    for (let c = bc; c < bc + 3; c++)
+      if (board[r][c] === num) return false;
+  return true;
+}
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// Remove cells to create puzzle — difficulty controls how many clues remain
+function createPuzzle(solved, difficulty) {
+  const clueCount = {easy: 42, medium: 34, hard: 28, expert: 23};
+  const target = clueCount[difficulty] || 34;
+  const puzzle = solved.map(r => [...r]);
+  const positions = shuffle(
+    Array.from({length: 81}, (_, i) => [Math.floor(i/9), i%9])
+  );
+  let removed = 0;
+  const toRemove = 81 - target;
+  for (const [r, c] of positions) {
+    if (removed >= toRemove) break;
+    const backup = puzzle[r][c];
+    puzzle[r][c] = 0;
+    // Verify unique solution
+    if (countSolutions(puzzle.map(x=>[...x]), 0, 2) === 1) {
+      removed++;
+    } else {
+      puzzle[r][c] = backup;
+    }
+  }
+  return puzzle;
+}
+
+function countSolutions(board, count, limit) {
+  if (count >= limit) return count;
+  const empty = findEmpty(board);
+  if (!empty) return count + 1;
+  const [r, c] = empty;
+  for (let n = 1; n <= 9; n++) {
+    if (isValidPlacement(board, r, c, n)) {
+      board[r][c] = n;
+      count = countSolutions(board, count, limit);
+      if (count >= limit) return count;
+      board[r][c] = 0;
+    }
+  }
+  return count;
+}
+
+// ======================= GAME STATE =======================
+
+let solution = [];
+let puzzle = [];
+let board = [];        // current player board
+let notes = [];        // 9x9 array of Sets
+let given = [];        // boolean 9x9
+let selectedCell = null; // {r, c}
+let noteMode = false;
+let mistakes = 0;
+let maxMistakes = 3;
+let hintsLeft = 3;
+let timerSeconds = 0;
+let timerInterval = null;
+let paused = false;
+let gameActive = false;
+let history = [];      // undo stack: {r,c,prevVal,prevNotes,type}
+
+// ======================= INIT =======================
+
+function newGame() {
+  const diff = document.getElementById('difficulty').value;
+  solution = generateSolvedBoard();
+  puzzle = createPuzzle(solution, diff);
+  board = puzzle.map(r => [...r]);
+  notes = Array.from({length:9}, () => Array.from({length:9}, () => new Set()));
+  given = puzzle.map(r => r.map(v => v !== 0));
+  selectedCell = null;
+  noteMode = false;
+  mistakes = 0;
+  hintsLeft = 3;
+  timerSeconds = 0;
+  paused = false;
+  gameActive = true;
+  history = [];
+  document.getElementById('noteBtn').classList.remove('active-num');
+  document.getElementById('pauseOverlay').classList.remove('open');
+  clearInterval(timerInterval);
+  timerInterval = setInterval(tick, 1000);
+  updateTimerDisplay();
+  updateStats();
+  buildGrid();
+  buildNumpad();
+}
+
+// ======================= GRID RENDERING =======================
+
+function buildGrid() {
+  const table = document.getElementById('grid');
+  table.innerHTML = '';
+  for (let r = 0; r < 9; r++) {
+    const tr = document.createElement('tr');
+    for (let c = 0; c < 9; c++) {
+      const td = document.createElement('td');
+      td.dataset.r = r;
+      td.dataset.c = c;
+      td.addEventListener('click', () => selectCell(r, c));
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  }
+  renderBoard();
+}
+
+function renderBoard() {
+  const conflictCells = getConflicts();
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      const td = getCell(r, c);
+      if (!td) continue;
+      td.className = '';
+      td.innerHTML = '';
+      if (given[r][c]) td.classList.add('given');
+      if (selectedCell && selectedCell.r === r && selectedCell.c === c) td.classList.add('selected');
+      else if (selectedCell && isRelated(r, c, selectedCell.r, selectedCell.c)) td.classList.add('highlighted');
+      // Highlight same number
+      if (selectedCell && board[selectedCell.r][selectedCell.c] !== 0 &&
+          board[r][c] === board[selectedCell.r][selectedCell.c] &&
+          !(selectedCell.r === r && selectedCell.c === c)) {
+        td.classList.add('highlighted');
+      }
+      if (conflictCells.has(`${r},${c}`) && !given[r][c]) td.classList.add('conflict');
+      if (board[r][c] !== 0) {
+        td.textContent = board[r][c];
+      } else if (notes[r][c].size > 0) {
+        const div = document.createElement('div');
+        div.className = 'notes';
+        for (let n = 1; n <= 9; n++) {
+          const sp = document.createElement('span');
+          sp.textContent = notes[r][c].has(n) ? n : '';
+          div.appendChild(sp);
+        }
+        td.appendChild(div);
+      }
+    }
+  }
+  updateNumpadCompletion();
+}
+
+function getCell(r, c) {
+  return document.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+}
+
+function isRelated(r1, c1, r2, c2) {
+  if (r1 === r2) return true;
+  if (c1 === c2) return true;
+  if (Math.floor(r1/3) === Math.floor(r2/3) && Math.floor(c1/3) === Math.floor(c2/3)) return true;
+  return false;
+}
+
+// ======================= CONFLICT DETECTION =======================
+
+function getConflicts() {
+  const conflicts = new Set();
+  // Rows
+  for (let r = 0; r < 9; r++) {
+    const seen = {};
+    for (let c = 0; c < 9; c++) {
+      const v = board[r][c];
+      if (v === 0) continue;
+      if (seen[v] !== undefined) {
+        conflicts.add(`${r},${c}`);
+        conflicts.add(`${r},${seen[v]}`);
+      } else {
+        seen[v] = c;
+      }
+    }
+  }
+  // Cols
+  for (let c = 0; c < 9; c++) {
+    const seen = {};
+    for (let r = 0; r < 9; r++) {
+      const v = board[r][c];
+      if (v === 0) continue;
+      if (seen[v] !== undefined) {
+        conflicts.add(`${r},${c}`);
+        conflicts.add(`${seen[v]},${c}`);
+      } else {
+        seen[v] = r;
+      }
+    }
+  }
+  // Boxes
+  for (let br = 0; br < 3; br++) {
+    for (let bc = 0; bc < 3; bc++) {
+      const seen = {};
+      for (let r = br*3; r < br*3+3; r++) {
+        for (let c = bc*3; c < bc*3+3; c++) {
+          const v = board[r][c];
+          if (v === 0) continue;
+          const key = v;
+          if (seen[key]) {
+            conflicts.add(`${r},${c}`);
+            conflicts.add(seen[key]);
+          } else {
+            seen[key] = `${r},${c}`;
+          }
+        }
+      }
+    }
+  }
+  return conflicts;
+}
+
+// ======================= SELECTION & INPUT =======================
+
+function selectCell(r, c) {
+  if (!gameActive || paused) return;
+  selectedCell = {r, c};
+  renderBoard();
+}
+
+function inputNumber(num) {
+  if (!gameActive || paused || !selectedCell) return;
+  const {r, c} = selectedCell;
+  if (given[r][c]) return;
+
+  if (noteMode) {
+    const prevNotes = new Set(notes[r][c]);
+    history.push({r, c, prevVal: board[r][c], prevNotes, type: 'note'});
+    if (notes[r][c].has(num)) {
+      notes[r][c].delete(num);
+    } else {
+      notes[r][c].add(num);
+    }
+  } else {
+    const prevVal = board[r][c];
+    const prevNotes = new Set(notes[r][c]);
+    history.push({r, c, prevVal, prevNotes, type: 'value'});
+    notes[r][c].clear();
+    if (board[r][c] === num) {
+      board[r][c] = 0; // toggle off
+    } else {
+      board[r][c] = num;
+      // Check if wrong
+      if (num !== solution[r][c]) {
+        mistakes++;
+        updateStats();
+        if (mistakes >= maxMistakes) {
+          gameActive = false;
+          clearInterval(timerInterval);
+          setTimeout(() => {
+            document.getElementById('gameOverModal').classList.add('open');
+          }, 400);
+        }
+      } else {
+        // Remove this number from notes in related cells
+        clearRelatedNotes(r, c, num);
+      }
+    }
+    // Check completion
+    if (gameActive && isBoardComplete()) {
+      gameActive = false;
+      clearInterval(timerInterval);
+      showCompletionModal();
+    }
+  }
+  renderBoard();
+}
+
+function clearRelatedNotes(row, col, num) {
+  for (let i = 0; i < 9; i++) {
+    notes[row][i].delete(num);
+    notes[i][col].delete(num);
+  }
+  const br = Math.floor(row/3)*3, bc = Math.floor(col/3)*3;
+  for (let r = br; r < br+3; r++)
+    for (let c = bc; c < bc+3; c++)
+      notes[r][c].delete(num);
+}
+
+function eraseCell() {
+  if (!gameActive || paused || !selectedCell) return;
+  const {r, c} = selectedCell;
+  if (given[r][c]) return;
+  const prevVal = board[r][c];
+  const prevNotes = new Set(notes[r][c]);
+  if (prevVal === 0 && prevNotes.size === 0) return;
+  history.push({r, c, prevVal, prevNotes, type: 'erase'});
+  board[r][c] = 0;
+  notes[r][c].clear();
+  renderBoard();
+}
+
+function undo() {
+  if (!gameActive || paused || history.length === 0) return;
+  const action = history.pop();
+  board[action.r][action.c] = action.prevVal;
+  notes[action.r][action.c] = action.prevNotes;
+  renderBoard();
+}
+
+function toggleNoteMode() {
+  noteMode = !noteMode;
+  document.getElementById('noteBtn').classList.toggle('active-num', noteMode);
+}
+
+// ======================= HINTS =======================
+
+function useHint() {
+  if (!gameActive || paused || hintsLeft <= 0) return;
+  // Find an empty cell to reveal; prefer selected cell if it's empty
+  let r, c;
+  if (selectedCell && !given[selectedCell.r][selectedCell.c] && board[selectedCell.r][selectedCell.c] !== solution[selectedCell.r][selectedCell.c]) {
+    r = selectedCell.r;
+    c = selectedCell.c;
+  } else {
+    // find random empty or wrong cell
+    const empties = [];
+    for (let i = 0; i < 9; i++)
+      for (let j = 0; j < 9; j++)
+        if (!given[i][j] && board[i][j] !== solution[i][j])
+          empties.push([i, j]);
+    if (empties.length === 0) return;
+    [r, c] = empties[Math.floor(Math.random() * empties.length)];
+  }
+  hintsLeft--;
+  board[r][c] = solution[r][c];
+  given[r][c] = true; // lock it
+  notes[r][c].clear();
+  clearRelatedNotes(r, c, solution[r][c]);
+  updateStats();
+  selectedCell = {r, c};
+  renderBoard();
+  // Brief hint highlight
+  const td = getCell(r, c);
+  if (td) {
+    td.classList.add('hint-cell');
+    setTimeout(() => td.classList.remove('hint-cell'), 1500);
+  }
+  if (isBoardComplete()) {
+    gameActive = false;
+    clearInterval(timerInterval);
+    showCompletionModal();
+  }
+}
+
+// ======================= VALIDATION =======================
+
+function checkSolution() {
+  if (!gameActive || paused) return;
+  let allCorrect = true;
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      if (board[r][c] !== 0 && board[r][c] !== solution[r][c]) {
+        allCorrect = false;
+        const td = getCell(r, c);
+        if (td) {
+          td.classList.add('conflict');
+          td.style.animation = 'none';
+          void td.offsetWidth; // reflow
+          td.style.animation = '';
+        }
+      }
+    }
+  }
+  if (allCorrect && isBoardComplete()) {
+    gameActive = false;
+    clearInterval(timerInterval);
+    showCompletionModal();
+  }
+}
+
+function isBoardComplete() {
+  for (let r = 0; r < 9; r++)
+    for (let c = 0; c < 9; c++)
+      if (board[r][c] !== solution[r][c]) return false;
+  return true;
+}
+
+// ======================= NUMPAD =======================
+
+function buildNumpad() {
+  const pad = document.getElementById('numpad');
+  pad.innerHTML = '';
+  for (let n = 1; n <= 9; n++) {
+    const btn = document.createElement('button');
+    btn.textContent = n;
+    btn.dataset.num = n;
+    btn.addEventListener('click', () => inputNumber(n));
+    pad.appendChild(btn);
+  }
+  const erase = document.createElement('button');
+  erase.innerHTML = '&#10060;';
+  erase.className = 'erase-btn';
+  erase.title = 'Erase';
+  erase.addEventListener('click', eraseCell);
+  pad.appendChild(erase);
+  updateNumpadCompletion();
+}
+
+function updateNumpadCompletion() {
+  for (let n = 1; n <= 9; n++) {
+    let count = 0;
+    for (let r = 0; r < 9; r++)
+      for (let c = 0; c < 9; c++)
+        if (board[r][c] === n) count++;
+    const btn = document.querySelector(`.numpad button[data-num="${n}"]`);
+    if (btn) {
+      btn.classList.toggle('completed-num', count >= 9);
+    }
+  }
+}
+
+// ======================= TIMER =======================
+
+function tick() {
+  if (paused) return;
+  timerSeconds++;
+  updateTimerDisplay();
+}
+
+function updateTimerDisplay() {
+  const m = String(Math.floor(timerSeconds / 60)).padStart(2, '0');
+  const s = String(timerSeconds % 60).padStart(2, '0');
+  document.getElementById('timerDisplay').textContent = `${m}:${s}`;
+}
+
+function togglePause() {
+  if (!gameActive) return;
+  paused = !paused;
+  document.getElementById('pauseOverlay').classList.toggle('open', paused);
+  document.getElementById('pauseBtn').innerHTML = paused
+    ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> Resume'
+    : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Pause';
+}
+
+function updateStats() {
+  document.getElementById('mistakesDisplay').textContent = `Mistakes: ${mistakes}/${maxMistakes}`;
+  document.getElementById('hintsDisplay').textContent = `Hints: ${hintsLeft}`;
+}
+
+// ======================= MODALS =======================
+
+function showCompletionModal() {
+  const m = String(Math.floor(timerSeconds / 60)).padStart(2, '0');
+  const s = String(timerSeconds % 60).padStart(2, '0');
+  document.getElementById('modalTime').textContent = `${m}:${s}`;
+  const diff = document.getElementById('difficulty').value;
+  document.getElementById('modalDiff').textContent = diff.charAt(0).toUpperCase() + diff.slice(1);
+  document.getElementById('modalMistakes').textContent = mistakes;
+  document.getElementById('modal').classList.add('open');
+}
+
+function closeModal() {
+  document.getElementById('modal').classList.remove('open');
+}
+
+function closeGameOver() {
+  document.getElementById('gameOverModal').classList.remove('open');
+}
+
+// ======================= KEYBOARD =======================
+
+document.addEventListener('keydown', (e) => {
+  if (!gameActive) return;
+  if (e.key >= '1' && e.key <= '9') {
+    e.preventDefault();
+    inputNumber(parseInt(e.key));
+    return;
+  }
+  switch(e.key) {
+    case 'Backspace': case 'Delete': eraseCell(); break;
+    case 'n': case 'N': toggleNoteMode(); break;
+    case 'h': case 'H': useHint(); break;
+    case 'z':
+      if (e.ctrlKey || e.metaKey) { e.preventDefault(); undo(); }
+      break;
+    case 'ArrowUp':
+      e.preventDefault();
+      moveSelection(-1, 0); break;
+    case 'ArrowDown':
+      e.preventDefault();
+      moveSelection(1, 0); break;
+    case 'ArrowLeft':
+      e.preventDefault();
+      moveSelection(0, -1); break;
+    case 'ArrowRight':
+      e.preventDefault();
+      moveSelection(0, 1); break;
+    case 'Escape':
+      if (paused) togglePause();
+      else selectedCell = null;
+      renderBoard();
+      break;
+  }
+});
+
+function moveSelection(dr, dc) {
+  if (!selectedCell) { selectCell(0, 0); return; }
+  let nr = (selectedCell.r + dr + 9) % 9;
+  let nc = (selectedCell.c + dc + 9) % 9;
+  selectCell(nr, nc);
+}
+
+// Close modals on overlay click
+document.getElementById('modal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeModal();
+});
+document.getElementById('gameOverModal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeGameOver();
+});
+
+// ======================= START =======================
+newGame();
+</script>
+</body>
+</html>

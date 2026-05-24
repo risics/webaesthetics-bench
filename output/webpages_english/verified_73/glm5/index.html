@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pac-Man</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #000;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Press Start 2P', 'Courier New', monospace;
+            color: #fff;
+            overflow: hidden;
+        }
+
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            width: 464px;
+            padding: 10px 0;
+        }
+
+        .score-display, .lives-display {
+            font-size: 14px;
+        }
+
+        .score-display span, .lives-display span {
+            color: #ffff00;
+        }
+
+        #gameCanvas {
+            border: 4px solid #2121de;
+            border-radius: 4px;
+        }
+
+        .game-over-screen, .start-screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 40px;
+            border-radius: 10px;
+            text-align: center;
+            border: 4px solid #ffff00;
+            z-index: 100;
+        }
+
+        .game-over-screen h1 {
+            color: #ff0000;
+            font-size: 24px;
+            margin-bottom: 20px;
+        }
+
+        .start-screen h1 {
+            color: #ffff00;
+            font-size: 28px;
+            margin-bottom: 20px;
+        }
+
+        .start-screen p {
+            font-size: 12px;
+            margin-bottom: 10px;
+            color: #fff;
+        }
+
+        .final-score {
+            font-size: 16px;
+            margin-bottom: 20px;
+        }
+
+        .btn {
+            background: #2121de;
+            color: #fff;
+            border: none;
+            padding: 15px 30px;
+            font-size: 14px;
+            cursor: pointer;
+            border-radius: 5px;
+            font-family: inherit;
+            transition: background 0.3s;
+        }
+
+        .btn:hover {
+            background: #4242ff;
+        }
+
+        .controls {
+            margin-top: 20px;
+            font-size: 10px;
+            color: #888;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .power-indicator {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 12px;
+            color: #00ffff;
+            animation: blink 0.3s infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <div class="header">
+            <div class="score-display">SCORE: <span id="score">0</span></div>
+            <div class="lives-display">LIVES: <span id="lives">❤️❤️❤️</span></div>
+        </div>
+        <canvas id="gameCanvas" width="464" height="528"></canvas>
+        <div class="controls">Arrow Keys or WASD to move | P to Pause</div>
+    </div>
+
+    <div class="start-screen" id="startScreen">
+        <h1>PAC-MAN</h1>
+        <p>Eat all pellets to win!</p>
+        <p>Power pellets let you eat ghosts!</p>
+        <p class="controls" style="margin-top: 20px; color: #888;">Arrow Keys or WASD to move</p>
+        <button class="btn" id="startBtn">START GAME</button>
+    </div>
+
+    <div class="game-over-screen hidden" id="gameOverScreen">
+        <h1 id="gameOverTitle">GAME OVER</h1>
+        <div class="final-score">Final Score: <span id="finalScore">0</span></div>
+        <button class="btn" id="restartBtn">PLAY AGAIN</button>
+    </div>
+
+    <script>
+        // Game Constants
+        const CELL_SIZE = 16;
+        const ROWS = 33;
+        const COLS = 29;
+
+        // Game State
+        let gameState = {
+            score: 0,
+            lives: 3,
+            isRunning: false,
+            isPaused: false,
+            powerMode: false,
+            powerModeTimer: 0,
+            pelletsRemaining: 0,
+            level: 1
+        };
+
+        // Map: 0 = empty, 1 = wall, 2 = pellet, 3 = power pellet, 4 = ghost house
+        const MAP_TEMPLATE = [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,2,1,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,2,1,1,1,1,2,1,1,1,1,1,1,2,1,2,1,1,1,1,1,1,2,1,1,1,1,2,1],
+            [1,3,1,1,1,1,2,1,1,1,1,1,1,2,1,2,1,1,1,1,1,1,2,1,1,1,1,3,1],
+            [1,2,1,1,1,1,2,1,1,1,1,1,1,2,1,2,1,1,1,1,1,1,2,1,1,1,1,2,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,2,1,1,1,1,2,1,1,2,1,1,1,1,1,1,1,1,1,2,1,1,2,1,1,1,1,2,1],
+            [1,2,1,1,1,1,2,1,1,2,1,1,1,1,1,1,1,1,1,2,1,1,2,1,1,1,1,2,1],
+            [1,2,2,2,2,2,2,1,1,2,2,2,2,2,1,2,2,2,2,2,1,1,2,2,2,2,2,2,1],
+            [1,1,1,1,1,1,2,1,1,1,1,1,0,2,1,2,0,1,1,1,1,1,2,1,1,1,1,1,1],
+            [0,0,0,0,0,1,2,1,1,1,1,1,0,2,1,2,0,1,1,1,1,1,2,1,0,0,0,0,0],
+            [0,0,0,0,0,1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1,0,0,0,0,0],
+            [0,0,0,0,0,1,2,1,1,2,1,1,1,4,4,4,1,1,1,2,1,1,2,1,0,0,0,0,0],
+            [1,1,1,1,1,1,2,1,1,2,1,4,4,4,4,4,4,1,2,1,1,2,1,1,1,1,1,1,1],
+            [0,0,0,0,0,0,2,1,1,2,1,4,4,4,4,4,4,1,2,1,1,2,0,0,0,0,0,0,0],
+            [0,0,0,0,0,0,2,1,1,2,1,4,4,4,4,4,4,1,2,1,1,2,0,0,0,0,0,0,0],
+            [1,1,1,1,1,1,2,1,1,2,1,1,1,1,1,1,1,1,2,1,1,2,1,1,1,1,1,1,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,2,1,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,2,1,1,1,1,2,1,1,1,1,1,1,2,1,2,1,1,1,1,1,1,2,1,1,1,1,2,1],
+            [1,2,1,1,1,1,2,1,1,1,1,1,1,2,1,2,1,1,1,1,1,1,2,1,1,1,1,2,1],
+            [1,3,2,2,1,1,2,2,2,2,2,2,2,2,0,2,2,2,2,2,2,2,2,1,1,2,2,3,1],
+            [1,1,1,2,1,1,2,1,1,2,1,1,1,1,1,1,1,1,1,2,1,1,2,1,1,2,1,1,1],
+            [1,1,1,2,1,1,2,1,1,2,1,1,1,1,1,1,1,1,1,2,1,1,2,1,1,2,1,1,1],
+            [1,2,2,2,2,2,2,1,1,2,2,2,2,2,1,2,2,2,2,2,1,1,2,2,2,2,2,2,1],
+            [1,2,1,1,1,1,1,1,1,1,1,1,1,2,1,2,1,1,1,1,1,1,1,1,1,1,1,2,1],
+            [1,2,1,1,1,1,1,1,1,1,1,1,1,2,1,2,1,1,1,1,1,1,1,1,1,1,1,2,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+        ];
+
+        let gameMap = [];
+
+        // Pac-Man
+        const pacman = {
+            x: 14,
+            y: 23,
+            direction: 'right',
+            nextDirection: 'right',
+            mouthOpen: true,
+            mouthAngle: 0.2,
+            speed: 1,
+            moveProgress: 0
+        };
+
+        // Ghost definitions
+        const GHOST_COLORS = {
+            blinky: '#ff0000', // Red - aggressive chaser
+            pinky: '#ffb8ff',  // Pink - ambusher
+            inky: '#00ffff',   // Cyan - unpredictable
+            clyde: '#ffb852'   // Orange - random
+        };
+
+        const GHOST_SCARED_COLOR = '#2121de';
+        const GHOST_SCARED_END_COLOR = '#ffffff';
+
+        let ghosts = [];
+
+        // Direction vectors
+        const DIRECTIONS = {
+            up: { x: 0, y: -1 },
+            down: { x: 0, y: 1 },
+            left: { x: -1, y: 0 },
+            right: { x: 1, y: 0 }
+        };
+
+        const OPPOSITE_DIR = {
+            up: 'down',
+            down: 'up',
+            left: 'right',
+            right: 'left'
+        };
+
+        // Canvas setup
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // UI Elements
+        const scoreDisplay = document.getElementById('score');
+        const livesDisplay = document.getElementById('lives');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const startBtn = document.getElementById('startBtn');
+        const restartBtn = document.getElementById('restartBtn');
+        const gameOverTitle = document.getElementById('gameOverTitle');
+        const finalScoreDisplay = document.getElementById('finalScore');
+
+        // Initialize game
+        function initGame() {
+            // Deep copy map
+            gameMap = MAP_TEMPLATE.map(row => [...row]);
+
+            // Count pellets
+            gameState.pelletsRemaining = 0;
+            for (let row of gameMap) {
+                for (let cell of row) {
+                    if (cell === 2 || cell === 3) gameState.pelletsRemaining++;
+                }
+            }
+
+            // Reset state
+            gameState.score = 0;
+            gameState.lives = 3;
+            gameState.powerMode = false;
+            gameState.powerModeTimer = 0;
+
+            // Reset Pac-Man
+            pacman.x = 14;
+            pacman.y = 23;
+            pacman.direction = 'right';
+            pacman.nextDirection = 'right';
+            pacman.moveProgress = 0;
+
+            // Initialize ghosts
+            initGhosts();
+
+            updateUI();
+        }
+
+        function initGhosts() {
+            ghosts = [
+                {
+                    name: 'blinky',
+                    x: 14,
+                    y: 11,
+                    direction: 'left',
+                    color: GHOST_COLORS.blinky,
+                    state: 'scatter',
+                    moveProgress: 0,
+                    speed: 0.8,
+                    scatterTarget: { x: 25, y: 0 },
+                    inHouse: false
+                },
+                {
+                    name: 'pinky',
+                    x: 13,
+                    y: 14,
+                    direction: 'up',
+                    color: GHOST_COLORS.pinky,
+                    state: 'scatter',
+                    moveProgress: 0,
+                    speed: 0.75,
+                    scatterTarget: { x: 2, y: 0 },
+                    inHouse: true,
+                    releaseTimer: 0
+                },
+                {
+                    name: 'inky',
+                    x: 14,
+                    y: 14,
+                    direction: 'up',
+                    color: GHOST_COLORS.inky,
+                    state: 'scatter',
+                    moveProgress: 0,
+                    speed: 0.7,
+                    scatterTarget: { x: 27, y: 32 },
+                    inHouse: true,
+                    releaseTimer: 100
+                },
+                {
+                    name: 'clyde',
+                    x: 15,
+                    y: 14,
+                    direction: 'up',
+                    color: GHOST_COLORS.clyde,
+                    state: 'scatter',
+                    moveProgress: 0,
+                    speed: 0.65,
+                    scatterTarget: { x: 0, y: 32 },
+                    inHouse: true,
+                    releaseTimer: 200
+                }
+            ];
+        }
+
+        function updateUI() {
+            scoreDisplay.textContent = gameState.score;
+            let hearts = '';
+            for (let i = 0; i < gameState.lives; i++) hearts += '❤️';
+            livesDisplay.textContent = hearts || '💀';
+        }
+
+        // Check if position is valid (not a wall)
+        function isValidMove(x, y) {
+            const col = Math.floor(x);
+            const row = Math.floor(y);
+
+            // Handle tunnel wrapping
+            if (col < 0 || col >= COLS) return true;
+            if (row < 0 || row >= ROWS) return false;
+
+            return gameMap[row][col] !== 1;
+        }
+
+        function canMoveInDirection(x, y, direction) {
+            const dir = DIRECTIONS[direction];
+            const newX = x + dir.x;
+            const newY = y + dir.y;
+            return isValidMove(newX, newY);
+        }
+
+        // Get valid directions for a ghost
+        function getValidDirections(x, y, currentDir) {
+            const validDirs = [];
+            for (let dir in DIRECTIONS) {
+                if (dir === OPPOSITE_DIR[currentDir]) continue;
+                if (canMoveInDirection(Math.floor(x), Math.floor(y), dir)) {
+                    validDirs.push(dir);
+                }
+            }
+            if (validDirs.length === 0) {
+                validDirs.push(OPPOSITE_DIR[currentDir]);
+            }
+            return validDirs;
+        }
+
+        // Distance calculation
+        function distance(x1, y1, x2, y2) {
+            return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+        }
+
+        // Ghost AI - Get target based on ghost type and state
+        function getGhostTarget(ghost) {
+            if (ghost.state === 'frightened') {
+                // Random movement when frightened
+                return { x: Math.random() * COLS, y: Math.random() * ROWS };
+            }
+
+            if (ghost.state === 'scatter') {
+                return ghost.scatterTarget;
+            }
+
+            // Chase mode
+            switch (ghost.name) {
+                case 'blinky':
+                    // Direct chase - targets Pac-Man directly
+                    return { x: pacman.x, y: pacman.y };
+
+                case 'pinky':
+                    // Ambusher - targets 4 tiles ahead of Pac-Man
+                    const dir = DIRECTIONS[pacman.direction];
+                    return { x: pacman.x + dir.x * 4, y: pacman.y + dir.y * 4 };
+
+                case 'inky':
+                    // Unpredictable - uses Blinky's position and Pac-Man
+                    const blinky = ghosts.find(g => g.name === 'blinky');
+                    const pacDir = DIRECTIONS[pacman.direction];
+                    const aheadX = pacman.x + pacDir.x * 2;
+                    const aheadY = pacman.y + pacDir.y * 2;
+                    return {
+                        x: aheadX + (aheadX - blinky.x),
+                        y: aheadY + (aheadY - blinky.y)
+                    };
+
+                case 'clyde':
+                    // Shy - chases when far, scatters when close
+                    const dist = distance(ghost.x, ghost.y, pacman.x, pacman.y);
+                    if (dist > 8) {
+                        return { x: pacman.x, y: pacman.y };
+                    }
+                    return ghost.scatterTarget;
+
+                default:
+                    return { x: pacman.x, y: pacman.y };
+            }
+        }
+
+        // Choose best direction for ghost
+        function chooseGhostDirection(ghost) {
+            const target = getGhostTarget(ghost);
+            const validDirs = getValidDirections(ghost.x, ghost.y, ghost.direction);
+
+            let bestDir = validDirs[0];
+            let bestDist = Infinity;
+
+            for (let dir of validDirs) {
+                const d = DIRECTIONS[dir];
+                const newX = ghost.x + d.x;
+                const newY = ghost.y + d.y;
+                const dist = distance(newX, newY, target.x, target.y);
+
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestDir = dir;
+                }
+            }
+
+            return bestDir;
+        }
+
+        // Update ghost positions
+        function updateGhosts(deltaTime) {
+            for (let ghost of ghosts) {
+                // Handle ghost house release
+                if (ghost.inHouse) {
+                    ghost.releaseTimer -= deltaTime;
+                    if (ghost.releaseTimer <= 0) {
+                        ghost.inHouse = false;
+                        ghost.x = 14;
+                        ghost.y = 11;
+                    }
+                    continue;
+                }
+
+                // Update frightened state
+                if (gameState.powerMode && ghost.state !== 'frightened' && ghost.state !== 'eaten') {
+                    ghost.state = 'frightened';
+                    ghost.direction = OPPOSITE_DIR[ghost.direction];
+                } else if (!gameState.powerMode && ghost.state === 'frightened') {
+                    ghost.state = 'chase';
+                }
+
+                // Update state timer (alternate between scatter and chase)
+                ghost.moveProgress += (ghost.state === 'frightened' ? ghost.speed * 0.5 : ghost.speed) * deltaTime * 0.1;
+
+                if (ghost.moveProgress >= 1) {
+                    ghost.moveProgress = 0;
+
+                    // Choose new direction at intersections
+                    ghost.direction = chooseGhostDirection(ghost);
+
+                    const dir = DIRECTIONS[ghost.direction];
+                    ghost.x += dir.x;
+                    ghost.y += dir.y;
+
+                    // Tunnel wrapping
+                    if (ghost.x < -1) ghost.x = COLS;
+                    if (ghost.x > COLS) ghost.x = -1;
+                }
+            }
+        }
+
+        // Update Pac-Man
+        function updatePacman(deltaTime) {
+            // Try to change direction if requested
+            if (pacman.nextDirection !== pacman.direction) {
+                if (canMoveInDirection(Math.floor(pacman.x), Math.floor(pacman.y), pacman.nextDirection)) {
+                    pacman.direction = pacman.nextDirection;
+                }
+            }
+
+            // Move in current direction
+            if (canMoveInDirection(Math.floor(pacman.x), Math.floor(pacman.y), pacman.direction)) {
+                const dir = DIRECTIONS[pacman.direction];
+                pacman.moveProgress += pacman.speed * deltaTime * 0.15;
+
+                if (pacman.moveProgress >= 1) {
+                    pacman.moveProgress = 0;
+                    pacman.x += dir.x;
+                    pacman.y += dir.y;
+
+                    // Tunnel wrapping
+                    if (pacman.x < -1) pacman.x = COLS;
+                    if (pacman.x > COLS) pacman.x = -1;
+
+                    // Collect pellets
+                    const col = Math.floor(pacman.x);
+                    const row = Math.floor(pacman.y);
+
+                    if (col >= 0 && col < COLS && row >= 0 && row < ROWS) {
+                        const cell = gameMap[row][col];
+
+                        if (cell === 2) {
+                            gameMap[row][col] = 0;
+                            gameState.score += 10;
+                            gameState.pelletsRemaining--;
+                        } else if (cell === 3) {
+                            gameMap[row][col] = 0;
+                            gameState.score += 50;
+                            gameState.pelletsRemaining--;
+                            activatePowerMode();
+                        }
+                    }
+                }
+            }
+
+            // Animate mouth
+            pacman.mouthAngle = Math.abs(Math.sin(Date.now() * 0.01)) * 0.3;
+        }
+
+        function activatePowerMode() {
+            gameState.powerMode = true;
+            gameState.powerModeTimer = 6000; // 6 seconds
+        }
+
+        // Collision detection
+        function checkCollisions() {
+            for (let ghost of ghosts) {
+                if (ghost.inHouse) continue;
+
+                const dist = distance(pacman.x, pacman.y, ghost.x, ghost.y);
+
+                if (dist < 0.8) {
+                    if (ghost.state === 'frightened') {
+                        // Eat ghost
+                        ghost.state = 'eaten';
+                        ghost.inHouse = true;
+                        ghost.x = 14;
+                        ghost.y = 14;
+                        ghost.releaseTimer = 100;
+                        gameState.score += 200;
+                    } else if (ghost.state !== 'eaten') {
+                        // Pac-Man dies
+                        handleDeath();
+                        return;
+                    }
+                }
+            }
+        }
+
+        function handleDeath() {
+            gameState.lives--;
+            updateUI();
+
+            if (gameState.lives <= 0) {
+                gameOver(false);
+            } else {
+                // Reset positions
+                pacman.x = 14;
+                pacman.y = 23;
+                pacman.direction = 'right';
+                pacman.nextDirection = 'right';
+                pacman.moveProgress = 0;
+
+                initGhosts();
+            }
+        }
+
+        function checkWin() {
+            if (gameState.pelletsRemaining <= 0) {
+                gameOver(true);
+            }
+        }
+
+        function gameOver(won) {
+            gameState.isRunning = false;
+            gameOverTitle.textContent = won ? 'YOU WIN!' : 'GAME OVER';
+            gameOverTitle.style.color = won ? '#00ff00' : '#ff0000';
+            finalScoreDisplay.textContent = gameState.score;
+            gameOverScreen.classList.remove('hidden');
+        }
+
+        // Rendering
+        function drawMap() {
+            for (let row = 0; row < ROWS; row++) {
+                for (let col = 0; col < COLS; col++) {
+                    const cell = gameMap[row][col];
+                    const x = col * CELL_SIZE;
+                    const y = row * CELL_SIZE;
+
+                    if (cell === 1) {
+                        // Wall
+                        ctx.fillStyle = '#2121de';
+                        ctx.fillRect(x, y, CELL_SIZE, CELL_SIZE);
+
+                        // Add inner detail
+                        ctx.fillStyle = '#0000aa';
+                        ctx.fillRect(x + 2, y + 2, CELL_SIZE - 4, CELL_SIZE - 4);
+                    } else if (cell === 2) {
+                        // Pellet
+                        ctx.fillStyle = '#ffb8ae';
+                        ctx.beginPath();
+                        ctx.arc(x + CELL_SIZE / 2, y + CELL_SIZE / 2, 2, 0, Math.PI * 2);
+                        ctx.fill();
+                    } else if (cell === 3) {
+                        // Power pellet
+                        ctx.fillStyle = '#ffb8ae';
+                        ctx.beginPath();
+                        ctx.arc(x + CELL_SIZE / 2, y + CELL_SIZE / 2, 6, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            }
+        }
+
+        function drawPacman() {
+            const x = pacman.x * CELL_SIZE + CELL_SIZE / 2;
+            const y = pacman.y * CELL_SIZE + CELL_SIZE / 2;
+
+            ctx.fillStyle = '#ffff00';
+            ctx.beginPath();
+
+            let startAngle, endAngle;
+            const mouthAngle = pacman.mouthAngle;
+
+            switch (pacman.direction) {
+                case 'right':
+                    startAngle = mouthAngle;
+                    endAngle = Math.PI * 2 - mouthAngle;
+                    break;
+                case 'left':
+                    startAngle = Math.PI + mouthAngle;
+                    endAngle = Math.PI - mouthAngle;
+                    break;
+                case 'up':
+                    startAngle = -Math.PI / 2 + mouthAngle;
+                    endAngle = -Math.PI / 2 - mouthAngle;
+                    break;
+                case 'down':
+                    startAngle = Math.PI / 2 + mouthAngle;
+                    endAngle = Math.PI / 2 - mouthAngle;
+                    break;
+            }
+
+            ctx.arc(x, y, CELL_SIZE / 2 - 1, startAngle, endAngle);
+            ctx.lineTo(x, y);
+            ctx.fill();
+        }
+
+        function drawGhosts() {
+            for (let ghost of ghosts) {
+                if (ghost.inHouse && ghost.state !== 'eaten') {
+                    // Draw in house
+                    const x = ghost.x * CELL_SIZE + CELL_SIZE / 2;
+                    const y = ghost.y * CELL_SIZE + CELL_SIZE / 2;
+                    drawGhostSprite(x, y, ghost);
+                    continue;
+                }
+
+                const x = ghost.x * CELL_SIZE + CELL_SIZE / 2;
+                const y = ghost.y * CELL_SIZE + CELL_SIZE / 2;
+                drawGhostSprite(x, y, ghost);
+            }
+        }
+
+        function drawGhostSprite(x, y, ghost) {
+            let color = ghost.color;
+
+            if (ghost.state === 'frightened') {
+                color = gameState.powerModeTimer < 2000 ?
+                    (Math.floor(Date.now() / 200) % 2 === 0 ? GHOST_SCARED_COLOR : GHOST_SCARED_END_COLOR) :
+                    GHOST_SCARED_COLOR;
+            }
+
+            if (ghost.state === 'eaten') {
+                // Just draw eyes
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(x - 3, y - 2, 3, 0, Math.PI * 2);
+                ctx.arc(x + 3, y - 2, 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#00f';
+                ctx.beginPath();
+                ctx.arc(x - 3, y - 2, 1.5, 0, Math.PI * 2);
+                ctx.arc(x + 3, y - 2, 1.5, 0, Math.PI * 2);
+                ctx.fill();
+                return;
+            }
+
+            // Body
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(x, y - 2, CELL_SIZE / 2 - 1, Math.PI, 0);
+            ctx.lineTo(x + CELL_SIZE / 2 - 1, y + CELL_SIZE / 2 - 2);
+
+            // Wavy bottom
+            for (let i = 0; i < 3; i++) {
+                const waveX = x + CELL_SIZE / 2 - 1 - (i + 1) * (CELL_SIZE / 3);
+                const waveY = y + CELL_SIZE / 2 - 2 + (i % 2 === 0 ? 0 : -4);
+                ctx.lineTo(waveX, waveY);
+            }
+
+            ctx.lineTo(x - CELL_SIZE / 2 + 1, y + CELL_SIZE / 2 - 2);
+            ctx.closePath();
+            ctx.fill();
+
+            // Eyes
+            if (ghost.state !== 'frightened') {
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(x - 3, y - 2, 3, 0, Math.PI * 2);
+                ctx.arc(x + 3, y - 2, 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Pupils look toward Pac-Man
+                const dx = pacman.x - ghost.x;
+                const dy = pacman.y - ghost.y;
+                const angle = Math.atan2(dy, dx);
+
+                ctx.fillStyle = '#00f';
+                ctx.beginPath();
+                ctx.arc(x - 3 + Math.cos(angle) * 1, y - 2 + Math.sin(angle) * 1, 1.5, 0, Math.PI * 2);
+                ctx.arc(x + 3 + Math.cos(angle) * 1, y - 2 + Math.sin(angle) * 1, 1.5, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                // Scared face
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(x - 3, y - 2, 2, 0, Math.PI * 2);
+                ctx.arc(x + 3, y - 2, 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Wavy mouth
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(x - 4, y + 3);
+                for (let i = 0; i < 4; i++) {
+                    ctx.lineTo(x - 4 + i * 2.5, y + 3 + (i % 2 === 0 ? 0 : -2));
+                }
+                ctx.stroke();
+            }
+        }
+
+        function render() {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            drawMap();
+            drawPacman();
+            drawGhosts();
+
+            if (gameState.powerMode) {
+                ctx.fillStyle = '#00ffff';
+                ctx.font = '12px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('POWER MODE!', canvas.width / 2, 20);
+            }
+
+            if (gameState.isPaused) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#ffff00';
+                ctx.font = '24px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('PAUSED', canvas.width / 2, canvas.height / 2);
+            }
+        }
+
+        // Game loop
+        let lastTime = 0;
+        function gameLoop(timestamp) {
+            const deltaTime = timestamp - lastTime;
+            lastTime = timestamp;
+
+            if (gameState.isRunning && !gameState.isPaused) {
+                // Update power mode timer
+                if (gameState.powerMode) {
+                    gameState.powerModeTimer -= deltaTime;
+                    if (gameState.powerModeTimer <= 0) {
+                        gameState.powerMode = false;
+                        gameState.powerModeTimer = 0;
+                    }
+                }
+
+                updatePacman(deltaTime);
+                updateGhosts(deltaTime);
+                checkCollisions();
+                checkWin();
+                updateUI();
+            }
+
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Input handling
+        document.addEventListener('keydown', (e) => {
+            if (!gameState.isRunning) return;
+
+            switch (e.key) {
+                case 'ArrowUp':
+                case 'w':
+                case 'W':
+                    pacman.nextDirection = 'up';
+                    e.preventDefault();
+                    break;
+                case 'ArrowDown':
+                case 's':
+                case 'S':
+                    pacman.nextDirection = 'down';
+                    e.preventDefault();
+                    break;
+                case 'ArrowLeft':
+                case 'a':
+                case 'A':
+                    pacman.nextDirection = 'left';
+                    e.preventDefault();
+                    break;
+                case 'ArrowRight':
+                case 'd':
+                case 'D':
+                    pacman.nextDirection = 'right';
+                    e.preventDefault();
+                    break;
+                case 'p':
+                case 'P':
+                    gameState.isPaused = !gameState.isPaused;
+                    break;
+            }
+        });
+
+        // Button handlers
+        startBtn.addEventListener('click', () => {
+            startScreen.classList.add('hidden');
+            initGame();
+            gameState.isRunning = true;
+        });
+
+        restartBtn.addEventListener('click', () => {
+            gameOverScreen.classList.add('hidden');
+            initGame();
+            gameState.isRunning = true;
+        });
+
+        // Start game loop
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>

@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>物流异常预警监控</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Vue 3 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+
+  <!-- Element Plus -->
+  <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+  <script src="https://unpkg.com/element-plus"></script>
+  <script src="https://unpkg.com/@element-plus/icons-vue"></script>
+
+  <!-- ECharts -->
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+
+  <style>
+    body {
+      background-color: #f3f4f6;
+      font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB',
+        'Microsoft YaHei', '微软雅黑', Arial, sans-serif;
+    }
+
+    /* Custom Element Plus variables to match a more modern UI */
+    :root {
+      --el-color-primary: #3b82f6;
+      --el-color-danger: #ef4444;
+      --el-color-warning: #f59e0b;
+      --el-color-success: #10b981;
+    }
+
+    .chart-container {
+      width: 100%;
+      height: 300px;
+    }
+
+    .dashboard-card {
+      transition: all 0.3s;
+    }
+
+    .dashboard-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="min-h-screen p-6">
+    <!-- Header -->
+    <div class="flex justify-between items-center mb-6">
+      <div>
+        <h1 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
+          <el-icon><Warning /></el-icon>
+          物流异常预警监控大盘
+        </h1>
+        <p class="text-gray-500 text-sm mt-1">最后更新时间: {{ currentTime }}</p>
+      </div>
+      <div class="flex items-center gap-4">
+        <el-button type="primary" :icon="Refresh" @click="refreshData" :loading="refreshing">
+          刷新数据
+        </el-button>
+        <el-dropdown trigger="click">
+          <span class="el-dropdown-link flex items-center cursor-pointer text-gray-700 font-medium">
+            <el-avatar :size="32" src="https://cube.elemecdn.com/3/7c/3ea6beec64369c2642b92c6726f1epng.png" class="mr-2" />
+            系统管理员 <el-icon class="ml-1"><ArrowDown /></el-icon>
+          </span>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item>个人中心</el-dropdown-item>
+              <el-dropdown-item>设置</el-dropdown-item>
+              <el-dropdown-item divided>退出登录</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </div>
+    </div>
+
+    <!-- Stats Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
+      <!-- 待处理异常 -->
+      <div class="bg-white rounded-lg p-5 shadow-sm dashboard-card border-l-4 border-red-500">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-sm text-gray-500 font-medium">待处理异常总数</p>
+            <h3 class="text-3xl font-bold text-gray-800 mt-2">{{ stats.pendingTotal }}</h3>
+          </div>
+          <div class="p-3 bg-red-50 rounded-lg text-red-500">
+            <el-icon :size="24"><BellFilled /></el-icon>
+          </div>
+        </div>
+        <div class="mt-4 flex items-center text-sm">
+          <span class="text-red-500 flex items-center font-medium">
+            <el-icon class="mr-1"><Top /></el-icon> {{ stats.pendingGrowth }}%
+          </span>
+          <span class="text-gray-400 ml-2">较昨日</span>
+        </div>
+      </div>
+
+      <!-- 今日新增 -->
+      <div class="bg-white rounded-lg p-5 shadow-sm dashboard-card border-l-4 border-blue-500">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-sm text-gray-500 font-medium">今日新增告警</p>
+            <h3 class="text-3xl font-bold text-gray-800 mt-2">{{ stats.todayNew }}</h3>
+          </div>
+          <div class="p-3 bg-blue-50 rounded-lg text-blue-500">
+            <el-icon :size="24"><WarningFilled /></el-icon>
+          </div>
+        </div>
+        <div class="mt-4 flex items-center text-sm">
+          <span class="text-green-500 flex items-center font-medium">
+            <el-icon class="mr-1"><Bottom /></el-icon> {{ stats.todayNewDrop }}%
+          </span>
+          <span class="text-gray-400 ml-2">较昨日</span>
+        </div>
+      </div>
+
+      <!-- 处理率 -->
+      <div class="bg-white rounded-lg p-5 shadow-sm dashboard-card border-l-4 border-green-500">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-sm text-gray-500 font-medium">今日处理率</p>
+            <h3 class="text-3xl font-bold text-gray-800 mt-2">{{ stats.processRate }}%</h3>
+          </div>
+          <div class="p-3 bg-green-50 rounded-lg text-green-500">
+            <el-icon :size="24"><CircleCheckFilled /></el-icon>
+          </div>
+        </div>
+        <div class="mt-4 w-full bg-gray-200 rounded-full h-1.5">
+          <div class="bg-green-500 h-1.5 rounded-full" :style="{ width: stats.processRate + '%' }"></div>
+        </div>
+      </div>
+
+      <!-- 严重告警 -->
+      <div class="bg-white rounded-lg p-5 shadow-sm dashboard-card border-l-4 border-orange-500">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-sm text-gray-500 font-medium">严重超时告警</p>
+            <h3 class="text-3xl font-bold text-gray-800 mt-2">{{ stats.criticalTimeout }}</h3>
+          </div>
+          <div class="p-3 bg-orange-50 rounded-lg text-orange-500">
+            <el-icon :size="24"><Timer /></el-icon>
+          </div>
+        </div>
+        <div class="mt-4 text-sm text-gray-500">
+          <span class="font-medium text-orange-600">需要立即介入处理</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Charts Row -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+      <!-- 异常类型分布 -->
+      <div class="bg-white rounded-lg shadow-sm p-5 lg:col-span-1">
+        <h3 class="text-lg font-bold text-gray-800 mb-4 flex items-center">
+          <el-icon class="mr-2 text-blue-500"><PieChart /></el-icon>
+          异常类型分布
+        </h3>
+        <div id="typeChart" class="chart-container"></div>
+      </div>
+
+      <!-- 异常趋势分析 -->
+      <div class="bg-white rounded-lg shadow-sm p-5 lg:col-span-2">
+        <div class="flex justify-between items-center mb-4">
+          <h3 class="text-lg font-bold text-gray-800 flex items-center">
+            <el-icon class="mr-2 text-blue-500"><TrendCharts /></el-icon>
+            近7日异常趋势
+          </h3>
+          <el-radio-group v-model="trendTimeRange" size="small">
+            <el-radio-button label="7days">7天</el-radio-button>
+            <el-radio-button label="15days">15天</el-radio-button>
+            <el-radio-button label="30days">30天</el-radio-button>
+          </el-radio-group>
+        </div>
+        <div id="trendChart" class="chart-container"></div>
+      </div>
+    </div>
+
+    <!-- Tickets Management -->
+    <div class="bg-white rounded-lg shadow-sm p-5">
+      <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+        <h3 class="text-lg font-bold text-gray-800 flex items-center">
+          <el-icon class="mr-2 text-blue-500"><List /></el-icon>
+          异常工单管理
+        </h3>
+
+        <!-- Batch Actions -->
+        <div class="flex gap-2" v-if="selectedRows.length > 0">
+          <span class="text-sm text-gray-500 self-center mr-2">已选 {{ selectedRows.length }} 项</span>
+          <el-button type="success" size="small" @click="handleBatchProcess" :icon="Check">批量处理</el-button>
+          <el-button type="warning" size="small" @click="handleBatchAssign" :icon="User">批量指派</el-button>
+        </div>
+      </div>
+
+      <!-- Filter Bar -->
+      <div class="bg-gray-50 p-4 rounded-md mb-4 flex flex-wrap gap-4 items-center">
+        <div class="flex items-center gap-2">
+          <span class="text-sm text-gray-600 font-medium">运单号:</span>
+          <el-input v-model="filters.waybillNo" placeholder="请输入运单号" clearable class="w-48" />
+        </div>
+
+        <div class="flex items-center gap-2">
+          <span class="text-sm text-gray-600 font-medium">异常类型:</span>
+          <el-select v-model="filters.type" placeholder="全部类型" clearable class="w-36">
+            <el-option label="网点滞留" value="滞留" />
+            <el-option label="中转超时" value="超时" />
+            <el-option label="破损/遗失" value="破损" />
+            <el-option label="虚假签收" value="客诉" />
+            <el-option label="地址不详" value="地址" />
+          </el-select>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <span class="text-sm text-gray-600 font-medium">紧急程度:</span>
+          <el-select v-model="filters.severity" placeholder="全部等级" clearable class="w-32">
+            <el-option label="高 (P0)" value="high" />
+            <el-option label="中 (P1)" value="medium" />
+            <el-option label="低 (P2)" value="low" />
+          </el-select>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <span class="text-sm text-gray-600 font-medium">状态:</span>
+          <el-select v-model="filters.status" placeholder="全部状态" clearable class="w-32">
+            <el-option label="待处理" value="pending" />
+            <el-option label="处理中" value="processing" />
+            <el-option label="已解决" value="resolved" />
+          </el-select>
+        </div>
+
+        <div class="flex-grow flex justify-end">
+          <el-button type="primary" @click="handleSearch" :icon="Search">搜索</el-button>
+          <el-button @click="resetFilters" :icon="RefreshLeft">重置</el-button>
+        </div>
+      </div>
+
+      <!-- Table -->
+      <el-table
+        :data="paginatedTickets"
+        style="width: 100%"
+        @selection-change="handleSelectionChange"
+        v-loading="loading"
+        stripe
+        border
+      >
+        <el-table-column type="selection" width="55" align="center" />
+        <el-table-column prop="ticketNo" label="工单编号" width="120" />
+        <el-table-column prop="waybillNo" label="运单号" width="150" />
+
+        <el-table-column prop="type" label="异常类型" width="120">
+          <template #default="scope">
+            <el-tag :type="getTypeTagType(scope.row.type)">{{ scope.row.type }}</el-tag>
+          </template>
+        </el-table-column>
+
+        <el-table-column prop="severity" label="紧急程度" width="100" sortable>
+          <template #default="scope">
+            <div class="flex items-center">
+              <span class="status-dot" :class="getSeverityDotClass(scope.row.severity)"></span>
+              <span :class="getSeverityTextClass(scope.row.severity)">{{ getSeverityText(scope.row.severity) }}</span>
+            </div>
+          </template>
+        </el-table-column>
+
+        <el-table-column prop="desc" label="异常描述" min-width="200" show-overflow-tooltip />
+
+        <el-table-column prop="node" label="发生节点" width="150" />
+
+        <el-table-column prop="time" label="告警时间" width="160" sortable />
+
+        <el-table-column prop="status" label="状态" width="100">
+          <template #default="scope">
+            <el-tag :type="getStatusTagType(scope.row.status)" effect="plain">
+              {{ getStatusText(scope.row.status) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+
+        <el-table-column label="操作" width="180" fixed="right" align="center">
+          <template #default="scope">
+            <el-button link type="primary" size="small" @click="handleProcess(scope.row)">处理</el-button>
+            <el-button link type="info" size="small" @click="viewDetails(scope.row)">详情</el-button>
+            <el-dropdown trigger="click" @command="(cmd) => handleCommand(cmd, scope.row)" class="ml-2">
+              <span class="el-dropdown-link text-blue-500 text-xs cursor-pointer">
+                更多<el-icon class="el-icon--right"><arrow-down /></el-icon>
+              </span>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="assign">转派</el-dropdown-item>
+                  <el-dropdown-item command="escalate" class="text-red-500">升级</el-dropdown-item>
+                  <el-dropdown-item command="ignore">忽略</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <!-- Pagination -->
+      <div class="mt-6 flex justify-end">
+        <el-pagination
+          v-model:current-page="pagination.currentPage"
+          v-model:page-size="pagination.pageSize"
+          :page-sizes="[10, 20, 50, 100]"
+          layout="total, sizes, prev, pager, next, jumper"
+          :total="filteredTickets.length"
+          @size-change="handleSizeChange"
+          @current-change="handleCurrentChange"
+        />
+      </div>
+    </div>
+
+    <!-- Process Dialog -->
+    <el-dialog v-model="processDialogVisible" title="异常工单处理" width="500px">
+      <el-form :model="processForm" label-width="100px" :rules="processRules" ref="processFormRef">
+        <div v-if="processForm.isBatch" class="mb-4 p-3 bg-blue-50 text-blue-700 rounded-md text-sm">
+          <el-icon class="mr-1"><InfoFilled /></el-icon>
+          您正在批量处理 {{ processForm.ids.length }} 个异常工单
+        </div>
+        <div v-else class="mb-4">
+          <div class="text-sm text-gray-600 mb-1"><span class="font-bold text-gray-800">运单号:</span> {{ processForm.waybillNo }}</div>
+          <div class="text-sm text-gray-600"><span class="font-bold text-gray-800">异常类型:</span> {{ processForm.type }}</div>
+        </div>
+
+        <el-form-item label="处理动作" prop="action">
+          <el-radio-group v-model="processForm.action">
+            <el-radio label="resolve">已解决</el-radio>
+            <el-radio label="processing">跟进中</el-radio>
+            <el-radio label="forward">转发网点</el-radio>
+          </el-radio-group>
+        </el-form-item>
+
+        <el-form-item label="处理网点" prop="targetNode" v-if="processForm.action === 'forward'">
+          <el-select v-model="processForm.targetNode" placeholder="请选择目标网点" class="w-full">
+            <el-option label="北京朝阳集散中心" value="BJ-CY" />
+            <el-option label="上海浦东运转中心" value="SH-PD" />
+            <el-option label="广州白云转运中心" value="GZ-BY" />
+            <el-option label="深圳宝安集散点" value="SZ-BA" />
+          </el-select>
+        </el-form-item>
+
+        <el-form-item label="处理备注" prop="remark">
+          <el-input
+            v-model="processForm.remark"
+            type="textarea"
+            :rows="3"
+            placeholder="请输入处理过程和结果说明"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <span class="dialog-footer">
+          <el-button @click="processDialogVisible = false">取消</el-button>
+          <el-button type="primary" @click="submitProcess">确认提交</el-button>
+        </span>
+      </template>
+    </el-dialog>
+  </div>
+
+  <script>
+    const { createApp, ref, reactive, computed, onMounted, onUnmounted, nextTick, markRaw } = Vue;
+    const { ElMessage, ElMessageBox } = ElementPlus;
+
+    // Register Element Plus Icons
+    const icons = ElementPlusIconsVue;
+
+    const app = createApp({
+      setup() {
+        // Mock Data Generation
+        const generateMockTickets = (count) => {
+          const types = ['网点滞留', '中转超时', '破损/遗失', '虚假签收', '地址不详'];
+          const severities = ['high', 'medium', 'low'];
+          const statuses = ['pending', 'processing', 'resolved'];
+          const nodes = ['北京朝阳营业部', '上海青浦转运中心', '广州白云集散点', '深圳龙华营业部', '杭州萧山转运中心', '武汉东西湖集散', '成都双流转运中心'];
+          const cities = ['京', '沪', '粤', '深', '浙', '鄂', '川'];
+
+          const tickets = [];
+          const now = new Date();
+
+          for (let i = 0; i < count; i++) {
+            const timeOffset = Math.floor(Math.random() * 48 * 60 * 60 * 1000); // within last 48 hours
+            const ticketTime = new Date(now - timeOffset);
+
+            // Format time: YYYY-MM-DD HH:mm:ss
+            const formatTime = (date) => {
+              return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}:${String(date.getSeconds()).padStart(2, '0')}`;
+            };
+
+            const prefix = cities[Math.floor(Math.random() * cities.length)];
+            const type = types[Math.floor(Math.random() * types.length)];
+            let severity = 'low';
+
+            // Assign severity based on type mostly
+            if (type === '破损/遗失' || type === '虚假签收') {
+              severity = Math.random() > 0.3 ? 'high' : 'medium';
+            } else if (type === '中转超时') {
+              severity = Math.random() > 0.6 ? 'high' : (Math.random() > 0.3 ? 'medium' : 'low');
+            } else {
+              severity = severities[Math.floor(Math.random() * severities.length)];
+            }
+
+            tickets.push({
+              id: `T${10000 + i}`,
+              ticketNo: `EXC${ticketTime.getFullYear()}${String(ticketTime.getMonth() + 1).padStart(2, '0')}${String(ticketTime.getDate()).padStart(2, '0')}${Math.floor(Math.random() * 9000 + 1000)}`,
+              waybillNo: `SF${Math.floor(Math.random() * 9000000000 + 1000000000)}`,
+              type: type,
+              severity: severity,
+              desc: `${prefix}向${nodes[Math.floor(Math.random() * nodes.length)]}发件发生${type}，请及时核实`,
+              node: nodes[Math.floor(Math.random() * nodes.length)],
+              time: formatTime(ticketTime),
+              status: statuses[Math.floor(Math.random() * statuses.length)]
+            });
+          }
+
+          // Sort by time descending
+          return tickets.sort((a, b) => new Date(b.time) - new Date(a.time));
+        };
+
+        const allTickets = ref(generateMockTickets(150));
+
+        // Stats state
+        const stats = reactive({
+          pendingTotal: computed(() => allTickets.value.filter(t => t.status === 'pending').length),
+          pendingGrowth: 12.5,
+          todayNew: computed(() => {
+            const today = new Date().toISOString().split('T')[0];
+            return allTickets.value.filter(t => t.time.startsWith(today)).length;
+          }),
+          todayNewDrop: 5.2,
+          processRate: 68,
+          criticalTimeout: computed(() => allTickets.value.filter(t => t.severity === 'high' && t.status === 'pending').length)
+        });
+
+        const currentTime = ref('');
+        const updateCurrentTime = () => {
+          const now = new Date();
+          currentTime.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+        };
+
+        // Table & Filtering state
+        const loading = ref(false);
+        const filters = reactive({
+          waybillNo: '',
+          type: '',
+          severity: '',
+          status: ''
+        });
+
+        const pagination = reactive({
+          currentPage: 1,
+          pageSize: 10
+        });
+
+        const selectedRows = ref([]);
+
+        // Computed properties for filtering and pagination
+        const filteredTickets = computed(() => {
+          return allTickets.value.filter(ticket => {
+            const matchWaybill = filters.waybillNo ? ticket.waybillNo.includes(filters.waybillNo) : true;
+            // Support partial matching for types like '破损' matching '破损/遗失'
+            const matchType = filters.type ? ticket.type.includes(filters.type) : true;
+            const matchSeverity = filters.severity ? ticket.severity === filters.severity : true;
+            const matchStatus = filters.status ? ticket.status === filters.status : true;
+            return matchWaybill && matchType && matchSeverity && matchStatus;
+          });
+        });
+
+        const paginatedTickets = computed(() => {
+          const start = (pagination.currentPage - 1) * pagination.pageSize;
+          const end = start + pagination.pageSize;
+          return filteredTickets.value.slice(start, end);
+        });
+
+        // Methods
+        const handleSearch = () => {
+          pagination.currentPage = 1;
+        };
+
+        const resetFilters = () => {
+          filters.waybillNo = '';
+          filters.type = '';
+          filters.severity = '';
+          filters.status = '';
+          handleSearch();
+        };
+
+        const handleSelectionChange = (val) => {
+          selectedRows.value = val;
+        };
+
+        const handleSizeChange = (val) => {
+          pagination.pageSize = val;
+          pagination.currentPage = 1;
+        };
+
+        const handleCurrentChange = (val) => {
+          pagination.currentPage = val;
+        };
+
+        const refreshing = ref(false);
+        const refreshData = () => {
+          refreshing.value = true;
+          loading.value = true;
+
+          setTimeout(() => {
+            // Simulate adding a few new tickets
+            const newTickets = generateMockTickets(3);
+            allTickets.value = [...newTickets, ...allTickets.value];
+            updateCurrentTime();
+            initCharts(); // Re-render charts
+
+            refreshing.value = false;
+            loading.value = false;
+            ElMessage.success('数据已更新');
+          }, 800);
+        };
+
+        // UI Helpers
+        const getTypeTagType = (type) => {
+          if (type.includes('超时') || type.includes('滞留')) return 'warning';
+          if (type.includes('破损') || type.includes('遗失')) return 'danger';
+          if (type.includes('客诉') || type.includes('虚假')) return 'danger';
+          return 'info';
+        };
+
+        const getSeverityText = (sev) => {
+          const map = { 'high': '高 (P0)', 'medium': '中 (P1)', 'low': '低 (P2)' };
+          return map[sev] || sev;
+        };
+
+        const getSeverityDotClass = (sev) => {
+          if (sev === 'high') return 'bg-red-500';
+          if (sev === 'medium') return 'bg-orange-400';
+          return 'bg-blue-400';
+        };
+
+        const getSeverityTextClass = (sev) => {
+          if (sev === 'high') return 'text-red-600 font-bold';
+          if (sev === 'medium') return 'text-orange-500 font-medium';
+          return 'text-blue-500';
+        };
+
+        const getStatusText = (status) => {
+          const map = { 'pending': '待处理', 'processing': '处理中', 'resolved': '已解决' };
+          return map[status] || status;
+        };
+
+        const getStatusTagType = (status) => {
+          if (status === 'pending') return 'danger';
+          if (status === 'processing') return 'warning';
+          if (status === 'resolved') return 'success';
+          return 'info';
+        };
+
+        // Process Dialog State
+        const processDialogVisible = ref(false);
+        const processFormRef = ref(null);
+        const processForm = reactive({
+          isBatch: false,
+          ids: [],
+          waybillNo: '',
+          type: '',
+          action: 'resolve',
+          targetNode: '',
+          remark: ''
+        });
+
+        const processRules = {
+          action: [{ required: true, message: '请选择处理动作', trigger: 'change' }],
+          targetNode: [{ required: true, message: '请选择目标网点', trigger: 'change' }],
+          remark: [{ required: true, message: '请输入处理备注', trigger: 'blur' }]
+        };
+
+        const handleProcess = (row) => {
+          processForm.isBatch = false;
+          processForm.ids = [row.id];
+          processForm.waybillNo = row.waybillNo;
+          processForm.type = row.type;
+          processForm.action = 'resolve';
+          processForm.targetNode = '';
+          processForm.remark = '';
+          processDialogVisible.value = true;
+        };
+
+        const handleBatchProcess = () => {
+          if (selectedRows.value.length === 0) return;
+          processForm.isBatch = true;
+          processForm.ids = selectedRows.value.map(row => row.id);
+          processForm.action = 'resolve';
+          processForm.targetNode = '';
+          processForm.remark = '';
+          processDialogVisible.value = true;
+        };
+
+        const handleBatchAssign = () => {
+          if (selectedRows.value.length === 0) return;
+          ElMessage.success(`成功将 ${selectedRows.value.length} 个工单转派给网点客服专员`);
+          // Update status in local data
+          selectedRows.value.forEach(row => {
+            const ticket = allTickets.value.find(t => t.id === row.id);
+            if (ticket && ticket.status === 'pending') {
+              ticket.status = 'processing';
+            }
+          });
+          appRef.value?.$refs.table?.clearSelection();
+        };
+
+        const submitProcess = () => {
+          processFormRef.value.validate((valid) => {
+            if (valid) {
+              // Update local state to simulate API call
+              processForm.ids.forEach(id => {
+                const ticket = allTickets.value.find(t => t.id === id);
+                if (ticket) {
+                  ticket.status = processForm.action === 'resolve' ? 'resolved' : 'processing';
+                }
+              });
+
+              ElMessage.success(`成功处理 ${processForm.ids.length} 个异常工单`);
+              processDialogVisible.value = false;
+
+              // Clear selection if it was a batch process
+              if (processForm.isBatch) {
+                appRef.value?.$refs.table?.clearSelection();
+              }
+            }
+          });
+        };
+
+        const viewDetails = (row) => {
+          ElMessageBox.alert(
+            `<div class="text-sm">
+              <p class="mb-2"><strong>工单编号：</strong>${row.ticketNo}</p>
+              <p class="mb-2"><strong>运单号：</strong>${row.waybillNo}</p>
+              <p class="mb-2"><strong>异常类型：</strong>${row.type}</p>
+              <p class="mb-2"><strong>发生节点：</strong>${row.node}</p>
+              <p class="mb-2"><strong>告警时间：</strong>${row.time}</p>
+              <p class="mb-2"><strong>异常描述：</strong>${row.desc}</p>
+              <div class="mt-4 p-3 bg-gray-50 rounded">
+                <p class="font-bold mb-1">系统诊断分析：</p>
+                <p class="text-gray-600">该件在【${row.node}】停留时间超过阈值。建议联系网点负责人核实具体情况，可能由于网点爆仓或分拣设备故障导致。</p>
+              </div>
+            </div>`,
+            '异常详情',
+            {
+              dangerouslyUseHTMLString: true,
+              confirmButtonText: '确定'
+            }
+          );
+        };
+
+        const handleCommand = (command, row) => {
+          switch(command) {
+            case 'assign':
+              ElMessage.success(`工单 ${row.ticketNo} 已成功转派`);
+              break;
+            case 'escalate':
+              const ticket = allTickets.value.find(t => t.id === row.id);
+              if (ticket) {
+                ticket.severity = 'high';
+                ElMessage.warning(`工单 ${row.ticketNo} 已升级为紧急(P0)处理级别`);
+              }
+              break;
+            case 'ignore':
+              ElMessageBox.confirm('确认忽略该异常告警？工单将被标记为已解决。', '提示', {
+                type: 'warning'
+              }).then(() => {
+                const t = allTickets.value.find(t => t.id === row.id);
+                if (t) t.status = 'resolved';
+                ElMessage.success('已忽略该告警');
+              }).catch(() => {});
+              break;
+          }
+        };
+
+        // ECharts
+        let typeChartInstance = null;
+        let trendChartInstance = null;
+        const trendTimeRange = ref('7days');
+
+        const initCharts = () => {
+          // Calculate actual data for charts based on allTickets
+          const typeCounts = {
+            '网点滞留': 0, '中转超时': 0, '破损/遗失': 0, '虚假签收': 0, '地址不详': 0
+          };
+
+          allTickets.value.forEach(t => {
+            if (typeCounts[t.type] !== undefined) typeCounts[t.type]++;
+          });
+
+          const typeData = Object.keys(typeCounts).map(key => ({
+            name: key, value: typeCounts[key]
+          }));
+
+          // Type Pie Chart
+          if (!typeChartInstance) {
+            typeChartInstance = echarts.init(document.getElementById('typeChart'));
+          }
+
+          typeChartInstance.setOption({
+            tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+            legend: { top: 'bottom', icon: 'circle', itemWidth: 10, itemHeight: 10 },
+            color: ['#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#10b981'],
+            series: [
+              {
+                type: 'pie',
+                radius: ['40%', '70%'],
+                avoidLabelOverlap: false,
+                itemStyle: {
+                  borderRadius: 10,
+                  borderColor: '#fff',
+                  borderWidth: 2
+                },
+                label: { show: false, position: 'center' },
+                emphasis: {
+                  label: { show: true, fontSize: '18', fontWeight: 'bold' }
+                },
+                labelLine: { show: false },
+                data: typeData
+              }
+            ]
+          });
+
+          // Trend Line Chart
+          if (!trendChartInstance) {
+            trendChartInstance = echarts.init(document.getElementById('trendChart'));
+          }
+
+          // Generate realistic looking trend data
+          const days = trendTimeRange.value === '7days' ? 7 : (trendTimeRange.value === '15days' ? 15 : 30);
+          const dateLabels = [];
+          const totalData = [];
+          const resolvedData = [];
+
+          for (let i = days - 1; i >= 0; i--) {
+            const d = new Date();
+            d.setDate(d.getDate() - i);
+            dateLabels.push(`${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+
+            // Generate some random but realistic looking data
+            const base = 40 + Math.random() * 30;
+            const total = Math.floor(base);
+            const resolved = Math.floor(base * (0.6 + Math.random() * 0.3));
+
+            totalData.push(total);
+            resolvedData.push(resolved);
+          }
+
+          trendChartInstance.setOption({
+            tooltip: { trigger: 'axis' },
+            legend: { data: ['新增异常量', '已处理量'], top: 0, right: 0 },
+            grid: { left: '3%', right: '4%', bottom: '3%', top: '15%', containLabel: true },
+            xAxis: {
+              type: 'category',
+              boundaryGap: false,
+              data: dateLabels,
+              axisLine: { lineStyle: { color: '#e5e7eb' } },
+              axisLabel: { color: '#6b7280' }
+            },
+            yAxis: {
+              type: 'value',
+              splitLine: { lineStyle: { color: '#f3f4f6', type: 'dashed' } },
+              axisLabel: { color: '#6b7280' }
+            },
+            series: [
+              {
+                name: '新增异常量',
+                type: 'line',
+                smooth: true,
+                color: '#ef4444',
+                areaStyle: {
+                  color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                    { offset: 0, color: 'rgba(239, 68, 68, 0.3)' },
+                    { offset: 1, color: 'rgba(239, 68, 68, 0)' }
+                  ])
+                },
+                data: totalData
+              },
+              {
+                name: '已处理量',
+                type: 'line',
+                smooth: true,
+                color: '#10b981',
+                areaStyle: {
+                  color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                    { offset: 0, color: 'rgba(16, 185, 129, 0.3)' },
+                    { offset: 1, color: 'rgba(16, 185, 129, 0)' }
+                  ])
+                },
+                data: resolvedData
+              }
+            ]
+          });
+        };
+
+        const handleResize = () => {
+          if (typeChartInstance) typeChartInstance.resize();
+          if (trendChartInstance) trendChartInstance.resize();
+        };
+
+        Vue.watch(trendTimeRange, () => {
+          initCharts();
+        });
+
+        let timer;
+        onMounted(() => {
+          updateCurrentTime();
+          timer = setInterval(updateCurrentTime, 1000);
+
+          nextTick(() => {
+            initCharts();
+            window.addEventListener('resize', handleResize);
+          });
+        });
+
+        onUnmounted(() => {
+          clearInterval(timer);
+          window.removeEventListener('resize', handleResize);
+          if (typeChartInstance) typeChartInstance.dispose();
+          if (trendChartInstance) trendChartInstance.dispose();
+        });
+
+        const appRef = ref(null);
+
+        return {
+          stats,
+          currentTime,
+          allTickets,
+          filteredTickets,
+          paginatedTickets,
+          loading,
+          filters,
+          pagination,
+          selectedRows,
+          refreshing,
+          trendTimeRange,
+          processDialogVisible,
+          processForm,
+          processFormRef,
+          processRules,
+
+          handleSearch,
+          resetFilters,
+          handleSelectionChange,
+          handleSizeChange,
+          handleCurrentChange,
+          refreshData,
+
+          getTypeTagType,
+          getSeverityText,
+          getSeverityDotClass,
+          getSeverityTextClass,
+          getStatusText,
+          getStatusTagType,
+
+          handleProcess,
+          handleBatchProcess,
+          handleBatchAssign,
+          submitProcess,
+          viewDetails,
+          handleCommand,
+          appRef,
+
+          // Icons export
+          Refresh: markRaw(icons.Refresh),
+          RefreshLeft: markRaw(icons.RefreshLeft),
+          Search: markRaw(icons.Search),
+          Check: markRaw(icons.Check),
+          User: markRaw(icons.User)
+        };
+      }
+    });
+
+    // Register all Element Plus icons globally
+    for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
+      app.component(key, component);
+    }
+
+    app.use(ElementPlus);
+    app.mount('#app');
+  </script>
+</body>
+</html>

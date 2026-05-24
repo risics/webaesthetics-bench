@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VastAPI Buyer - GPU Resource Management</title>
+    <!-- Tailwind CSS for rapid styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 for reactive state management -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- FontAwesome for icons -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: #f3f4f6;
+        }
+        .log-container {
+            font-family: 'Fira Code', 'Courier New', monospace;
+            background: #1e1e1e;
+            color: #d4d4d4;
+        }
+        .modal-bg {
+            background-color: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(2px);
+        }
+        /* Custom scrollbar for logs */
+        .log-container::-webkit-scrollbar {
+            width: 8px;
+        }
+        .log-container::-webkit-scrollbar-track {
+            background: #1e1e1e;
+        }
+        .log-container::-webkit-scrollbar-thumb {
+            background: #555;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div id="app" class="min-h-screen flex flex-col">
+        <!-- Top Navigation -->
+        <nav class="bg-slate-900 text-white p-4 shadow-md flex flex-wrap justify-between items-center gap-4 border-b-4 border-blue-600">
+            <div class="text-2xl font-bold tracking-tight">
+                <i class="fa-solid fa-microchip text-blue-400 mr-2"></i>VastAPI <span class="text-blue-400">Buyer</span>
+            </div>
+            <div class="flex space-x-2">
+                <button @click="currentTab = 'market'" :class="{'bg-slate-700 text-white': currentTab === 'market', 'text-slate-300 hover:bg-slate-800': currentTab !== 'market'}" class="px-5 py-2 rounded-md font-medium transition-colors">
+                    <i class="fa-solid fa-store mr-2"></i>Market
+                </button>
+                <button @click="currentTab = 'instances'" :class="{'bg-slate-700 text-white': currentTab === 'instances', 'text-slate-300 hover:bg-slate-800': currentTab !== 'instances'}" class="px-5 py-2 rounded-md font-medium transition-colors">
+                    <i class="fa-solid fa-server mr-2"></i>Instances
+                    <span v-if="instances.length > 0" class="ml-2 bg-blue-500 text-white text-xs px-2 py-0.5 rounded-full">{{ instances.length }}</span>
+                </button>
+            </div>
+            <div class="bg-slate-800 px-4 py-2 rounded-lg border border-slate-700">
+                <span class="text-slate-400 text-sm mr-2">Balance:</span>
+                <span class="font-bold text-green-400">$124.50</span>
+            </div>
+        </nav>
+
+        <!-- Main Content Area -->
+        <main class="flex-grow p-6 max-w-7xl mx-auto w-full">
+
+            <!-- Tab: Market / Offers -->
+            <div v-if="currentTab === 'market'" class="animate-fade-in">
+                <div class="flex justify-between items-end mb-6">
+                    <h1 class="text-2xl font-bold text-slate-800">Available Compute Offers</h1>
+                </div>
+
+                <!-- Filters -->
+                <div class="mb-8 bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-wrap gap-6 items-end">
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5"><i class="fa-solid fa-filter mr-1"></i> GPU Model</label>
+                        <select v-model="filters.gpu" class="border border-slate-300 rounded-lg p-2.5 w-48 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-slate-50">
+                            <option value="">All GPUs</option>
+                            <option value="RTX 4090">RTX 4090</option>
+                            <option value="RTX 3090">RTX 3090</option>
+                            <option value="A100">A100</option>
+                            <option value="H100">H100</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5"><i class="fa-solid fa-dollar-sign mr-1"></i> Max Price/hr</label>
+                        <input type="number" v-model="filters.maxPrice" step="0.1" class="border border-slate-300 rounded-lg p-2.5 w-32 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50" placeholder="e.g. 2.0">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5"><i class="fa-solid fa-memory mr-1"></i> Min VRAM (GB)</label>
+                        <input type="number" v-model="filters.minVram" class="border border-slate-300 rounded-lg p-2.5 w-32 focus:ring-2 focus:ring-blue-500 outline-none bg-slate-50" placeholder="e.g. 24">
+                    </div>
+                    <button @click="resetFilters" class="text-slate-500 hover:text-blue-600 font-medium px-2 py-2.5 transition-colors">Clear Filters</button>
+                </div>
+
+                <!-- Offers Grid -->
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                    <div v-for="offer in filteredOffers" :key="offer.id" class="bg-white rounded-xl shadow-sm hover:shadow-md transition-shadow border border-slate-200 flex flex-col overflow-hidden">
+                        <div class="p-5 border-b border-slate-100 flex justify-between items-start">
+                            <div>
+                                <h3 class="text-lg font-bold text-slate-800">{{ offer.gpuCount }}x {{ offer.gpuName }}</h3>
+                                <div class="text-sm text-slate-500 flex items-center mt-1">
+                                    <i class="fa-solid fa-globe mr-1"></i> {{ offer.region }}
+                                </div>
+                            </div>
+                            <div class="bg-blue-50 text-blue-700 text-xs font-bold px-2 py-1 rounded">
+                                {{ offer.tflops }} TFLOPS
+                            </div>
+                        </div>
+                        <div class="p-5 flex-grow text-sm space-y-3 text-slate-600">
+                            <div class="flex justify-between items-center"><span class="flex items-center"><i class="fa-solid fa-microchip w-5 text-slate-400"></i> VRAM:</span> <span class="font-semibold text-slate-800">{{ offer.vram }} GB</span></div>
+                            <div class="flex justify-between items-center"><span class="flex items-center"><i class="fa-solid fa-memory w-5 text-slate-400"></i> RAM:</span> <span class="font-semibold text-slate-800">{{ offer.ram }} GB</span></div>
+                            <div class="flex justify-between items-center"><span class="flex items-center"><i class="fa-solid fa-cpu w-5 text-slate-400"></i> vCPUs:</span> <span class="font-semibold text-slate-800">{{ offer.vcpu }}</span></div>
+                            <div class="flex justify-between items-center"><span class="flex items-center"><i class="fa-solid fa-hard-drive w-5 text-slate-400"></i> Storage:</span> <span class="font-semibold text-slate-800">{{ offer.storage }} NVMe</span></div>
+                            <div class="flex justify-between items-center"><span class="flex items-center"><i class="fa-solid fa-network-wired w-5 text-slate-400"></i> Speed:</span> <span class="font-semibold text-slate-800">{{ offer.dlSpeed }} Mbps</span></div>
+                        </div>
+                        <div class="p-5 bg-slate-50 flex justify-between items-center border-t border-slate-100">
+                            <div>
+                                <div class="text-2xl font-black text-slate-800">${{ offer.price.toFixed(3) }}</div>
+                                <div class="text-xs text-slate-500 font-medium">per hour</div>
+                            </div>
+                            <button @click="openConfigModal(offer)" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-6 rounded-lg transition-colors shadow-sm">
+                                Rent
+                            </button>
+                        </div>
+                    </div>
+                    <div v-if="filteredOffers.length === 0" class="col-span-full bg-white p-10 rounded-xl border border-slate-200 text-center text-slate-500 shadow-sm">
+                        <i class="fa-solid fa-search text-4xl mb-3 text-slate-300"></i>
+                        <p class="text-lg">No offers match your current filters.</p>
+                        <button @click="resetFilters" class="mt-4 text-blue-600 hover:underline">Reset Filters</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab: Instances -->
+            <div v-if="currentTab === 'instances'" class="animate-fade-in">
+                <div class="flex justify-between items-end mb-6">
+                    <h1 class="text-2xl font-bold text-slate-800">Your Instances</h1>
+                    <button @click="currentTab = 'market'" class="bg-blue-50 text-blue-600 hover:bg-blue-100 px-4 py-2 rounded-lg font-medium transition-colors text-sm border border-blue-200">
+                        <i class="fa-solid fa-plus mr-1"></i> New Instance
+                    </button>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-slate-200">
+                            <thead class="bg-slate-50">
+                                <tr>
+                                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Instance / Image</th>
+                                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Hardware</th>
+                                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Status</th>
+                                    <th class="px-6 py-4 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Cost</th>
+                                    <th class="px-6 py-4 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200">
+                                <tr v-for="instance in instances" :key="instance.id" class="hover:bg-slate-50 transition-colors">
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <div class="text-sm font-bold text-slate-800 font-mono">{{ instance.id }}</div>
+                                        <div class="text-sm text-slate-500 mt-1"><i class="fa-brands fa-docker mr-1 text-blue-500"></i>{{ instance.image }}</div>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <div class="text-sm font-semibold text-slate-800">{{ instance.gpuCount }}x {{ instance.gpuName }}</div>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap">
+                                        <span class="px-3 py-1 inline-flex text-xs leading-5 font-bold rounded-full border"
+                                            :class="{
+                                                'bg-green-50 text-green-700 border-green-200': instance.status === 'Running',
+                                                'bg-blue-50 text-blue-700 border-blue-200': instance.status === 'Creating',
+                                                'bg-slate-100 text-slate-600 border-slate-200': instance.status === 'Stopped'
+                                            }">
+                                            <i v-if="instance.status === 'Creating'" class="fa-solid fa-circle-notch fa-spin mr-1.5 mt-0.5"></i>
+                                            <i v-if="instance.status === 'Running'" class="fa-solid fa-circle mr-1.5 mt-0.5 text-[8px] text-green-500"></i>
+                                            {{ instance.status }}
+                                        </span>
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-600 font-medium">
+                                        ${{ instance.price.toFixed(3) }}/hr
+                                    </td>
+                                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium space-x-3">
+                                        <button v-if="instance.status === 'Stopped'" @click="startInstance(instance)" class="text-slate-400 hover:text-green-600 transition-colors" title="Start">
+                                            <i class="fa-solid fa-play text-lg"></i>
+                                        </button>
+                                        <button v-if="instance.status === 'Running'" @click="stopInstance(instance)" class="text-slate-400 hover:text-amber-500 transition-colors" title="Stop">
+                                            <i class="fa-solid fa-stop text-lg"></i>
+                                        </button>
+                                        <button @click="openLogs(instance)" class="text-slate-400 hover:text-blue-600 transition-colors" title="View Logs">
+                                            <i class="fa-solid fa-terminal text-lg"></i>
+                                        </button>
+                                        <button @click="destroyInstance(instance)" class="text-slate-400 hover:text-red-600 transition-colors ml-2" title="Destroy">
+                                            <i class="fa-solid fa-trash text-lg"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                                <tr v-if="instances.length === 0">
+                                    <td colspan="5" class="px-6 py-16 text-center">
+                                        <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-slate-100 mb-4">
+                                            <i class="fa-solid fa-server text-2xl text-slate-400"></i>
+                                        </div>
+                                        <h3 class="text-lg font-medium text-slate-900 mb-1">No instances running</h3>
+                                        <p class="text-slate-500">Go to the Market to rent your first GPU instance.</p>
+                                        <button @click="currentTab = 'market'" class="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors">
+                                            Browse Market
+                                        </button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+
+        <!-- Instance Configuration Modal -->
+        <div v-if="showConfigModal" class="fixed inset-0 modal-bg flex items-center justify-center z-50 p-4">
+            <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
+                <div class="px-6 py-5 border-b border-slate-200 flex justify-between items-center bg-white">
+                    <h2 class="text-xl font-bold text-slate-800">Configure Instance</h2>
+                    <button @click="showConfigModal = false" class="text-slate-400 hover:text-slate-700 transition-colors">
+                        <i class="fa-solid fa-times text-xl"></i>
+                    </button>
+                </div>
+
+                <div class="p-6 overflow-y-auto flex-grow space-y-6 bg-slate-50">
+                    <!-- Offer Summary -->
+                    <div class="bg-blue-50 border border-blue-100 p-4 rounded-lg flex justify-between items-center">
+                        <div class="flex items-center">
+                            <div class="bg-blue-100 p-2 rounded mr-3">
+                                <i class="fa-solid fa-microchip text-blue-600"></i>
+                            </div>
+                            <div>
+                                <div class="font-bold text-blue-900">{{ selectedOffer.gpuCount }}x {{ selectedOffer.gpuName }}</div>
+                                <div class="text-xs text-blue-700">{{ selectedOffer.ram }}GB RAM • {{ selectedOffer.vcpu }} vCPUs</div>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <div class="font-black text-blue-900">${{ selectedOffer.price.toFixed(3) }}</div>
+                            <div class="text-xs text-blue-700">/ hour</div>
+                        </div>
+                    </div>
+
+                    <!-- Configuration Form -->
+                    <div class="bg-white p-5 rounded-lg border border-slate-200 space-y-5">
+                        <div>
+                            <label class="block text-sm font-bold text-slate-700 mb-2">Docker Image</label>
+                            <select v-model="configForm.image" class="w-full border border-slate-300 rounded-lg p-3 bg-slate-50 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                                <option value="pytorch/pytorch:latest">PyTorch (latest)</option>
+                                <option value="tensorflow/tensorflow:latest-gpu">TensorFlow (latest-gpu)</option>
+                                <option value="jupyter/datascience-notebook:latest">Jupyter Data Science Notebook</option>
+                                <option value="ubuntu:22.04">Ubuntu 22.04 (Base OS)</option>
+                                <option value="custom">Custom Docker Image...</option>
+                            </select>
+                        </div>
+
+                        <div v-if="configForm.image === 'custom'" class="animate-fade-in">
+                            <label class="block text-sm font-bold text-slate-700 mb-2">Custom Image URL</label>
+                            <input type="text" v-model="configForm.customImage" placeholder="e.g. registry.hub.docker.com/myrepo/myimage:tag" class="w-full border border-slate-300 rounded-lg p-3 bg-slate-50 focus:ring-2 focus:ring-blue-500 outline-none font-mono text-sm">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-bold text-slate-700 mb-2">Disk Space Allocation (GB)</label>
+                            <div class="flex items-center space-x-4">
+                                <input type="range" v-model="configForm.diskSpace" min="10" max="1000" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                                <input type="number" v-model="configForm.diskSpace" min="10" max="1000" class="border border-slate-300 rounded-lg p-2 w-24 text-center font-bold bg-slate-50 focus:ring-2 focus:ring-blue-500 outline-none">
+                            </div>
+                            <p class="text-xs text-slate-500 mt-2">NVMe storage allocated to your container instance.</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-bold text-slate-700 mb-2">On-Start Script <span class="font-normal text-slate-400 text-xs ml-2">(Optional)</span></label>
+                            <textarea v-model="configForm.onStart" rows="4" class="w-full border border-slate-300 rounded-lg p-3 bg-slate-800 text-green-400 font-mono text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="#!/bin/bash&#10;# Enter commands to run on startup...&#10;apt-get update && apt-get install -y git"></textarea>
+                        </div>
+
+                        <div class="flex items-start bg-slate-50 p-3 rounded-lg border border-slate-200">
+                            <div class="flex items-center h-5">
+                                <input type="checkbox" id="ssh" v-model="configForm.enableSsh" class="w-4 h-4 text-blue-600 bg-white border-slate-300 rounded focus:ring-blue-500">
+                            </div>
+                            <div class="ml-3 text-sm">
+                                <label for="ssh" class="font-bold text-slate-700 cursor-pointer">Enable direct SSH access</label>
+                                <p class="text-slate-500 text-xs mt-0.5">Injects your account's public SSH keys into the container.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="px-6 py-5 border-t border-slate-200 bg-white flex justify-end space-x-3">
+                    <button @click="showConfigModal = false" class="px-5 py-2.5 rounded-lg text-slate-600 font-medium hover:bg-slate-100 transition-colors">Cancel</button>
+                    <button @click="createInstance" class="px-6 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-bold shadow-sm transition-colors flex items-center">
+                        <i class="fa-solid fa-rocket mr-2"></i> Deploy Instance
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Logs Terminal Modal -->
+        <div v-if="showLogsModal" class="fixed inset-0 modal-bg flex items-center justify-center z-50 p-4">
+            <div class="bg-slate-900 rounded-xl shadow-2xl w-full max-w-5xl overflow-hidden flex flex-col h-[85vh] border border-slate-700">
+                <div class="px-4 py-3 border-b border-slate-700 flex justify-between items-center bg-slate-800">
+                    <div class="flex items-center text-slate-300">
+                        <i class="fa-solid fa-terminal mr-3 text-blue-400"></i>
+                        <h2 class="font-mono text-sm font-bold">Logs: {{ activeLogInstance?.id }}</h2>
+                        <span class="ml-4 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider"
+                            :class="{
+                                'bg-green-900 text-green-300': activeLogInstance?.status === 'Running',
+                                'bg-blue-900 text-blue-300': activeLogInstance?.status === 'Creating',
+                                'bg-slate-700 text-slate-300': activeLogInstance?.status === 'Stopped'
+                            }">
+                            {{ activeLogInstance?.status }}
+                        </span>
+                    </div>
+                    <div class="space-x-4 flex items-center">
+                        <button @click="fetchLogs" class="text-slate-400 hover:text-white transition-colors text-sm font-medium flex items-center">
+                            <i class="fa-solid fa-sync-alt mr-1.5" :class="{'fa-spin': isFetchingLogs}"></i>Refresh
+                        </button>
+                        <div class="w-px h-4 bg-slate-600"></div>
+                        <button @click="showLogsModal = false" class="text-slate-400 hover:text-white transition-colors">
+                            <i class="fa-solid fa-times text-lg"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="p-4 flex-grow log-container overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed" id="logs-container">
+<template v-if="activeLogs">{{ activeLogs }}</template><template v-else><span class="text-slate-500 italic">Waiting for logs...</span></template></div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const { createApp, ref, computed, watch, nextTick } = Vue;
+
+        // Mock Data for the Market
+        const mockOffers = [
+            { id: 1, gpuCount: 1, gpuName: 'RTX 4090', price: 0.450, vram: 24, ram: 64, vcpu: 8, storage: '256GB', dlSpeed: 1000, region: 'US-East', tflops: 82.6 },
+            { id: 2, gpuCount: 4, gpuName: 'RTX 3090', price: 1.200, vram: 96, ram: 128, vcpu: 32, storage: '1TB', dlSpeed: 2500, region: 'EU-West', tflops: 142.4 },
+            { id: 3, gpuCount: 1, gpuName: 'A100', price: 1.800, vram: 80, ram: 128, vcpu: 16, storage: '500GB', dlSpeed: 4000, region: 'US-West', tflops: 312.0 },
+            { id: 4, gpuCount: 8, gpuName: 'H100', price: 28.500, vram: 640, ram: 1024, vcpu: 128, storage: '4TB', dlSpeed: 10000, region: 'US-Central', tflops: 3180.0 },
+            { id: 5, gpuCount: 2, gpuName: 'RTX 4090', price: 0.880, vram: 48, ram: 64, vcpu: 16, storage: '512GB', dlSpeed: 1000, region: 'Canada', tflops: 165.2 },
+            { id: 6, gpuCount: 1, gpuName: 'RTX 3090', price: 0.280, vram: 24, ram: 32, vcpu: 6, storage: '128GB', dlSpeed: 500, region: 'Asia-South', tflops: 35.6 },
+            { id: 7, gpuCount: 8, gpuName: 'A100', price: 13.500, vram: 640, ram: 1024, vcpu: 96, storage: '2TB', dlSpeed: 8000, region: 'EU-North', tflops: 2496.0 },
+            { id: 8, gpuCount: 1, gpuName: 'H100', price: 3.800, vram: 80, ram: 128, vcpu: 16, storage: '1TB', dlSpeed: 5000, region: 'US-East', tflops: 397.5 },
+        ];
+
+        createApp({
+            setup() {
+                const currentTab = ref('market');
+                const offers = ref(mockOffers);
+
+                // Existing instances
+                const instances = ref([
+                    { id: 'inst_a1b2c3', gpuCount: 1, gpuName: 'RTX 4090', image: 'pytorch/pytorch:latest', status: 'Running', price: 0.450 },
+                    { id: 'inst_x9y8z7', gpuCount: 1, gpuName: 'A100', image: 'ubuntu:22.04', status: 'Stopped', price: 1.800 }
+                ]);
+
+                // Market Filters
+                const filters = ref({
+                    gpu: '',
+                    maxPrice: null,
+                    minVram: null
+                });
+
+                const filteredOffers = computed(() => {
+                    return offers.value.filter(offer => {
+                        if (filters.value.gpu && offer.gpuName !== filters.value.gpu) return false;
+                        if (filters.value.maxPrice && offer.price > parseFloat(filters.value.maxPrice)) return false;
+                        if (filters.value.minVram && offer.vram < parseInt(filters.value.minVram)) return false;
+                        return true;
+                    });
+                });
+
+                const resetFilters = () => {
+                    filters.value = { gpu: '', maxPrice: null, minVram: null };
+                };
+
+                // Configuration Modal State
+                const showConfigModal = ref(false);
+                const selectedOffer = ref(null);
+                const configForm = ref({
+                    image: 'pytorch/pytorch:latest',
+                    customImage: '',
+                    diskSpace: 50,
+                    onStart: '',
+                    enableSsh: true
+                });
+
+                const openConfigModal = (offer) => {
+                    selectedOffer.value = offer;
+                    configForm.value = {
+                        image: 'pytorch/pytorch:latest',
+                        customImage: '',
+                        diskSpace: 50,
+                        onStart: '',
+                        enableSsh: true
+                    };
+                    showConfigModal.value = true;
+                };
+
+                const createInstance = () => {
+                    const finalImage = configForm.value.image === 'custom' ? configForm.value.customImage : configForm.value.image;
+                    const newId = 'inst_' + Math.random().toString(36).substring(2, 8).toLowerCase();
+
+                    const newInstance = {
+                        id: newId,
+                        gpuCount: selectedOffer.value.gpuCount,
+                        gpuName: selectedOffer.value.gpuName,
+                        image: finalImage || 'ubuntu:latest',
+                        status: 'Creating',
+                        price: selectedOffer.value.price
+                    };
+
+                    instances.value.unshift(newInstance);
+                    showConfigModal.value = false;
+                    currentTab.value = 'instances';
+
+                    // Simulate creation lifecycle
+                    setTimeout(() => {
+                        const idx = instances.value.findIndex(i => i.id === newInstance.id);
+                        if (idx !== -1 && instances.value[idx].status === 'Creating') {
+                            instances.value[idx].status = 'Running';
+                        }
+                    }, 4000);
+                };
+
+                // Instance Actions
+                const startInstance = (instance) => {
+                    instance.status = 'Creating';
+                    setTimeout(() => {
+                        if(instance.status === 'Creating') instance.status = 'Running';
+                    }, 2000);
+                };
+
+                const stopInstance = (instance) => {
+                    instance.status = 'Stopped';
+                };
+
+                const destroyInstance = (instance) => {
+                    if (confirm(`WARNING: Are you sure you want to destroy instance ${instance.id}?\n\nAll data stored on this instance will be permanently deleted.`)) {
+                        instances.value = instances.value.filter(i => i.id !== instance.id);
+                        if(activeLogInstance.value && activeLogInstance.value.id === instance.id) {
+                            showLogsModal.value = false;
+                        }
+                    }
+                };
+
+                // Logs Modal State
+                const showLogsModal = ref(false);
+                const activeLogInstance = ref(null);
+                const activeLogs = ref('');
+                const isFetchingLogs = ref(false);
+
+                const getLogTemplate = (instance) => {
+                    return `[INFO] [System] Allocating resources for ${instance.id}...
+[INFO] [Docker] Pulling image ${instance.image}...
+[INFO] [Docker] Image downloaded. Extracting layers...
+[INFO] [Storage] Mounting /workspace volume...
+[INFO] [Hardware] Detecting NVIDIA GPUs...
+[INFO] [Hardware] Found ${instance.gpuCount}x ${instance.gpuName}.
+[INFO] [System] Configuring networking and SSH access...
+[INFO] [System] Container start script executed successfully.
+[INFO] [App] Jupyter Lab running on port 8080 (Token: auto-generated)
+[INFO] [App] SSH Server listening on port 22
+`;
+                };
+
+                const openLogs = (instance) => {
+                    activeLogInstance.value = instance;
+                    activeLogs.value = '';
+                    showLogsModal.value = true;
+                    fetchLogs();
+                };
+
+                const fetchLogs = () => {
+                    if (!activeLogInstance.value) return;
+                    isFetchingLogs.value = true;
+
+                    setTimeout(() => {
+                        let logs = '';
+                        const inst = activeLogInstance.value;
+
+                        if (inst.status === 'Creating') {
+                            logs = `[INFO] [System] Allocating resources for ${inst.id}...\n[INFO] [Docker] Pulling image ${inst.image}...`;
+                        } else if (inst.status === 'Running') {
+                            logs = getLogTemplate(inst);
+                            logs += `[INFO] [System] [${new Date().toISOString()}] Heartbeat OK\n`;
+                            logs += `[INFO] [Monitor] GPU Utilization: ${Math.floor(Math.random() * 30)}% | VRAM: ${Math.floor(Math.random() * 15)}GB used\n`;
+                        } else {
+                            logs = getLogTemplate(inst);
+                            logs += `[WARN] [System] Container received SIGTERM signal.\n`;
+                            logs += `[INFO] [System] Saving state and unmounting volumes...\n`;
+                            logs += `[INFO] [System] Instance stopped successfully.\n`;
+                        }
+
+                        activeLogs.value = logs;
+                        isFetchingLogs.value = false;
+                        scrollToBottom();
+                    }, 500);
+                };
+
+                const scrollToBottom = () => {
+                    nextTick(() => {
+                        const container = document.getElementById('logs-container');
+                        if (container) {
+                            container.scrollTop = container.scrollHeight;
+                        }
+                    });
+                };
+
+                // Auto-refresh logs if modal is open and instance is running
+                setInterval(() => {
+                    if (showLogsModal.value && activeLogInstance.value && (activeLogInstance.value.status === 'Running' || activeLogInstance.value.status === 'Creating')) {
+                        fetchLogs();
+                    }
+                }, 5000);
+
+                return {
+                    currentTab,
+                    filters,
+                    filteredOffers,
+                    resetFilters,
+                    instances,
+                    showConfigModal,
+                    selectedOffer,
+                    configForm,
+                    openConfigModal,
+                    createInstance,
+                    startInstance,
+                    stopInstance,
+                    destroyInstance,
+                    showLogsModal,
+                    activeLogInstance,
+                    activeLogs,
+                    isFetchingLogs,
+                    openLogs,
+                    fetchLogs
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

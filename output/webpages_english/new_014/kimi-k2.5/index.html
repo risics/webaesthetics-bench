@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kanban Board - Ticket Management</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Inter', sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #1a1c2e 0%, #0f0f23 100%);
+            min-height: 100vh;
+        }
+
+        .glass-panel {
+            background: rgba(30, 32, 56, 0.6);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .glass-card {
+            background: rgba(40, 42, 70, 0.8);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .glass-card:hover {
+            transform: translateY(-2px);
+            background: rgba(50, 52, 85, 0.9);
+            border-color: rgba(255, 255, 255, 0.15);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .glass-column {
+            background: rgba(30, 32, 56, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .dragging {
+            opacity: 0.6;
+            transform: scale(0.98) rotate(2deg);
+            cursor: grabbing;
+        }
+
+        .drag-over {
+            background: rgba(99, 102, 241, 0.1);
+            border: 2px dashed rgba(99, 102, 241, 0.4);
+        }
+
+        .column-header {
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.2) 0%, rgba(139, 92, 246, 0.2) 100%);
+        }
+
+        .priority-high {
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+        }
+
+        .priority-medium {
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+        }
+
+        .priority-low {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+        }
+
+        .tag {
+            background: rgba(99, 102, 241, 0.2);
+            border: 1px solid rgba(99, 102, 241, 0.3);
+        }
+
+        .modal-overlay {
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(4px);
+        }
+
+        .modal-content {
+            background: linear-gradient(145deg, #1e2238 0%, #16192a 100%);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .filter-btn {
+            transition: all 0.2s ease;
+        }
+
+        .filter-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+        }
+
+        .filter-btn.active {
+            background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+            box-shadow: 0 4px 15px rgba(99, 102, 241, 0.4);
+        }
+
+        .avatar {
+            background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+        }
+
+        .status-indicator {
+            box-shadow: 0 0 8px currentColor;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .ticket-card {
+            animation: slideIn 0.3s ease-out;
+        }
+
+        .search-input:focus {
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.3);
+        }
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: rgba(30, 32, 56, 0.3);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(99, 102, 241, 0.5);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(99, 102, 241, 0.7);
+        }
+    </style>
+</head>
+<body class="text-gray-200 overflow-x-hidden">
+    <!-- Header -->
+    <header class="glass-panel sticky top-0 z-40 px-6 py-4">
+        <div class="max-w-full mx-auto">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg">
+                        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"></path>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="text-2xl font-bold bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent">
+                            Kanban Board
+                        </h1>
+                        <p class="text-sm text-gray-400">Ticket Management System</p>
+                    </div>
+                </div>
+
+                <!-- Stats -->
+                <div class="flex gap-4 text-sm">
+                    <div class="glass-panel px-4 py-2 rounded-lg">
+                        <span class="text-gray-400">Total:</span>
+                        <span class="font-semibold text-indigo-400 ml-1" id="totalCount">0</span>
+                    </div>
+                    <div class="glass-panel px-4 py-2 rounded-lg">
+                        <span class="text-gray-400">In Progress:</span>
+                        <span class="font-semibold text-amber-400 ml-1" id="inProgressCount">0</span>
+                    </div>
+                    <div class="glass-panel px-4 py-2 rounded-lg">
+                        <span class="text-gray-400">Completed:</span>
+                        <span class="font-semibold text-emerald-400 ml-1" id="completedCount">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filters -->
+            <div class="mt-4 flex flex-wrap gap-3 items-center">
+                <div class="relative">
+                    <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                    </svg>
+                    <input
+                        type="text"
+                        id="searchInput"
+                        placeholder="Search tickets..."
+                        class="search-input glass-panel pl-10 pr-4 py-2 rounded-lg text-sm w-64 focus:outline-none transition-all"
+                    >
+                </div>
+
+                <div class="h-6 w-px bg-gray-600 mx-2"></div>
+
+                <span class="text-sm text-gray-400">Filters:</span>
+
+                <button class="filter-btn px-4 py-2 rounded-lg text-sm glass-panel" data-filter="all">
+                    All
+                </button>
+                <button class="filter-btn px-4 py-2 rounded-lg text-sm glass-panel" data-filter="priority" data-value="High">
+                    High Priority
+                </button>
+                <button class="filter-btn px-4 py-2 rounded-lg text-sm glass-panel" data-filter="priority" data-value="Medium">
+                    Medium Priority
+                </button>
+                <button class="filter-btn px-4 py-2 rounded-lg text-sm glass-panel" data-filter="priority" data-value="Low">
+                    Low Priority
+                </button>
+                <button class="filter-btn px-4 py-2 rounded-lg text-sm glass-panel" data-filter="assignee" data-value="me">
+                    My Tickets
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Kanban Board -->
+    <main class="p-6">
+        <div class="flex gap-6 overflow-x-auto pb-4 min-h-[calc(100vh-200px)]" id="kanbanBoard">
+            <!-- Columns will be generated by JavaScript -->
+        </div>
+    </main>
+
+    <!-- Ticket Detail Modal -->
+    <div id="ticketModal" class="modal-overlay fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+        <div class="modal-content rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto" id="modalContent">
+            <div class="p-6">
+                <div class="flex justify-between items-start mb-6">
+                    <div>
+                        <span id="modalTicketId" class="text-sm text-gray-400 font-mono"></span>
+                        <h2 id="modalTitle" class="text-2xl font-bold text-white mt-1"></h2>
+                    </div>
+                    <button id="closeModal" class="p-2 hover:bg-white/10 rounded-lg transition-colors">
+                        <svg class="w-6 h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="space-y-6">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="glass-panel p-4 rounded-xl">
+                            <span class="text-sm text-gray-400">Status</span>
+                            <div id="modalStatus" class="flex items-center gap-2 mt-1">
+                                <span class="w-2 h-2 rounded-full"></span>
+                                <span class="font-medium"></span>
+                            </div>
+                        </div>
+                        <div class="glass-panel p-4 rounded-xl">
+                            <span class="text-sm text-gray-400">Priority</span>
+                            <div id="modalPriority" class="mt-1">
+                                <span class="px-3 py-1 rounded-full text-sm font-medium"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <span class="text-sm text-gray-400">Description</span>
+                        <p id="modalDescription" class="mt-2 text-gray-300 leading-relaxed"></p>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="glass-panel p-4 rounded-xl">
+                            <span class="text-sm text-gray-400">Assignee</span>
+                            <div id="modalAssignee" class="flex items-center gap-3 mt-2">
+                                <div class="w-10 h-10 rounded-full avatar flex items-center justify-center text-white font-semibold"></div>
+                                <span class="font-medium"></span>
+                            </div>
+                        </div>
+                        <div class="glass-panel p-4 rounded-xl">
+                            <span class="text-sm text-gray-400">Due Date</span>
+                            <div id="modalDueDate" class="flex items-center gap-2 mt-2">
+                                <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                                </svg>
+                                <span class="font-medium"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <span class="text-sm text-gray-400">Tags</span>
+                        <div id="modalTags" class="flex flex-wrap gap-2 mt-2"></div>
+                    </div>
+
+                    <div class="glass-panel p-4 rounded-xl">
+                        <span class="text-sm text-gray-400">Activity</span>
+                        <div class="mt-3 space-y-3">
+                            <div class="flex items-start gap-3">
+                                <div class="w-8 h-8 rounded-full avatar flex items-center justify-center text-white text-sm font-semibold flex-shrink-0">JD</div>
+                                <div>
+                                    <p class="text-sm"><span class="font-medium">John Doe</span> created this ticket</p>
+                                    <p class="text-xs text-gray-500 mt-0.5">2 days ago</p>
+                                </div>
+                            </div>
+                            <div class="flex items-start gap-3">
+                                <div class="w-8 h-8 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white text-sm font-semibold flex-shrink-0">SM</div>
+                                <div>
+                                    <p class="text-sm"><span class="font-medium">Sarah Miller</span> moved to In Progress</p>
+                                    <p class="text-xs text-gray-500 mt-0.5">1 day ago</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex gap-3 mt-6">
+                    <button class="flex-1 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white py-3 rounded-xl font-medium transition-all transform hover:scale-[1.02]">
+                        Edit Ticket
+                    </button>
+                    <button class="px-6 py-3 glass-panel rounded-xl font-medium hover:bg-white/10 transition-colors">
+                        Archive
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Sample ticket data
+        const tickets = [
+            {
+                id: 'TKT-001',
+                title: 'Fix authentication bug in login flow',
+                status: 'backlog',
+                priority: 'High',
+                assignee: 'John Doe',
+                avatar: 'JD',
+                dueDate: '2024-01-20',
+                tags: ['bug', 'auth', 'urgent'],
+                description: 'Users are reporting intermittent login failures when using SSO. The issue appears to be related to token expiration handling. Need to investigate and implement a fix for the refresh token logic.'
+            },
+            {
+                id: 'TKT-002',
+                title: 'Design new dashboard layout',
+                status: 'todo',
+                priority: 'Medium',
+                assignee: 'Sarah Miller',
+                avatar: 'SM',
+                dueDate: '2024-01-25',
+                tags: ['design', 'ui', 'dashboard'],
+                description: 'Create a modern, responsive dashboard layout that improves data visualization. Include widgets for key metrics, recent activity feed, and quick action buttons. Consider dark mode support.'
+            },
+            {
+                id: 'TKT-003',
+                title: 'Implement user profile settings',
+                status: 'in-progress',
+                priority: 'Medium',
+                assignee: 'Mike Johnson',
+                avatar: 'MJ',
+                dueDate: '2024-01-18',
+                tags: ['feature', 'profile', 'settings'],
+                description: 'Build a comprehensive user profile settings page where users can update their information, change passwords, manage notifications, and configure privacy settings.'
+            },
+            {
+                id: 'TKT-004',
+                title: 'Optimize database queries',
+                status: 'review',
+                priority: 'High',
+                assignee: 'Emily Chen',
+                avatar: 'EC',
+                dueDate: '2024-01-15',
+                tags: ['performance', 'database', 'optimization'],
+                description: 'Several API endpoints are experiencing slow response times due to inefficient database queries. Profile and optimize the top 10 slowest queries to improve overall system performance.'
+            },
+            {
+                id: 'TKT-005',
+                title: 'Update documentation for API v2',
+                status: 'done',
+                priority: 'Low',
+                assignee: 'Alex Turner',
+                avatar: 'AT',
+                dueDate: '2024-01-10',
+                tags: ['docs', 'api', 'documentation'],
+                description: 'Comprehensive update of API documentation to reflect v2 changes. Include new endpoints, updated request/response formats, and code examples in multiple languages.'
+            },
+            {
+                id: 'TKT-006',
+                title: 'Add export functionality to reports',
+                status: 'backlog',
+                priority: 'Medium',
+                assignee: 'John Doe',
+                avatar: 'JD',
+                dueDate: '2024-01-30',
+                tags: ['feature', 'reports', 'export'],
+                description: 'Implement export functionality allowing users to download reports in PDF, Excel, and CSV formats. Include filtering options and scheduled exports.'
+            },
+            {
+                id: 'TKT-007',
+                title: 'Fix mobile navigation menu',
+                status: 'todo',
+                priority: 'High',
+                assignee: 'Sarah Miller',
+                avatar: 'SM',
+                dueDate: '2024-01-16',
+                tags: ['bug', 'mobile', 'ui'],
+                description: 'Mobile navigation menu is not responding correctly on iOS devices. The hamburger menu fails to open on tap events. Investigate and fix the touch event handling.'
+            },
+            {
+                id: 'TKT-008',
+                title: 'Implement real-time notifications',
+                status: 'in-progress',
+                priority: 'High',
+                assignee: 'Mike Johnson',
+                avatar: 'MJ',
+                dueDate: '2024-01-22',
+                tags: ['feature', 'notifications', 'real-time'],
+                description: 'Build a real-time notification system using WebSockets. Users should receive instant notifications for ticket updates, mentions, and system alerts. Include notification preferences.'
+            },
+            {
+                id: 'TKT-009',
+                title: 'Security audit for payment module',
+                status: 'review',
+                priority: 'High',
+                assignee: 'Emily Chen',
+                avatar: 'EC',
+                dueDate: '2024-01-14',
+                tags: ['security', 'audit', 'payment'],
+                description: 'Conduct a comprehensive security audit of the payment processing module. Check for vulnerabilities, ensure PCI compliance, and review encryption practices.'
+            },
+            {
+                id: 'TKT-010',
+                title: 'Create onboarding tutorial',
+                status: 'done',
+                priority: 'Low',
+                assignee: 'Alex Turner',
+                avatar: 'AT',
+                dueDate: '2024-01-08',
+                tags: ['ux', 'onboarding', 'tutorial'],
+                description: 'Design and implement an interactive onboarding tutorial for new users. Include tooltips, guided tours, and progress tracking to help users get started quickly.'
+            }
+        ];
+
+        const columns = [
+            { id: 'backlog', name: 'Backlog', color: 'bg-gray-500' },
+            { id: 'todo', name: 'To Do', color: 'bg-blue-500' },
+            { id: 'in-progress', name: 'In Progress', color: 'bg-amber-500' },
+            { id: 'review', name: 'Review', color: 'bg-purple-500' },
+            { id: 'done', name: 'Done', color: 'bg-emerald-500' }
+        ];
+
+        let currentFilter = { type: 'all', value: null };
+        let searchQuery = '';
+        let draggedTicket = null;
+
+        // Initialize board
+        function initBoard() {
+            renderBoard();
+            updateStats();
+            setupEventListeners();
+        }
+
+        // Render kanban board
+        function renderBoard() {
+            const board = document.getElementById('kanbanBoard');
+            board.innerHTML = '';
+
+            columns.forEach(column => {
+                const columnEl = createColumn(column);
+                board.appendChild(columnEl);
+            });
+        }
+
+        // Create column element
+        function createColumn(column) {
+            const columnDiv = document.createElement('div');
+            columnDiv.className = 'glass-column rounded-2xl min-w-[300px] w-[320px] flex flex-col';
+            columnDiv.dataset.status = column.id;
+
+            // Filter tickets for this column
+            const columnTickets = tickets.filter(ticket => {
+                const matchesColumn = ticket.status === column.id;
+                const matchesSearch = searchQuery === '' ||
+                    ticket.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                    ticket.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                    ticket.tags.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase()));
+
+                let matchesFilter = true;
+                if (currentFilter.type === 'priority') {
+                    matchesFilter = ticket.priority === currentFilter.value;
+                } else if (currentFilter.type === 'assignee') {
+                    matchesFilter = ticket.assignee === 'John Doe'; // Simulating "me"
+                }
+
+                return matchesColumn && matchesSearch && matchesFilter;
+            });
+
+            columnDiv.innerHTML = `
+                <div class="column-header px-4 py-3 rounded-t-2xl flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="w-3 h-3 rounded-full ${column.color}"></span>
+                        <span class="font-semibold text-white">${column.name}</span>
+                    </div>
+                    <span class="text-sm text-gray-400 bg-white/10 px-2 py-1 rounded-full">${columnTickets.length}</span>
+                </div>
+                <div class="p-3 flex-1 min-h-[200px] space-y-3 column-dropzone" data-status="${column.id}">
+                    ${columnTickets.map(ticket => createTicketCard(ticket)).join('')}
+                </div>
+            `;
+
+            // Add drag and drop handlers
+            const dropzone = columnDiv.querySelector('.column-dropzone');
+            dropzone.addEventListener('dragover', handleDragOver);
+            dropzone.addEventListener('dragleave', handleDragLeave);
+            dropzone.addEventListener('drop', handleDrop);
+
+            return columnDiv;
+        }
+
+        // Create ticket card HTML
+        function createTicketCard(ticket) {
+            const priorityClass = ticket.priority === 'High' ? 'priority-high' :
+                                  ticket.priority === 'Medium' ? 'priority-medium' : 'priority-low';
+            const priorityText = ticket.priority === 'High' ? 'text-red-400' :
+                                 ticket.priority === 'Medium' ? 'text-amber-400' : 'text-emerald-400';
+
+            return `
+                <div class="glass-card rounded-xl p-4 cursor-pointer ticket-card"
+                     draggable="true"
+                     data-ticket-id="${ticket.id}"
+                     onclick="openTicketModal('${ticket.id}')">
+                    <div class="flex justify-between items-start mb-2">
+                        <span class="text-xs text-gray-400 font-mono">${ticket.id}</span>
+                        <div class="flex items-center gap-1">
+                            <span class="w-2 h-2 rounded-full ${priorityClass}"></span>
+                            <span class="text-xs ${priorityText}">${ticket.priority}</span>
+                        </div>
+                    </div>
+                    <h3 class="font-medium text-white mb-3 line-clamp-2">${ticket.title}</h3>
+                    <div class="flex flex-wrap gap-1 mb-3">
+                        ${ticket.tags.map(tag => `<span class="tag px-2 py-0.5 rounded text-xs text-indigo-300">${tag}</span>`).join('')}
+                    </div>
+                    <div class="flex items-center justify-between pt-2 border-t border-white/10">
+                        <div class="flex items-center gap-2">
+                            <div class="w-7 h-7 rounded-full avatar flex items-center justify-center text-white text-xs font-semibold">
+                                ${ticket.avatar}
+                            </div>
+                            <span class="text-xs text-gray-400">${ticket.assignee.split(' ')[0]}</span>
+                        </div>
+                        <div class="flex items-center gap-1 text-xs text-gray-500">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                            </svg>
+                            <span>${formatDate(ticket.dueDate)}</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Format date
+        function formatDate(dateStr) {
+            const date = new Date(dateStr);
+            const now = new Date();
+            const diff = date - now;
+            const days = Math.ceil(diff / (1000 * 60 * 60 * 24));
+
+            if (days < 0) return 'Overdue';
+            if (days === 0) return 'Today';
+            if (days === 1) return 'Tomorrow';
+            return `${days}d`;
+        }
+
+        // Update statistics
+        function updateStats() {
+            document.getElementById('totalCount').textContent = tickets.length;
+            document.getElementById('inProgressCount').textContent = tickets.filter(t => t.status === 'in-progress').length;
+            document.getElementById('completedCount').textContent = tickets.filter(t => t.status === 'done').length;
+        }
+
+        // Drag and Drop handlers
+        function handleDragStart(e) {
+            draggedTicket = tickets.find(t => t.id === this.dataset.ticketId);
+            this.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', this.dataset.ticketId);
+        }
+
+        function handleDragEnd(e) {
+            this.classList.remove('dragging');
+            document.querySelectorAll('.column-dropzone').forEach(zone => {
+                zone.classList.remove('drag-over');
+            });
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            this.classList.add('drag-over');
+        }
+
+        function handleDragLeave(e) {
+            this.classList.remove('drag-over');
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            this.classList.remove('drag-over');
+
+            const ticketId = e.dataTransfer.getData('text/plain');
+            const newStatus = this.dataset.status;
+
+            const ticket = tickets.find(t => t.id === ticketId);
+            if (ticket && ticket.status !== newStatus) {
+                ticket.status = newStatus;
+                renderBoard();
+                updateStats();
+            }
+        }
+
+        // Setup event listeners
+        function setupEventListeners() {
+            // Search input
+            document.getElementById('searchInput').addEventListener('input', (e) => {
+                searchQuery = e.target.value;
+                renderBoard();
+            });
+
+            // Filter buttons
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    // Toggle active state
+                    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+
+                    const filterType = btn.dataset.filter;
+                    const filterValue = btn.dataset.value;
+
+                    if (currentFilter.type === filterType && currentFilter.value === filterValue) {
+                        // Deactivate if clicking same filter
+                        currentFilter = { type: 'all', value: null };
+                    } else {
+                        btn.classList.add('active');
+                        currentFilter = { type: filterType, value: filterValue };
+                    }
+
+                    renderBoard();
+                });
+            });
+
+            // Close modal
+            document.getElementById('closeModal').addEventListener('click', closeTicketModal);
+            document.getElementById('ticketModal').addEventListener('click', (e) => {
+                if (e.target.id === 'ticketModal') closeTicketModal();
+            });
+
+            // Keyboard shortcuts
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') closeTicketModal();
+            });
+
+            // Setup drag events on ticket cards (will be re-applied after render)
+            setupDragEvents();
+        }
+
+        function setupDragEvents() {
+            document.querySelectorAll('.ticket-card').forEach(card => {
+                card.addEventListener('dragstart', handleDragStart);
+                card.addEventListener('dragend', handleDragEnd);
+            });
+        }
+
+        // Override renderBoard to re-setup drag events
+        const originalRenderBoard = renderBoard;
+        renderBoard = function() {
+            originalRenderBoard();
+            setupDragEvents();
+        };
+
+        // Modal functions
+        function openTicketModal(ticketId) {
+            const ticket = tickets.find(t => t.id === ticketId);
+            if (!ticket) return;
+
+            document.getElementById('modalTicketId').textContent = ticket.id;
+            document.getElementById('modalTitle').textContent = ticket.title;
+            document.getElementById('modalDescription').textContent = ticket.description;
+
+            // Status
+            const statusEl = document.getElementById('modalStatus');
+            const column = columns.find(c => c.id === ticket.status);
+            statusEl.innerHTML = `
+                <span class="w-3 h-3 rounded-full ${column.color} status-indicator"></span>
+                <span class="font-medium capitalize">${column.name}</span>
+            `;
+
+            // Priority
+            const priorityEl = document.getElementById('modalPriority');
+            const priorityClass = ticket.priority === 'High' ? 'priority-high' :
+                                  ticket.priority === 'Medium' ? 'priority-medium' : 'priority-low';
+            priorityEl.innerHTML = `<span class="px-3 py-1 rounded-full text-sm font-medium text-white ${priorityClass}">${ticket.priority}</span>`;
+
+            // Assignee
+            const assigneeEl = document.getElementById('modalAssignee');
+            assigneeEl.innerHTML = `
+                <div class="w-10 h-10 rounded-full avatar flex items-center justify-center text-white font-semibold">${ticket.avatar}</div>
+                <span class="font-medium">${ticket.assignee}</span>
+            `;
+
+            // Due Date
+            const dateEl = document.getElementById('modalDueDate');
+            const date = new Date(ticket.dueDate);
+            const formattedDate = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+            dateEl.innerHTML = `
+                <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                </svg>
+                <span class="font-medium">${formattedDate}</span>
+            `;
+
+            // Tags
+            const tagsEl = document.getElementById('modalTags');
+            tagsEl.innerHTML = ticket.tags.map(tag =>
+                `<span class="tag px-3 py-1 rounded-full text-sm text-indigo-300">${tag}</span>`
+            ).join('');
+
+            // Show modal
+            document.getElementById('ticketModal').classList.remove('hidden');
+            document.getElementById('modalContent').style.animation = 'slideIn 0.3s ease-out';
+        }
+
+        function closeTicketModal() {
+            document.getElementById('ticketModal').classList.add('hidden');
+        }
+
+        // Initialize
+        initBoard();
+    </script>
+</body>
+</html>

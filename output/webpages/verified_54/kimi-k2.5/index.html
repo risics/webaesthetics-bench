@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>虚拟教室协作平台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+        * {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .dark .glass-panel {
+            background: rgba(30, 41, 59, 0.95);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .recording-dot {
+            animation: pulse-record 1.5s ease-in-out infinite;
+        }
+
+        @keyframes pulse-record {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.6; transform: scale(1.1); }
+        }
+
+        .wave-bar {
+            animation: wave 1.2s ease-in-out infinite;
+        }
+
+        .wave-bar:nth-child(2) { animation-delay: 0.1s; }
+        .wave-bar:nth-child(3) { animation-delay: 0.2s; }
+        .wave-bar:nth-child(4) { animation-delay: 0.3s; }
+        .wave-bar:nth-child(5) { animation-delay: 0.4s; }
+
+        @keyframes wave {
+            0%, 100% { height: 4px; }
+            50% { height: 20px; }
+        }
+
+        .message-bubble {
+            animation: slideIn 0.3s ease-out;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .cursor-pointer-tool {
+            cursor: crosshair;
+        }
+
+        .canvas-container {
+            background-image:
+                linear-gradient(rgba(200, 200, 200, 0.1) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(200, 200, 200, 0.1) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        .participant-avatar {
+            transition: all 0.3s ease;
+        }
+
+        .participant-avatar:hover {
+            transform: scale(1.05);
+        }
+
+        .tool-btn {
+            transition: all 0.2s ease;
+        }
+
+        .tool-btn:hover {
+            transform: translateY(-2px);
+        }
+
+        .tool-btn.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .scroll-hide::-webkit-scrollbar {
+            display: none;
+        }
+
+        .scroll-hide {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        .screen-share-active {
+            border: 3px solid #10b981;
+            box-shadow: 0 0 30px rgba(16, 185, 129, 0.3);
+        }
+    </style>
+</head>
+<body class="bg-slate-900 h-screen overflow-hidden text-slate-800">
+    <!-- 顶部导航栏 -->
+    <header class="glass-panel fixed top-0 left-0 right-0 z-50 h-16 px-6 flex items-center justify-between border-b border-slate-200 dark:border-slate-700">
+        <div class="flex items-center gap-4">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center">
+                <i data-lucide="graduation-cap" class="w-6 h-6 text-white"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-lg text-slate-800 dark:text-white">虚拟教室</h1>
+                <p class="text-xs text-slate-500 dark:text-slate-400">数学课 - 微积分基础</p>
+            </div>
+        </div>
+
+        <!-- 录制状态指示器 -->
+        <div class="flex items-center gap-3">
+            <div id="recordingIndicator" class="hidden items-center gap-3 px-4 py-2 rounded-full bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
+                <div class="w-3 h-3 rounded-full bg-red-500 recording-dot"></div>
+                <span class="text-sm font-medium text-red-600 dark:text-red-400">录制中</span>
+                <span id="recordingTime" class="text-sm text-red-500 font-mono">00:00:00</span>
+            </div>
+
+            <button onclick="toggleRecording()" id="recordBtn" class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                <i data-lucide="circle" class="w-5 h-5 text-slate-600 dark:text-slate-400"></i>
+            </button>
+
+            <button class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                <i data-lucide="settings" class="w-5 h-5 text-slate-600 dark:text-slate-400"></i>
+            </button>
+
+            <button onclick="endSession()" class="px-4 py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white text-sm font-medium transition-colors">
+                结束课程
+            </button>
+        </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <main class="pt-16 h-screen flex">
+        <!-- 左侧工具栏 -->
+        <aside class="w-16 glass-panel border-r border-slate-200 dark:border-slate-700 flex flex-col items-center py-4 gap-2">
+            <button onclick="setTool('select')" class="tool-btn active w-12 h-12 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-400" data-tool="select">
+                <i data-lucide="mouse-pointer-2" class="w-5 h-5"></i>
+            </button>
+            <button onclick="setTool('pen')" class="tool-btn w-12 h-12 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-400" data-tool="pen">
+                <i data-lucide="pen-tool" class="w-5 h-5"></i>
+            </button>
+            <button onclick="setTool('eraser')" class="tool-btn w-12 h-12 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-400" data-tool="eraser">
+                <i data-lucide="eraser" class="w-5 h-5"></i>
+            </button>
+            <button onclick="setTool('text')" class="tool-btn w-12 h-12 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-400" data-tool="text">
+                <i data-lucide="type" class="w-5 h-5"></i>
+            </button>
+            <button onclick="setTool('shape')" class="tool-btn w-12 h-12 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-400" data-tool="shape">
+                <i data-lucide="shapes" class="w-5 h-5"></i>
+            </button>
+
+            <div class="flex-1"></div>
+
+            <button onclick="clearCanvas()" class="w-12 h-12 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-400 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-500 transition-colors">
+                <i data-lucide="trash-2" class="w-5 h-5"></i>
+            </button>
+            <button onclick="downloadCanvas()" class="w-12 h-12 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                <i data-lucide="download" class="w-5 h-5"></i>
+            </button>
+        </aside>
+
+        <!-- 中间主区域 -->
+        <section class="flex-1 flex flex-col bg-slate-50 dark:bg-slate-950 relative">
+            <!-- 白板/屏幕共享容器 -->
+            <div id="mainContainer" class="flex-1 relative overflow-hidden m-4 rounded-2xl bg-white dark:bg-slate-800 shadow-lg canvas-container">
+                <!-- 白板画布 -->
+                <canvas id="whiteboard" class="absolute inset-0 cursor-pointer-tool"></canvas>
+
+                <!-- 屏幕共享模拟区域 -->
+                <div id="screenShare" class="hidden absolute inset-0 bg-slate-900 flex flex-col">
+                    <div class="h-8 bg-slate-800 flex items-center px-4 justify-between">
+                        <div class="flex items-center gap-2">
+                            <div class="w-3 h-3 rounded-full bg-red-500"></div>
+                            <div class="w-3 h-3 rounded-full bg-yellow-500"></div>
+                            <div class="w-3 h-3 rounded-full bg-green-500"></div>
+                        </div>
+                        <div class="text-xs text-slate-400">屏幕共享 - 浏览器窗口</div>
+                        <div></div>
+                    </div>
+                    <div class="flex-1 bg-slate-100 dark:bg-slate-900 p-8 overflow-auto">
+                        <div class="max-w-4xl mx-auto bg-white dark:bg-slate-800 rounded-lg shadow-lg p-8">
+                            <h2 class="text-2xl font-bold text-slate-800 dark:text-white mb-4">微积分：导数的定义</h2>
+                            <div class="prose dark:prose-invert max-w-none">
+                                <p class="text-slate-600 dark:text-slate-300 mb-4">
+                                    导数是微积分中的核心概念之一。函数 f(x) 在点 x 处的导数定义为：
+                                </p>
+                                <div class="bg-slate-100 dark:bg-slate-700 p-4 rounded-lg mb-4 text-center">
+                                    <span class="text-lg font-mono text-slate-800 dark:text-white">
+                                        f'(x) = lim(h→0) [f(x+h) - f(x)] / h
+                                    </span>
+                                </div>
+                                <p class="text-slate-600 dark:text-slate-300 mb-4">
+                                    几何上，导数表示函数曲线在某点的切线斜率。
+                                </p>
+                                <div class="grid grid-cols-2 gap-4 mt-6">
+                                    <div class="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-lg">
+                                        <h4 class="font-semibold text-blue-800 dark:text-blue-300 mb-2">基本导数公式</h4>
+                                        <ul class="text-sm text-slate-600 dark:text-slate-400 space-y-1">
+                                            <li>(x^n)' = n·x^(n-1)</li>
+                                            <li>(sin x)' = cos x</li>
+                                            <li>(cos x)' = -sin x</li>
+                                            <li>(e^x)' = e^x</li>
+                                        </ul>
+                                    </div>
+                                    <div class="bg-green-50 dark:bg-green-900/20 p-4 rounded-lg">
+                                        <h4 class="font-semibold text-green-800 dark:text-green-300 mb-2">导数运算法则</h4>
+                                        <ul class="text-sm text-slate-600 dark:text-slate-400 space-y-1">
+                                            <li>(u+v)' = u' + v'</li>
+                                            <li>(uv)' = u'v + uv'</li>
+                                            <li>(u/v)' = (u'v - uv')/v²</li>
+                                            <li>链式法则：(f(g(x)))'</li>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 画布工具选项 -->
+                <div class="absolute top-4 left-4 glass-panel rounded-xl p-2 flex items-center gap-2 shadow-lg">
+                    <div class="flex items-center gap-1 px-2 border-r border-slate-200 dark:border-slate-700">
+                        <button onclick="setColor('#000000')" class="w-6 h-6 rounded-full bg-black border-2 border-transparent hover:scale-110 transition-transform" data-color="#000000"></button>
+                        <button onclick="setColor('#ef4444')" class="w-6 h-6 rounded-full bg-red-500 border-2 border-transparent hover:scale-110 transition-transform" data-color="#ef4444"></button>
+                        <button onclick="setColor('#22c55e')" class="w-6 h-6 rounded-full bg-green-500 border-2 border-transparent hover:scale-110 transition-transform" data-color="#22c55e"></button>
+                        <button onclick="setColor('#3b82f6')" class="w-6 h-6 rounded-full bg-blue-500 border-2 border-transparent hover:scale-110 transition-transform" data-color="#3b82f6"></button>
+                        <button onclick="setColor('#f59e0b')" class="w-6 h-6 rounded-full bg-yellow-500 border-2 border-transparent hover:scale-110 transition-transform" data-color="#f59e0b"></button>
+                    </div>
+                    <input type="range" min="1" max="20" value="3" id="brushSize" class="w-24" onchange="setLineWidth(this.value)">
+                    <span id="brushSizeLabel" class="text-xs text-slate-500 w-6">3px</span>
+                </div>
+
+                <!-- 屏幕共享控制 -->
+                <div class="absolute top-4 right-4 flex gap-2">
+                    <button onclick="toggleScreenShare()" id="screenShareBtn" class="glass-panel px-4 py-2 rounded-xl flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 transition-colors shadow-lg">
+                        <i data-lucide="monitor" class="w-4 h-4"></i>
+                        <span>共享屏幕</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 底部工具栏 -->
+            <div class="glass-panel mx-4 mb-4 rounded-xl p-3 flex items-center justify-between">
+                <div class="flex items-center gap-4">
+                    <button onclick="toggleMute()" id="muteBtn" class="flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+                        <i data-lucide="mic" class="w-4 h-4"></i>
+                        <span class="text-sm">静音</span>
+                    </button>
+                    <button onclick="toggleVideo()" id="videoBtn" class="flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+                        <i data-lucide="video" class="w-4 h-4"></i>
+                        <span class="text-sm">视频</span>
+                    </button>
+                    <button onclick="toggleHand()" id="handBtn" class="flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+                        <i data-lucide="hand" class="w-4 h-4"></i>
+                        <span class="text-sm">举手</span>
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-4">
+                    <button onclick="toggleViewMode()" class="flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+                        <i data-lucide="layout-grid" class="w-4 h-4"></i>
+                        <span class="text-sm">视图</span>
+                    </button>
+                    <button class="flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-500 text-white hover:bg-indigo-600 transition-colors">
+                        <i data-lucide="users" class="w-4 h-4"></i>
+                        <span class="text-sm" id="participantCount">12 人</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 右侧边栏 - 参与者和聊天 -->
+        <aside class="w-80 glass-panel border-l border-slate-200 dark:border-slate-700 flex flex-col">
+            <!-- 标签切换 -->
+            <div class="flex border-b border-slate-200 dark:border-slate-700">
+                <button onclick="switchTab('participants')" id="tab-participants" class="flex-1 py-3 text-sm font-medium text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-500 transition-colors">
+                    参与者
+                </button>
+                <button onclick="switchTab('chat')" id="tab-chat" class="flex-1 py-3 text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 transition-colors">
+                    聊天
+                </button>
+            </div>
+
+            <!-- 参与者列表 -->
+            <div id="participantsPanel" class="flex-1 overflow-y-auto p-4 space-y-3 scroll-hide">
+                <div class="flex items-center gap-3 p-3 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-100 dark:border-indigo-800">
+                    <div class="relative">
+                        <div class="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center text-white font-semibold">
+                            张
+                        </div>
+                        <div class="absolute -bottom-1 -right-1 w-4 h-4 bg-green-500 rounded-full border-2 border-white dark:border-slate-800"></div>
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2">
+                            <span class="font-medium text-slate-800 dark:text-white">张老师</span>
+                            <span class="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-800 text-indigo-600 dark:text-indigo-300 text-xs">主持人</span>
+                        </div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">正在共享屏幕</p>
+                    </div>
+                    <div class="flex items-center gap-1">
+                        <i data-lucide="mic" class="w-4 h-4 text-slate-400"></i>
+                        <i data-lucide="video" class="w-4 h-4 text-slate-400"></i>
+                    </div>
+                </div>
+
+                <div class="space-y-2" id="studentList">
+                    <!-- 动态生成的学生列表 -->
+                </div>
+            </div>
+
+            <!-- 聊天面板 -->
+            <div id="chatPanel" class="hidden flex-1 flex flex-col">
+                <div id="chatMessages" class="flex-1 overflow-y-auto p-4 space-y-3 scroll-hide">
+                    <div class="flex gap-3">
+                        <div class="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center text-white text-sm font-semibold flex-shrink-0">
+                            张
+                        </div>
+                        <div class="flex-1">
+                            <div class="flex items-center gap-2 mb-1">
+                                <span class="text-sm font-medium text-slate-800 dark:text-white">张老师</span>
+                                <span class="text-xs text-slate-400">14:32</span>
+                            </div>
+                            <div class="message-bubble bg-indigo-50 dark:bg-indigo-900/30 text-slate-700 dark:text-slate-200 text-sm p-3 rounded-2xl rounded-tl-md">
+                                同学们好，今天我们来学习导数的基本概念。
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex gap-3">
+                        <div class="w-8 h-8 rounded-full bg-gradient-to-br from-green-400 to-teal-500 flex items-center justify-center text-white text-sm font-semibold flex-shrink-0">
+                            李
+                        </div>
+                        <div class="flex-1">
+                            <div class="flex items-center gap-2 mb-1">
+                                <span class="text-sm font-medium text-slate-800 dark:text-white">李明</span>
+                                <span class="text-xs text-slate-400">14:33</span>
+                            </div>
+                            <div class="message-bubble bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm p-3 rounded-2xl rounded-tl-md border border-slate-200 dark:border-slate-600">
+                                老师，导数和斜率有什么关系呢？
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex gap-3">
+                        <div class="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center text-white text-sm font-semibold flex-shrink-0">
+                            张
+                        </div>
+                        <div class="flex-1">
+                            <div class="flex items-center gap-2 mb-1">
+                                <span class="text-sm font-medium text-slate-800 dark:text-white">张老师</span>
+                                <span class="text-xs text-slate-400">14:35</span>
+                            </div>
+                            <div class="message-bubble bg-indigo-50 dark:bg-indigo-900/30 text-slate-700 dark:text-slate-200 text-sm p-3 rounded-2xl rounded-tl-md">
+                                很好的问题！导数在某一点的几何意义就是函数曲线在该点处的切线斜率。
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-4 border-t border-slate-200 dark:border-slate-700">
+                    <div class="flex gap-2">
+                        <input type="text" id="chatInput" placeholder="输入消息..." class="flex-1 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border-0 focus:ring-2 focus:ring-indigo-500 text-sm text-slate-800 dark:text-white placeholder-slate-400" onkeypress="handleChatKeypress(event)">
+                        <button onclick="sendMessage()" class="p-2 rounded-xl bg-indigo-500 text-white hover:bg-indigo-600 transition-colors">
+                            <i data-lucide="send" class="w-5 h-5"></i>
+                        </button>
+                    </div>
+                    <div class="flex gap-2 mt-2">
+                        <button class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 transition-colors">
+                            <i data-lucide="smile" class="w-4 h-4"></i>
+                        </button>
+                        <button class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 transition-colors">
+                            <i data-lucide="image" class="w-4 h-4"></i>
+                        </button>
+                        <button class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 transition-colors">
+                            <i data-lucide="paperclip" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- 举手动画效果 -->
+    <div id="handRaiseEffect" class="fixed pointer-events-none hidden z-50">
+        <div class="flex items-center gap-2 px-4 py-2 rounded-full bg-yellow-100 dark:bg-yellow-900/30 border border-yellow-300 dark:border-yellow-700 shadow-lg">
+            <i data-lucide="hand" class="w-5 h-5 text-yellow-600 dark:text-yellow-400 animate-bounce"></i>
+            <span class="text-sm font-medium text-yellow-800 dark:text-yellow-200">有人举手</span>
+        </div>
+    </div>
+
+    <script>
+        // 初始化 Lucide 图标
+        lucide.createIcons();
+
+        // ==================== 白板功能 ====================
+        const canvas = document.getElementById('whiteboard');
+        const ctx = canvas.getContext('2d');
+        let isDrawing = false;
+        let currentTool = 'pen';
+        let currentColor = '#000000';
+        let currentLineWidth = 3;
+        let lastX = 0;
+        let lastY = 0;
+
+        // 设置画布大小
+        function resizeCanvas() {
+            const container = document.getElementById('mainContainer');
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            // 恢复画布内容（如果有）
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+        }
+
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // 绘画功能
+        function startDrawing(e) {
+            if (currentTool === 'select') return;
+            isDrawing = true;
+            const rect = canvas.getBoundingClientRect();
+            lastX = e.clientX - rect.left;
+            lastY = e.clientY - rect.top;
+        }
+
+        function draw(e) {
+            if (!isDrawing) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            ctx.beginPath();
+            ctx.moveTo(lastX, lastY);
+            ctx.lineTo(x, y);
+
+            if (currentTool === 'eraser') {
+                ctx.globalCompositeOperation = 'destination-out';
+                ctx.lineWidth = currentLineWidth * 3;
+            } else {
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.strokeStyle = currentColor;
+                ctx.lineWidth = currentLineWidth;
+            }
+
+            ctx.stroke();
+            lastX = x;
+            lastY = y;
+        }
+
+        function stopDrawing() {
+            isDrawing = false;
+            ctx.globalCompositeOperation = 'source-over';
+        }
+
+        canvas.addEventListener('mousedown', startDrawing);
+        canvas.addEventListener('mousemove', draw);
+        canvas.addEventListener('mouseup', stopDrawing);
+        canvas.addEventListener('mouseout', stopDrawing);
+
+        // 触摸支持
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const mouseEvent = new MouseEvent('mousedown', {
+                clientX: touch.clientX,
+                clientY: touch.clientY
+            });
+            canvas.dispatchEvent(mouseEvent);
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const mouseEvent = new MouseEvent('mousemove', {
+                clientX: touch.clientX,
+                clientY: touch.clientY
+            });
+            canvas.dispatchEvent(mouseEvent);
+        });
+
+        canvas.addEventListener('touchend', () => {
+            const mouseEvent = new MouseEvent('mouseup', {});
+            canvas.dispatchEvent(mouseEvent);
+        });
+
+        // 工具选择
+        function setTool(tool) {
+            currentTool = tool;
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.querySelector(`[data-tool="${tool}"]`).classList.add('active');
+
+            if (tool === 'select') {
+                canvas.classList.remove('cursor-pointer-tool');
+                canvas.style.cursor = 'default';
+            } else {
+                canvas.classList.add('cursor-pointer-tool');
+            }
+        }
+
+        function setColor(color) {
+            currentColor = color;
+            document.querySelectorAll('[data-color]').forEach(btn => {
+                btn.style.borderColor = 'transparent';
+            });
+            document.querySelector(`[data-color="${color}"]`).style.borderColor = color;
+        }
+
+        function setLineWidth(width) {
+            currentLineWidth = width;
+            document.getElementById('brushSizeLabel').textContent = width + 'px';
+        }
+
+        function clearCanvas() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        function downloadCanvas() {
+            const link = document.createElement('a');
+            link.download = '白板-' + new Date().toLocaleDateString() + '.png';
+            link.href = canvas.toDataURL();
+            link.click();
+        }
+
+        // ==================== 屏幕共享 ====================
+        let isScreenSharing = false;
+
+        function toggleScreenShare() {
+            isScreenSharing = !isScreenSharing;
+            const whiteboardEl = document.getElementById('whiteboard');
+            const screenShareEl = document.getElementById('screenShare');
+            const btn = document.getElementById('screenShareBtn');
+
+            if (isScreenSharing) {
+                whiteboardEl.classList.add('hidden');
+                screenShareEl.classList.remove('hidden');
+                btn.classList.add('bg-green-500', 'text-white');
+                btn.classList.remove('text-slate-700', 'dark:text-slate-300');
+                btn.innerHTML = '<i data-lucide="monitor-off" class="w-4 h-4"></i><span>停止共享</span>';
+
+                // 更新主持人状态
+                document.querySelector('.participant-avatar + div p').textContent = '正在共享屏幕';
+            } else {
+                whiteboardEl.classList.remove('hidden');
+                screenShareEl.classList.add('hidden');
+                btn.classList.remove('bg-green-500', 'text-white');
+                btn.classList.add('text-slate-700', 'dark:text-slate-300');
+                btn.innerHTML = '<i data-lucide="monitor" class="w-4 h-4"></i><span>共享屏幕</span>';
+                document.querySelector('.participant-avatar + div p').textContent = '在线';
+            }
+            lucide.createIcons();
+        }
+
+        // ==================== 录制功能 ====================
+        let isRecording = false;
+        let recordingStartTime = null;
+        let recordingTimer = null;
+
+        function toggleRecording() {
+            isRecording = !isRecording;
+            const indicator = document.getElementById('recordingIndicator');
+            const btn = document.getElementById('recordBtn');
+
+            if (isRecording) {
+                indicator.classList.remove('hidden');
+                indicator.classList.add('flex');
+                btn.innerHTML = '<i data-lucide="square" class="w-5 h-5 text-red-500"></i>';
+                recordingStartTime = Date.now();
+                recordingTimer = setInterval(updateRecordingTime, 1000);
+            } else {
+                indicator.classList.add('hidden');
+                indicator.classList.remove('flex');
+                btn.innerHTML = '<i data-lucide="circle" class="w-5 h-5 text-slate-600 dark:text-slate-400"></i>';
+                clearInterval(recordingTimer);
+                document.getElementById('recordingTime').textContent = '00:00:00';
+            }
+            lucide.createIcons();
+        }
+
+        function updateRecordingTime() {
+            const elapsed = Math.floor((Date.now() - recordingStartTime) / 1000);
+            const hours = Math.floor(elapsed / 3600).toString().padStart(2, '0');
+            const minutes = Math.floor((elapsed % 3600) / 60).toString().padStart(2, '0');
+            const seconds = (elapsed % 60).toString().padStart(2, '0');
+            document.getElementById('recordingTime').textContent = `${hours}:${minutes}:${seconds}`;
+        }
+
+        // ==================== 参与者列表 ====================
+        const students = [
+            { name: '李明', avatar: '李', color: 'from-green-400 to-teal-500', status: 'online' },
+            { name: '王芳', avatar: '王', color: 'from-pink-400 to-rose-500', status: 'online' },
+            { name: '陈伟', avatar: '陈', color: 'from-blue-400 to-cyan-500', status: 'muted' },
+            { name: '刘洋', avatar: '刘', color: 'from-orange-400 to-amber-500', status: 'online' },
+            { name: '赵静', avatar: '赵', color: 'from-purple-400 to-violet-500', status: 'video-off' },
+            { name: '孙强', avatar: '孙', color: 'from-emerald-400 to-green-500', status: 'online' },
+            { name: '周婷', avatar: '周', color: 'from-rose-400 to-pink-500', status: 'online' },
+            { name: '吴涛', avatar: '吴', color: 'from-cyan-400 to-blue-500', status: 'muted' },
+            { name: '郑雪', avatar: '郑', color: 'from-amber-400 to-yellow-500', status: 'online' },
+            { name: '黄磊', avatar: '黄', color: 'from-indigo-400 to-purple-500', status: 'online' },
+            { name: '杨帆', avatar: '杨', color: 'from-teal-400 to-emerald-500', status: 'video-off' }
+        ];
+
+        function renderParticipants() {
+            const container = document.getElementById('studentList');
+            container.innerHTML = students.map((student, index) => `
+                <div class="flex items-center gap-3 p-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors participant-item" data-index="${index}">
+                    <div class="relative">
+                        <div class="w-10 h-10 rounded-full bg-gradient-to-br ${student.color} flex items-center justify-center text-white font-semibold participant-avatar cursor-pointer" onclick="showParticipantMenu(${index})">
+                            ${student.avatar}
+                        </div>
+                        <div class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-white dark:border-slate-800 ${
+                            student.status === 'online' ? 'bg-green-500' :
+                            student.status === 'muted' ? 'bg-yellow-500' : 'bg-slate-400'
+                        }"></div>
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2">
+                            <span class="font-medium text-slate-800 dark:text-white">${student.name}</span>
+                        </div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">${
+                            student.status === 'online' ? '在线' :
+                            student.status === 'muted' ? '静音中' : '视频已关闭'
+                        }</p>
+                    </div>
+                    <div class="flex items-center gap-1">
+                        ${student.status === 'muted' ?
+                            '<i data-lucide="mic-off" class="w-4 h-4 text-slate-400"></i>' :
+                            '<i data-lucide="mic" class="w-4 h-4 text-slate-400"></i>'
+                        }
+                        ${student.status === 'video-off' ?
+                            '<i data-lucide="video-off" class="w-4 h-4 text-slate-400"></i>' :
+                            '<i data-lucide="video" class="w-4 h-4 text-slate-400"></i>'
+                        }
+                    </div>
+                </div>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        renderParticipants();
+
+        // ==================== 聊天功能 ====================
+        function switchTab(tab) {
+            const participantsPanel = document.getElementById('participantsPanel');
+            const chatPanel = document.getElementById('chatPanel');
+            const participantsTab = document.getElementById('tab-participants');
+            const chatTab = document.getElementById('tab-chat');
+
+            if (tab === 'participants') {
+                participantsPanel.classList.remove('hidden');
+                chatPanel.classList.add('hidden');
+                participantsTab.classList.add('text-indigo-600', 'dark:text-indigo-400', 'border-b-2', 'border-indigo-500');
+                participantsTab.classList.remove('text-slate-500', 'dark:text-slate-400');
+                chatTab.classList.remove('text-indigo-600', 'dark:text-indigo-400', 'border-b-2', 'border-indigo-500');
+                chatTab.classList.add('text-slate-500', 'dark:text-slate-400');
+            } else {
+                participantsPanel.classList.add('hidden');
+                chatPanel.classList.remove('hidden');
+                chatTab.classList.add('text-indigo-600', 'dark:text-indigo-400', 'border-b-2', 'border-indigo-500');
+                chatTab.classList.remove('text-slate-500', 'dark:text-slate-400');
+                participantsTab.classList.remove('text-indigo-600', 'dark:text-indigo-400', 'border-b-2', 'border-indigo-500');
+                participantsTab.classList.add('text-slate-500', 'dark:text-slate-400');
+            }
+        }
+
+        function handleChatKeypress(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('chatInput');
+            const message = input.value.trim();
+            if (!message) return;
+
+            const chatMessages = document.getElementById('chatMessages');
+            const time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+
+            const messageHTML = `
+                <div class="flex gap-3">
+                    <div class="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center text-white text-sm font-semibold flex-shrink-0">
+                        我
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="text-sm font-medium text-slate-800 dark:text-white">我</span>
+                            <span class="text-xs text-slate-400">${time}</span>
+                        </div>
+                        <div class="message-bubble bg-indigo-500 text-white text-sm p-3 rounded-2xl rounded-tl-md">
+                            ${escapeHtml(message)}
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            chatMessages.insertAdjacentHTML('beforeend', messageHTML);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+            input.value = '';
+
+            // 模拟回复
+            if (Math.random() > 0.5) {
+                setTimeout(() => simulateReply(), 2000 + Math.random() * 3000);
+            }
+        }
+
+        function simulateReply() {
+            const chatMessages = document.getElementById('chatMessages');
+            const time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+            const replies = [
+                { name: '李明', avatar: '李', color: 'from-green-400 to-teal-500', message: '明白了，谢谢老师！' },
+                { name: '王芳', avatar: '王', color: 'from-pink-400 to-rose-500', message: '这个例子很清晰' },
+                { name: '陈伟', avatar: '陈', color: 'from-blue-400 to-cyan-500', message: '能再举一个例子吗？' },
+                { name: '刘洋', avatar: '刘', color: 'from-orange-400 to-amber-500', message: '我理解了' }
+            ];
+            const reply = replies[Math.floor(Math.random() * replies.length)];
+
+            const messageHTML = `
+                <div class="flex gap-3">
+                    <div class="w-8 h-8 rounded-full bg-gradient-to-br ${reply.color} flex items-center justify-center text-white text-sm font-semibold flex-shrink-0">
+                        ${reply.avatar}
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="text-sm font-medium text-slate-800 dark:text-white">${reply.name}</span>
+                            <span class="text-xs text-slate-400">${time}</span>
+                        </div>
+                        <div class="message-bubble bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm p-3 rounded-2xl rounded-tl-md border border-slate-200 dark:border-slate-600">
+                            ${reply.message}
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            chatMessages.insertAdjacentHTML('beforeend', messageHTML);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // ==================== 控制按钮 ====================
+        let isMuted = false;
+        let isVideoOn = true;
+        let isHandRaised = false;
+
+        function toggleMute() {
+            isMuted = !isMuted;
+            const btn = document.getElementById('muteBtn');
+            if (isMuted) {
+                btn.classList.add('bg-red-100', 'dark:bg-red-900/30', 'text-red-600', 'dark:text-red-400');
+                btn.innerHTML = '<i data-lucide="mic-off" class="w-4 h-4"></i><span class="text-sm">取消静音</span>';
+            } else {
+                btn.classList.remove('bg-red-100', 'dark:bg-red-900/30', 'text-red-600', 'dark:text-red-400');
+                btn.innerHTML = '<i data-lucide="mic" class="w-4 h-4"></i><span class="text-sm">静音</span>';
+            }
+            lucide.createIcons();
+        }
+
+        function toggleVideo() {
+            isVideoOn = !isVideoOn;
+            const btn = document.getElementById('videoBtn');
+            if (!isVideoOn) {
+                btn.classList.add('bg-red-100', 'dark:bg-red-900/30', 'text-red-600', 'dark:text-red-400');
+                btn.innerHTML = '<i data-lucide="video-off" class="w-4 h-4"></i><span class="text-sm">开启视频</span>';
+            } else {
+                btn.classList.remove('bg-red-100', 'dark:bg-red-900/30', 'text-red-600', 'dark:text-red-400');
+                btn.innerHTML = '<i data-lucide="video" class="w-4 h-4"></i><span class="text-sm">视频</span>';
+            }
+            lucide.createIcons();
+        }
+
+        function toggleHand() {
+            isHandRaised = !isHandRaised;
+            const btn = document.getElementById('handBtn');
+            if (isHandRaised) {
+                btn.classList.add('bg-yellow-100', 'dark:bg-yellow-900/30', 'text-yellow-600', 'dark:text-yellow-400');
+                showHandRaiseAnimation();
+            } else {
+                btn.classList.remove('bg-yellow-100', 'dark:bg-yellow-900/30', 'text-yellow-600', 'dark:text-yellow-400');
+            }
+        }
+
+        function showHandRaiseAnimation() {
+            const effect = document.getElementById('handRaiseEffect');
+            effect.classList.remove('hidden');
+            effect.style.top = '100px';
+            effect.style.left = '50%';
+            effect.style.transform = 'translateX(-50%)';
+
+            setTimeout(() => {
+                effect.classList.add('hidden');
+            }, 3000);
+        }
+
+        function toggleViewMode() {
+            // 切换视图模式（网格/演示）
+            alert('视图模式切换功能（演示模式/网格模式）');
+        }
+
+        function endSession() {
+            if (confirm('确定要结束课程吗？')) {
+                alert('课程已结束');
+            }
+        }
+
+        // ==================== 模拟动态更新 ====================
+        // 随机更新参与者状态
+        setInterval(() => {
+            const randomIndex = Math.floor(Math.random() * students.length);
+            const statuses = ['online', 'muted', 'video-off'];
+            students[randomIndex].status = statuses[Math.floor(Math.random() * statuses.length)];
+            renderParticipants();
+        }, 10000);
+
+        // 随机生成系统消息
+        setInterval(() => {
+            if (Math.random() > 0.8) {
+                const events = [
+                    { type: 'join', message: '张明 加入了教室' },
+                    { type: 'leave', message: '李华 离开了教室' },
+                    { type: 'hand', message: '有学生举手提问' }
+                ];
+                const event = events[Math.floor(Math.random() * events.length)];
+
+                const chatMessages = document.getElementById('chatMessages');
+                const time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+
+                const messageHTML = `
+                    <div class="flex justify-center my-2">
+                        <span class="text-xs text-slate-400 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-full">${event.message} · ${time}</span>
+                    </div>
+                `;
+
+                chatMessages.insertAdjacentHTML('beforeend', messageHTML);
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+
+                // 更新参与者数量
+                const count = event.type === 'join' ? 13 : (event.type === 'leave' ? 11 : 12);
+                document.getElementById('participantCount').textContent = count + ' 人';
+            }
+        }, 15000);
+    </script>
+</body>
+</html>

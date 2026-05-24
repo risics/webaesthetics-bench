@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>电子合同签署系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans SC', sans-serif;
+            background-color: #f0f4f8;
+            background-image:
+                radial-gradient(at 0% 0%, hsla(213,100%,89%,1) 0, transparent 50%),
+                radial-gradient(at 100% 100%, hsla(200,100%,90%,1) 0, transparent 50%);
+            min-height: 100vh;
+        }
+
+        .contract-text {
+            font-family: 'Noto Serif SC', serif;
+            line-height: 2;
+        }
+
+        /* 手写签名Canvas样式 */
+        #signatureCanvas {
+            cursor: crosshair;
+            touch-action: none;
+        }
+
+        /* 印章动画 */
+        @keyframes stampDrop {
+            0% {
+                transform: translateY(-300px) rotate(-15deg) scale(1.5);
+                opacity: 0;
+            }
+            60% {
+                transform: translateY(10px) rotate(-2deg) scale(0.95);
+                opacity: 1;
+            }
+            80% {
+                transform: translateY(-5px) rotate(1deg) scale(1.02);
+            }
+            100% {
+                transform: translateY(0) rotate(0deg) scale(1);
+            }
+        }
+
+        .stamp-animation {
+            animation: stampDrop 0.6s cubic-bezier(0.68, -0.55, 0.265, 1.55) forwards;
+        }
+
+        /* 印章阴影 */
+        .stamp-shadow {
+            filter: drop-shadow(0 10px 20px rgba(220, 38, 38, 0.3));
+        }
+
+        /* 进度条动画 */
+        .progress-bar {
+            transition: width 0.5s ease;
+        }
+
+        /* 步骤切换动画 */
+        .step-content {
+            animation: fadeIn 0.4s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* 输入框聚焦效果 */
+        .input-focus:focus {
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+        }
+
+        /* 滚动条样式 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* 玻璃拟态效果 */
+        .glass {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+
+        /* 勾选动画 */
+        .check-animation {
+            animation: checkPop 0.3s ease-out;
+        }
+        @keyframes checkPop {
+            0% { transform: scale(0); }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body class="text-slate-800">
+
+    <!-- 主容器 -->
+    <div class="max-w-6xl mx-auto p-4 md:p-8">
+
+        <!-- 顶部标题区 -->
+        <header class="glass rounded-2xl p-6 mb-6 shadow-lg">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-4">
+                    <div class="w-12 h-12 bg-gradient-to-br from-blue-600 to-blue-800 rounded-xl flex items-center justify-center shadow-lg">
+                        <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="text-2xl font-bold text-slate-800">电子合同签署</h1>
+                        <p class="text-slate-500 text-sm">服务协议编号：SA-2024-08923</p>
+                    </div>
+                </div>
+                <div class="hidden md:flex items-center gap-2 text-sm text-slate-500">
+                    <span class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
+                    安全连接
+                </div>
+            </div>
+        </header>
+
+        <!-- 进度条 -->
+        <div class="glass rounded-2xl p-6 mb-6 shadow-lg">
+            <div class="flex justify-between mb-4">
+                <span class="text-sm font-medium text-slate-600">签署进度</span>
+                <span class="text-sm font-bold text-blue-600" id="progressPercent">25%</span>
+            </div>
+            <div class="h-3 bg-slate-200 rounded-full overflow-hidden">
+                <div id="progressBar" class="progress-bar h-full bg-gradient-to-r from-blue-500 to-blue-600 rounded-full" style="width: 25%"></div>
+            </div>
+            <div class="flex justify-between mt-4">
+                <div class="step-indicator flex flex-col items-center" data-step="1">
+                    <div class="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold mb-2 shadow-lg transition-all">1</div>
+                    <span class="text-xs font-medium text-blue-600">阅读条款</span>
+                </div>
+                <div class="step-indicator flex flex-col items-center opacity-50" data-step="2">
+                    <div class="w-10 h-10 rounded-full bg-slate-300 text-slate-600 flex items-center justify-center font-bold mb-2 transition-all">2</div>
+                    <span class="text-xs font-medium text-slate-500">核对信息</span>
+                </div>
+                <div class="step-indicator flex flex-col items-center opacity-50" data-step="3">
+                    <div class="w-10 h-10 rounded-full bg-slate-300 text-slate-600 flex items-center justify-center font-bold mb-2 transition-all">3</div>
+                    <span class="text-xs font-medium text-slate-500">手写签名</span>
+                </div>
+                <div class="step-indicator flex flex-col items-center opacity-50" data-step="4">
+                    <div class="w-10 h-10 rounded-full bg-slate-300 text-slate-600 flex items-center justify-center font-bold mb-2 transition-all">4</div>
+                    <span class="text-xs font-medium text-slate-500">盖章确认</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 主内容区 -->
+        <main class="glass rounded-2xl shadow-lg overflow-hidden">
+
+            <!-- 步骤 1: 阅读条款 -->
+            <div id="step1" class="step-content p-6 md:p-10">
+                <h2 class="text-xl font-bold mb-6 flex items-center gap-2">
+                    <svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path>
+                    </svg>
+                    服务协议条款
+                </h2>
+
+                <div class="relative">
+                    <div id="contractScroll" class="h-96 overflow-y-auto bg-amber-50/50 rounded-xl p-6 border border-amber-100 mb-4 contract-text text-slate-700">
+                        <div class="text-center mb-8">
+                            <h3 class="text-2xl font-bold text-slate-900 mb-2">技术服务合同</h3>
+                            <p class="text-slate-500">合同编号：CT-2024-08923</p>
+                        </div>
+
+                        <div class="mb-6">
+                            <p class="font-bold mb-2">甲方（委托方）：</p>
+                            <p>名称：创新科技有限公司</p>
+                            <p>统一社会信用代码：91350100M0001F1234</p>
+                            <p>地址：北京市海淀区中关村科技园区88号</p>
+                        </div>
+
+                        <div class="mb-6">
+                            <p class="font-bold mb-2">乙方（服务方）：</p>
+                            <p>名称：智慧云服信息技术有限公司</p>
+                            <p>统一社会信用代码：91350100M0001G5678</p>
+                            <p>地址：上海市浦东新区陆家嘴金融中心168号</p>
+                        </div>
+
+                        <div class="mb-6">
+                            <p class="font-bold mb-2">鉴于：</p>
+                            <p class="mb-2">1. 甲方是一家依法设立并有效存续的有限责任公司，具有签订和履行本合同的完全民事行为能力；</p>
+                            <p class="mb-2">2. 乙方是一家专业的信息技术服务提供商，具备提供本合同约定服务的能力和资质；</p>
+                            <p>3. 甲方拟委托乙方提供相关技术服务，乙方愿意接受甲方委托并提供相应服务。</p>
+                        </div>
+
+                        <div class="mb-6">
+                            <p class="font-bold mb-2">第一条 服务内容</p>
+                            <p class="mb-2">1.1 乙方根据甲方的需求，为甲方提供以下技术服务：</p>
+                            <p class="mb-1 ml-4">（1）云平台架构设计与部署；</p>
+                            <p class="mb-1 ml-4">（2）数据安全解决方案实施；</p>
+                            <p class="mb-1 ml-4">（3）系统运维与技术支持服务；</p>
+                            <p class="mb-2 ml-4">（4）技术培训与知识转移。</p>
+                            <p class="mb-2">1.2 服务期限：自合同生效之日起12个月。</p>
+                            <p>1.3 服务地点：甲方指定地点或双方约定的远程服务方式。</p>
+                        </div>
+
+                        <div class="mb-6">
+                            <p class="font-bold mb-2">第二条 服务费用及支付方式</p>
+                            <p class="mb-2">2.1 本合同总金额为人民币伍拾万元整（¥500,000.00）。</p>
+                            <p class="mb-2">2.2 支付方式：</p>
+                            <p class="mb-1 ml-4">（1）合同签订后5个工作日内，甲方向乙方支付合同总额的30%作为预付款；</p>
+                            <p class="mb-1 ml-4">（2）项目验收合格后5个工作日内，甲方向乙方支付合同总额的60%；</p>
+                            <p class="mb-2 ml-4">（3）质保期满后5个工作日内，甲方向乙方支付剩余10%尾款。</p>
+                            <p>2.3 乙方应在收到款项后3个工作日内向甲方开具合法有效的增值税专用发票。</p>
+                        </div>
+
+                        <div class="mb-6">
+                            <p class="font-bold mb-2">第三条 双方权利与义务</p>
+                            <p class="mb-2">3.1 甲方权利与义务：</p>
+                            <p class="mb-1 ml-4">（1）有权要求乙方按约定提供服务；</p>
+                            <p class="mb-1 ml-4">（2）应提供乙方完成服务所需的必要资料和协助；</p>
+                            <p class="mb-2 ml-4">（3）应按约定时间支付服务费用。</p>
+                            <p class="mb-2">3.2 乙方权利与义务：</p>
+                            <p class="mb-1 ml-4">（1）有权按约定收取服务费用；</p>
+                            <p class="mb-1 ml-4">（2）应按约定标准和时间完成服务；</p>
+                            <p class="mb-2 ml-4">（3）应对甲方提供的资料负有保密义务。</p>
+                            <p>3.3 双方应遵守诚实信用原则，全面履行合同义务。</p>
+                        </div>
+
+                        <div class="mb-6">
+                            <p class="font-bold mb-2">第四条 知识产权</p>
+                            <p class="mb-2">4.1 乙方在履行本合同过程中产生的技术成果归甲方所有。</p>
+                            <p class="mb-2">4.2 乙方保证所提供的服务不侵犯任何第三方的知识产权。</p>
+                            <p>4.3 如因乙方服务侵犯第三方知识产权，乙方应承担全部法律责任并赔偿甲方损失。</p>
+                        </div>
+
+                        <div class="mb-6">
+                            <p class="font-bold mb-2">第五条 保密条款</p>
+                            <p class="mb-2">5.1 双方应对在合同履行过程中知悉的对方商业秘密予以保密。</p>
+                            <p class="mb-2">5.2 保密期限：自合同签订之日起至合同终止后3年。</p>
+                            <p>5.3 违反保密义务的一方应向守约方支付违约金人民币拾万元，并赔偿由此造成的全部损失。</p>
+                        </div>
+
+                        <div class="mb-6">
+                            <p class="font-bold mb-2">第六条 违约责任</p>
+                            <p class="mb-2">6.1 甲方逾期支付款项的，每逾期一日按应付款项的万分之五支付违约金。</p>
+                            <p class="mb-2">6.2 乙方逾期交付服务的，每逾期一日按合同总额的万分之五支付违约金。</p>
+                            <p>6.3 任何一方严重违约，守约方有权解除合同并要求赔偿损失。</p>
+                        </div>
+
+                        <div class="mb-6">
+                            <p class="font-bold mb-2">第七条 争议解决</p>
+                            <p class="mb-2">7.1 因本合同引起的或与本合同有关的任何争议，双方应友好协商解决。</p>
+                            <p class="mb-2">7.2 协商不成的，任何一方均可向甲方所在地有管辖权的人民法院提起诉讼。</p>
+                        </div>
+
+                        <div class="mb-6">
+                            <p class="font-bold mb-2">第八条 其他条款</p>
+                            <p class="mb-2">8.1 本合同自双方签字盖章之日起生效。</p>
+                            <p class="mb-2">8.2 本合同一式两份，甲乙双方各执一份，具有同等法律效力。</p>
+                            <p>8.3 本合同未尽事宜，双方可另行签订补充协议。</p>
+                        </div>
+
+                        <div class="mt-8 pt-6 border-t border-slate-300">
+                            <p class="text-center text-slate-500">—— 合同正文结束 ——</p>
+                        </div>
+                    </div>
+
+                    <!-- 滚动提示 -->
+                    <div id="scrollTip" class="absolute bottom-4 left-1/2 transform -translate-x-1/2 bg-white/90 px-4 py-2 rounded-full shadow-lg flex items-center gap-2 text-sm text-slate-600 animate-bounce">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path>
+                        </svg>
+                        请滚动阅读完整条款
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-3 p-4 bg-blue-50 rounded-xl border border-blue-100">
+                    <input type="checkbox" id="agreeTerms" class="w-5 h-5 text-blue-600 rounded focus:ring-blue-500 cursor-pointer">
+                    <label for="agreeTerms" class="text-slate-700 cursor-pointer select-none">
+                        我已完整阅读并同意上述<span class="font-semibold text-blue-600">《技术服务合同》</span>的所有条款
+                    </label>
+                </div>
+            </div>
+
+            <!-- 步骤 2: 核对信息 -->
+            <div id="step2" class="step-content hidden p-6 md:p-10">
+                <h2 class="text-xl font-bold mb-6 flex items-center gap-2">
+                    <svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    关键信息核对
+                </h2>
+
+                <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 flex items-start gap-3">
+                    <svg class="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+                    </svg>
+                    <p class="text-amber-800 text-sm">请仔细核对以下信息，确认无误后继续。如发现错误，请直接修改后保存。</p>
+                </div>
+
+                <div class="grid md:grid-cols-2 gap-6">
+                    <div class="space-y-4">
+                        <h3 class="font-semibold text-slate-700 pb-2 border-b">委托方信息（甲方）</h3>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-600 mb-1">公司名称</label>
+                            <input type="text" id="partyAName" value="创新科技有限公司"
+                                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 input-focus outline-none transition-all">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-600 mb-1">统一社会信用代码</label>
+                            <input type="text" id="partyACode" value="91350100M0001F1234"
+                                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 input-focus outline-none transition-all font-mono">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-600 mb-1">法定代表人</label>
+                            <input type="text" id="partyALegal" value="张明远"
+                                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 input-focus outline-none transition-all">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-600 mb-1">联系电话</label>
+                            <input type="tel" id="partyAPhone" value="13800138000"
+                                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 input-focus outline-none transition-all">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-600 mb-1">电子邮箱</label>
+                            <input type="email" id="partyAEmail" value="zhangmy@innovtech.com"
+                                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 input-focus outline-none transition-all">
+                        </div>
+                    </div>
+
+                    <div class="space-y-4">
+                        <h3 class="font-semibold text-slate-700 pb-2 border-b">项目信息</h3>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-600 mb-1">项目名称</label>
+                            <input type="text" id="projectName" value="企业数字化转型云平台建设项目"
+                                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 input-focus outline-none transition-all">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-600 mb-1">合同金额（元）</label>
+                            <input type="text" id="contractAmount" value="500,000.00"
+                                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 input-focus outline-none transition-all font-mono text-right"
+                                oninput="formatCurrency(this)">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-600 mb-1">签署日期</label>
+                            <input type="date" id="signDate"
+                                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 input-focus outline-none transition-all">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-600 mb-1">服务期限</label>
+                            <div class="flex items-center gap-2">
+                                <input type="number" id="serviceMonths" value="12" min="1"
+                                    class="w-24 px-4 py-2.5 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 input-focus outline-none transition-all text-center">
+                                <span class="text-slate-600">个月</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-6 p-4 bg-slate-50 rounded-xl">
+                    <h4 class="font-semibold text-slate-700 mb-3">信息确认清单</h4>
+                    <div class="space-y-2">
+                        <label class="flex items-center gap-3 cursor-pointer hover:bg-white p-2 rounded-lg transition-colors">
+                            <input type="checkbox" class="check-item w-4 h-4 text-blue-600 rounded">
+                            <span class="text-sm text-slate-600">公司名称与营业执照一致</span>
+                        </label>
+                        <label class="flex items-center gap-3 cursor-pointer hover:bg-white p-2 rounded-lg transition-colors">
+                            <input type="checkbox" class="check-item w-4 h-4 text-blue-600 rounded">
+                            <span class="text-sm text-slate-600">统一社会信用代码正确无误</span>
+                        </label>
+                        <label class="flex items-center gap-3 cursor-pointer hover:bg-white p-2 rounded-lg transition-colors">
+                            <input type="checkbox" class="check-item w-4 h-4 text-blue-600 rounded">
+                            <span class="text-sm text-slate-600">法定代表人姓名正确</span>
+                        </label>
+                        <label class="flex items-center gap-3 cursor-pointer hover:bg-white p-2 rounded-lg transition-colors">
+                            <input type="checkbox" class="check-item w-4 h-4 text-blue-600 rounded">
+                            <span class="text-sm text-slate-600">合同金额与约定一致</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 步骤 3: 手写签名 -->
+            <div id="step3" class="step-content hidden p-6 md:p-10">
+                <h2 class="text-xl font-bold mb-6 flex items-center gap-2">
+                    <svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path>
+                    </svg>
+                    手写签名
+                </h2>
+
+                <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 flex items-start gap-3">
+                    <svg class="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    <div class="text-amber-800 text-sm">
+                        <p>请在下方签名区域手写您的签名，支持鼠标或触摸屏操作。</p>
+                        <p class="mt-1">签名将具有法律效力，请确保签名清晰可辨认。</p>
+                    </div>
+                </div>
+
+                <div class="relative">
+                    <canvas id="signatureCanvas" class="w-full h-64 bg-white rounded-xl border-2 border-dashed border-slate-300 shadow-inner"></canvas>
+
+                    <!-- 签名提示文字 -->
+                    <div id="signatureTip" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <div class="text-center text-slate-400">
+                            <svg class="w-12 h-12 mx-auto mb-2 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path>
+                            </svg>
+                            <p class="text-sm">在此区域手写签名</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap gap-3 mt-4">
+                    <button onclick="clearSignature()" class="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-medium transition-all flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                        </svg>
+                        清空重写
+                    </button>
+                    <button onclick="undoSignature()" class="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-medium transition-all flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"></path>
+                        </svg>
+                        撤销
+                    </button>
+                    <div class="flex-1"></div>
+                    <button onclick="previewSignature()" class="px-5 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-xl font-medium transition-all flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+                        </svg>
+                        预览签名
+                    </button>
+                </div>
+
+                <!-- 签名预览 -->
+                <div id="signaturePreview" class="hidden mt-6 p-4 bg-slate-50 rounded-xl">
+                    <h4 class="font-medium text-slate-700 mb-3">签名预览</h4>
+                    <img id="signatureImage" class="max-h-32 bg-white rounded-lg border border-slate-200 p-2" alt="签名预览">
+                </div>
+            </div>
+
+            <!-- 步骤 4: 盖章确认 -->
+            <div id="step4" class="step-content hidden p-6 md:p-10">
+                <h2 class="text-xl font-bold mb-6 flex items-center gap-2">
+                    <svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+                    </svg>
+                    盖章确认
+                </h2>
+
+                <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 flex items-start gap-3">
+                    <svg class="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+                    </svg>
+                    <div class="text-amber-800 text-sm">
+                        <p>请仔细核对以下信息，确认无误后点击盖章区域完成签署。</p>
+                        <p class="mt-1">点击盖章区域将代表您确认合同内容并同意签署。</p>
+                    </div>
+                </div>
+
+                <!-- 合同预览 -->
+                <div class="bg-slate-100 rounded-xl p-6 mb-6">
+                    <h3 class="font-semibold text-slate-700 mb-4">签署信息确认</h3>
+                    <div class="grid md:grid-cols-2 gap-4 text-sm">
+                        <div class="flex justify-between py-2 border-b border-slate-200">
+                            <span class="text-slate-500">合同编号</span>
+                            <span class="font-mono">CT-2024-08923</span>
+                        </div>
+                        <div class="flex justify-between py-2 border-b border-slate-200">
+                            <span class="text-slate-500">合同金额</span>
+                            <span class="font-semibold text-slate-800">¥500,000.00</span>
+                        </div>
+                        <div class="flex justify-between py-2 border-b border-slate-200">
+                            <span class="text-slate-500">签署方</span>
+                            <span class="font-medium">创新科技有限公司</span>
+                        </div>
+                        <div class="flex justify-between py-2 border-b border-slate-200">
+                            <span class="text-slate-500">法定代表人</span>
+                            <span>张明远</span>
+                        </div>
+                        <div class="flex justify-between py-2 border-b border-slate-200">
+                            <span class="text-slate-500">签署日期</span>
+                            <span id="previewSignDate">-</span>
+                        </div>
+                        <div class="flex justify-between py-2 border-b border-slate-200">
+                            <span class="text-slate-500">服务期限</span>
+                            <span>12个月</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 盖章区域 -->
+                <div class="bg-gradient-to-br from-slate-50 to-white rounded-xl p-8 border-2 border-dashed border-slate-300">
+                    <h3 class="text-center text-slate-600 mb-6 font-medium">点击下方区域盖章确认</h3>
+
+                    <div id="stampArea" class="relative h-48 flex items-center justify-center cursor-pointer group" onclick="applyStamp()">
+                        <!-- 背景网格 -->
+                        <div class="absolute inset-0 opacity-5">
+                            <div class="h-full w-full" style="background-image: radial-gradient(#64748b 1px, transparent 1px); background-size: 20px 20px;"></div>
+                        </div>
+
+                        <!-- 盖章提示 -->
+                        <div id="stampTip" class="text-center transition-all group-hover:scale-105">
+                            <div class="w-20 h-20 mx-auto mb-3 rounded-full bg-red-50 border-2 border-red-200 flex items-center justify-center group-hover:bg-red-100 group-hover:border-red-300 transition-all">
+                                <svg class="w-10 h-10 text-red-400 group-hover:text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+                                </svg>
+                            </div>
+                            <p class="text-red-400 font-medium group-hover:text-red-500">点击盖章</p>
+                        </div>
+
+                        <!-- 印章 -->
+                        <div id="stamp" class="hidden stamp-shadow">
+                            <div class="w-32 h-32 rounded-full border-4 border-red-600 bg-red-50/30 flex flex-col items-center justify-center relative stamp-animation">
+                                <div class="absolute inset-2 rounded-full border-2 border-red-600"></div>
+                                <div class="text-red-600 font-bold text-xs tracking-widest">电子合同专用章</div>
+                                <div class="text-red-600 font-bold text-lg my-1">创新科技</div>
+                                <div class="text-red-600 text-xs" id="stampDate"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 签署声明 -->
+                <div class="mt-6 flex items-start gap-3">
+                    <input type="checkbox" id="finalConfirm" class="w-5 h-5 text-blue-600 rounded mt-0.5 focus:ring-blue-500 cursor-pointer">
+                    <label for="finalConfirm" class="text-sm text-slate-600 cursor-pointer select-none">
+                        本人确认以上信息真实准确，自愿签署本合同，理解并同意合同中的所有条款。本人确认该电子签名与手写签名或盖章具有同等法律效力。
+                    </label>
+                </div>
+            </div>
+
+            <!-- 导航按钮 -->
+            <div class="p-6 md:p-10 border-t border-slate-200 bg-slate-50/50 flex justify-between">
+                <button id="prevBtn" onclick="prevStep()" class="hidden px-6 py-3 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-xl font-medium transition-all flex items-center gap-2 shadow-sm">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+                    </svg>
+                    上一步
+                </button>
+                <div class="flex-1"></div>
+                <button id="nextBtn" onclick="nextStep()" class="px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white rounded-xl font-medium transition-all flex items-center gap-2 shadow-lg shadow-blue-200 disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none">
+                    <span>下一步</span>
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                    </svg>
+                </button>
+            </div>
+        </main>
+
+        <!-- 底部信息 -->
+        <footer class="mt-8 text-center text-slate-400 text-sm">
+            <p>电子合同签署系统 | 数字证书认证 | 时间戳服务</p>
+            <p class="mt-1">© 2024 智慧云服信息技术有限公司 版权所有</p>
+        </footer>
+    </div>
+
+    <!-- 成功模态框 -->
+    <div id="successModal" class="hidden fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl transform scale-100 transition-all">
+            <div class="text-center">
+                <div class="w-20 h-20 mx-auto mb-4 rounded-full bg-green-100 flex items-center justify-center">
+                    <svg class="w-10 h-10 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                    </svg>
+                </div>
+                <h3 class="text-2xl font-bold text-slate-800 mb-2">签署成功！</h3>
+                <p class="text-slate-600 mb-6">您的电子合同已成功签署并提交。合同副本将发送至您的邮箱。</p>
+                <div class="bg-slate-50 rounded-xl p-4 mb-6 text-left">
+                    <p class="text-sm text-slate-500 mb-1">签署编号</p>
+                    <p class="font-mono text-slate-800 font-medium">SIG-2024-08923-001</p>
+                    <p class="text-sm text-slate-500 mt-3 mb-1">签署时间</p>
+                    <p class="font-medium text-slate-800" id="successTime"></p>
+                </div>
+                <button onclick="location.reload()" class="w-full px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-medium transition-all">
+                    完成
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 加载动画 -->
+    <div id="loadingOverlay" class="hidden fixed inset-0 bg-white/80 backdrop-blur-sm z-50 flex items-center justify-center">
+        <div class="text-center">
+            <div class="w-12 h-12 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin mx-auto mb-4"></div>
+            <p class="text-slate-600">正在处理...</p>
+        </div>
+    </div>
+
+    <script>
+        // 全局状态
+        let currentStep = 1;
+        const totalSteps = 4;
+        let isStamped = false;
+        let signatureData = null;
+
+        // 签名Canvas相关
+        let canvas, ctx;
+        let isDrawing = false;
+        let drawingHistory = [];
+        let currentPath = [];
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            // 设置默认日期
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('signDate').value = today;
+            document.getElementById('previewSignDate').textContent = today;
+            document.getElementById('stampDate').textContent = today.replace(/-/g, '.');
+
+            // 初始化签名Canvas
+            initSignatureCanvas();
+
+            // 监听滚动
+            const scrollArea = document.getElementById('contractScroll');
+            scrollArea.addEventListener('scroll', checkScrollProgress);
+
+            // 监听复选框
+            document.getElementById('agreeTerms').addEventListener('change', updateNextButton);
+            document.getElementById('finalConfirm').addEventListener('change', updateNextButton);
+
+            // 监听信息核对复选框
+            document.querySelectorAll('.check-item').forEach(cb => {
+                cb.addEventListener('change', updateNextButton);
+            });
+
+            // 监听日期变更
+            document.getElementById('signDate').addEventListener('change', function() {
+                document.getElementById('previewSignDate').textContent = this.value;
+                document.getElementById('stampDate').textContent = this.value.replace(/-/g, '.');
+            });
+
+            // 监听金额输入
+            document.getElementById('contractAmount').addEventListener('input', function() {
+                formatCurrency(this);
+            });
+
+            updateNextButton();
+        });
+
+        // 初始化签名Canvas
+        function initSignatureCanvas() {
+            canvas = document.getElementById('signatureCanvas');
+            ctx = canvas.getContext('2d');
+
+            // 设置Canvas实际尺寸
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = rect.width * 2;
+            canvas.height = rect.height * 2;
+
+            // 设置样式
+            ctx.scale(2, 2);
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#1e293b';
+
+            // 鼠标事件
+            canvas.addEventListener('mousedown', startDrawing);
+            canvas.addEventListener('mousemove', draw);
+            canvas.addEventListener('mouseup', stopDrawing);
+            canvas.addEventListener('mouseout', stopDrawing);
+
+            // 触摸事件
+            canvas.addEventListener('touchstart', handleTouch);
+            canvas.addEventListener('touchmove', handleTouch);
+            canvas.addEventListener('touchend', stopDrawing);
+        }
+
+        // 开始绘制
+        function startDrawing(e) {
+            isDrawing = true;
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+
+            currentPath = [{x, y}];
+
+            // 隐藏提示
+            document.getElementById('signatureTip').style.display = 'none';
+        }
+
+        // 绘制
+        function draw(e) {
+            if (!isDrawing) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            ctx.lineTo(x, y);
+            ctx.stroke();
+
+            currentPath.push({x, y});
+        }
+
+        // 停止绘制
+        function stopDrawing() {
+            if (!isDrawing) return;
+            isDrawing = false;
+
+            if (currentPath.length > 0) {
+                drawingHistory.push([...currentPath]);
+                currentPath = [];
+            }
+
+            // 保存签名数据
+            signatureData = canvas.toDataURL();
+            updateNextButton();
+        }
+
+        // 触摸处理
+        function handleTouch(e) {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const mouseEvent = new MouseEvent(e.type === 'touchstart' ? 'mousedown' : 'mousemove', {
+                clientX: touch.clientX,
+                clientY: touch.clientY
+            });
+            canvas.dispatchEvent(mouseEvent);
+        }
+
+        // 清空签名
+        function clearSignature() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawingHistory = [];
+            signatureData = null;
+            document.getElementById('signatureTip').style.display = 'flex';
+            document.getElementById('signaturePreview').classList.add('hidden');
+            updateNextButton();
+        }
+
+        // 撤销签名
+        function undoSignature() {
+            if (drawingHistory.length === 0) return;
+
+            drawingHistory.pop();
+
+            // 重绘
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawingHistory.forEach(path => {
+                if (path.length > 0) {
+                    ctx.beginPath();
+                    ctx.moveTo(path[0].x, path[0].y);
+                    for (let i = 1; i < path.length; i++) {
+                        ctx.lineTo(path[i].x, path[i].y);
+                    }
+                    ctx.stroke();
+                }
+            });
+
+            if (drawingHistory.length === 0) {
+                document.getElementById('signatureTip').style.display = 'flex';
+                signatureData = null;
+            } else {
+                signatureData = canvas.toDataURL();
+            }
+            updateNextButton();
+        }
+
+        // 预览签名
+        function previewSignature() {
+            if (!signatureData || drawingHistory.length === 0) {
+                alert('请先完成签名');
+                return;
+            }
+            document.getElementById('signatureImage').src = signatureData;
+            document.getElementById('signaturePreview').classList.remove('hidden');
+        }
+
+        // 检查滚动进度
+        function checkScrollProgress() {
+            const scrollArea = document.getElementById('contractScroll');
+            const scrollPercent = (scrollArea.scrollTop / (scrollArea.scrollHeight - scrollArea.clientHeight)) * 100;
+
+            // 如果滚动到底部，隐藏提示
+            if (scrollPercent > 90) {
+                document.getElementById('scrollTip').style.display = 'none';
+            }
+        }
+
+        // 格式化金额
+        function formatCurrency(input) {
+            let value = input.value.replace(/[^\d.]/g, '');
+            if (value) {
+                const num = parseFloat(value);
+                if (!isNaN(num)) {
+                    input.value = num.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                    });
+                }
+            }
+        }
+
+        // 更新下一步按钮状态
+        function updateNextButton() {
+            const nextBtn = document.getElementById('nextBtn');
+            let canProceed = false;
+
+            switch(currentStep) {
+                case 1:
+                    canProceed = document.getElementById('agreeTerms').checked;
+                    break;
+                case 2:
+                    canProceed = document.querySelectorAll('.check-item:checked').length === 4;
+                    break;
+                case 3:
+                    canProceed = drawingHistory.length > 0;
+                    break;
+                case 4:
+                    canProceed = isStamped && document.getElementById('finalConfirm').checked;
+                    nextBtn.querySelector('span').textContent = canProceed ? '提交签署' : '下一步';
+                    break;
+            }
+
+            nextBtn.disabled = !canProceed;
+            if (canProceed) {
+                nextBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            } else {
+                nextBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        // 下一步
+        function nextStep() {
+            if (currentStep === 4) {
+                submitContract();
+                return;
+            }
+
+            document.getElementById(`step${currentStep}`).classList.add('hidden');
+            currentStep++;
+            document.getElementById(`step${currentStep}`).classList.remove('hidden');
+
+            updateProgress();
+            updateButtons();
+        }
+
+        // 上一步
+        function prevStep() {
+            if (currentStep === 1) return;
+
+            document.getElementById(`step${currentStep}`).classList.add('hidden');
+            currentStep--;
+            document.getElementById(`step${currentStep}`).classList.remove('hidden');
+
+            updateProgress();
+            updateButtons();
+        }
+
+        // 更新进度
+        function updateProgress() {
+            const percent = (currentStep / totalSteps) * 100;
+            document.getElementById('progressBar').style.width = percent + '%';
+            document.getElementById('progressPercent').textContent = Math.round(percent) + '%';
+
+            // 更新步骤指示器
+            document.querySelectorAll('.step-indicator').forEach((indicator, index) => {
+                const step = index + 1;
+                const circle = indicator.querySelector('div');
+                const label = indicator.querySelector('span');
+
+                if (step === currentStep) {
+                    indicator.classList.remove('opacity-50');
+                    circle.classList.remove('bg-slate-300', 'text-slate-600');
+                    circle.classList.add('bg-blue-600', 'text-white');
+                    label.classList.remove('text-slate-500');
+                    label.classList.add('text-blue-600');
+                } else if (step < currentStep) {
+                    indicator.classList.remove('opacity-50');
+                    circle.classList.remove('bg-slate-300', 'text-slate-600', 'bg-blue-600', 'text-white');
+                    circle.classList.add('bg-green-500', 'text-white');
+                    circle.innerHTML = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>';
+                    label.classList.remove('text-slate-500', 'text-blue-600');
+                    label.classList.add('text-green-600');
+                } else {
+                    indicator.classList.add('opacity-50');
+                    circle.classList.remove('bg-green-500', 'text-white', 'bg-blue-600', 'text-white');
+                    circle.classList.add('bg-slate-300', 'text-slate-600');
+                    circle.innerHTML = step;
+                    label.classList.remove('text-green-600', 'text-blue-600');
+                    label.classList.add('text-slate-500');
+                }
+            });
+        }
+
+        // 更新按钮
+        function updateButtons() {
+            const prevBtn = document.getElementById('prevBtn');
+            const nextBtn = document.getElementById('nextBtn');
+
+            if (currentStep === 1) {
+                prevBtn.classList.add('hidden');
+            } else {
+                prevBtn.classList.remove('hidden');
+            }
+
+            if (currentStep === 4) {
+                nextBtn.querySelector('span').textContent = '提交签署';
+            } else {
+                nextBtn.querySelector('span').textContent = '下一步';
+            }
+
+            updateNextButton();
+        }
+
+        // 盖章
+        function applyStamp() {
+            if (isStamped) return;
+
+            document.getElementById('stampTip').classList.add('hidden');
+            document.getElementById('stamp').classList.remove('hidden');
+
+            isStamped = true;
+            updateNextButton();
+
+            // 播放音效（模拟）
+            setTimeout(() => {
+                // 可以在这里添加音效
+            }, 300);
+        }
+
+        // 提交合同
+        function submitContract() {
+            document.getElementById('loadingOverlay').classList.remove('hidden');
+
+            // 模拟提交过程
+            setTimeout(() => {
+                document.getElementById('loadingOverlay').classList.add('hidden');
+
+                // 显示成功时间
+                const now = new Date();
+                document.getElementById('successTime').textContent = now.toLocaleString('zh-CN');
+
+                document.getElementById('successModal').classList.remove('hidden');
+            }, 2000);
+        }
+
+        // 窗口大小改变时重新初始化Canvas
+        window.addEventListener('resize', function() {
+            if (currentStep === 3) {
+                // 保存当前签名
+                const currentData = canvas.toDataURL();
+
+                // 重新初始化
+                initSignatureCanvas();
+
+                // 恢复签名
+                if (drawingHistory.length > 0) {
+                    const img = new Image();
+                    img.onload = function() {
+                        ctx.drawImage(img, 0, 0, canvas.width / 2, canvas.height / 2);
+                    };
+                    img.src = currentData;
+                }
+            }
+        });
+    </script>
+</body>
+</html>

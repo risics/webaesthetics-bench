@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>在线表格转图表工具</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- SheetJS for Excel parsing -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- ECharts for rendering charts -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+
+    <style>
+        /* Custom scrollbar for table container */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Excel-like table styling */
+        .excel-table {
+            border-collapse: collapse;
+            width: 100%;
+            font-size: 0.875rem;
+            white-space: nowrap;
+        }
+        .excel-table th, .excel-table td {
+            border: 1px solid #d1d5db;
+            padding: 0.375rem 0.75rem;
+            min-width: 80px;
+            text-align: center;
+            transition: background-color 0.15s;
+        }
+        .excel-table th {
+            background-color: #f3f4f6;
+            font-weight: 600;
+            color: #374151;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        .excel-table td[contenteditable="true"]:hover {
+            background-color: #f8fafc;
+            cursor: text;
+        }
+        .excel-table td[contenteditable="true"]:focus {
+            outline: 2px solid #3b82f6;
+            outline-offset: -1px;
+            background-color: #ffffff;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-800 font-sans">
+
+    <!-- Top Navigation / Header -->
+    <header class="bg-white border-b shadow-sm sticky top-0 z-50">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <svg class="w-8 h-8 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                <h1 class="text-xl font-bold text-slate-800">在线表格转图片工具</h1>
+            </div>
+            <div class="flex items-center gap-3">
+                <label for="fileUpload" class="cursor-pointer bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2 px-4 rounded-md shadow-sm transition flex items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+                    上传 Excel / CSV
+                </label>
+                <input type="file" id="fileUpload" accept=".xlsx, .xls, .csv" class="hidden">
+
+                <button id="exportBtn" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium py-2 px-4 rounded-md shadow-sm transition flex items-center gap-2 hidden">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                    导出为图片
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8">
+        <!-- Instruction Banner -->
+        <div class="mb-6 bg-blue-50 border border-blue-200 rounded-lg p-4 flex gap-3 text-sm text-blue-800">
+            <svg class="w-5 h-5 text-blue-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            <div>
+                <strong>使用说明：</strong> 点击右上角上传您的 Excel (.xlsx, .xls) 或 CSV 文件。在左侧表格中可以<strong>直接点击单元格修改数据</strong>，右侧图表会<strong>实时同步更新</strong>。支持选择不同的坐标轴和图表类型，调整完毕后一键导出高清图片。
+            </div>
+        </div>
+
+        <div class="flex flex-col xl:flex-row gap-6">
+            <!-- Left Panel: Data Table -->
+            <div class="w-full xl:w-[45%] bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col h-[750px]">
+                <div class="p-4 border-b border-slate-200 bg-slate-50 rounded-t-xl flex justify-between items-center">
+                    <h2 class="text-base font-semibold text-slate-800 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                        数据源与编辑
+                    </h2>
+                    <span class="text-xs text-slate-500 bg-slate-200 px-2 py-1 rounded-md">双击单元格编辑</span>
+                </div>
+                <div class="p-0 flex-1 overflow-auto custom-scrollbar relative" id="tableContainer">
+                    <div class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-6 text-center">
+                        <svg class="w-16 h-16 mb-4 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                        <p class="text-lg font-medium text-slate-500">等待上传数据</p>
+                        <p class="text-sm mt-1">请点击右上角按钮上传您的表格文件</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel: Config & Chart -->
+            <div class="w-full xl:w-[55%] flex flex-col gap-6">
+                <!-- Configuration Options -->
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+                    <h2 class="text-base font-semibold text-slate-800 mb-4 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        图表配置
+                    </h2>
+
+                    <div id="configArea" class="grid grid-cols-1 md:grid-cols-2 gap-5 opacity-50 pointer-events-none transition-opacity duration-300">
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1.5">图表类型</label>
+                            <select id="chartType" class="w-full bg-slate-50 border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5 outline-none transition">
+                                <option value="bar">柱状图 (Bar)</option>
+                                <option value="line">折线图 (Line)</option>
+                                <option value="pie">饼图 (Pie)</option>
+                                <option value="scatter">散点图 (Scatter)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1.5">X 轴数据 (类别/标签)</label>
+                            <select id="xAxisCol" class="w-full bg-slate-50 border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5 outline-none transition">
+                                <option value="">请先上传数据...</option>
+                            </select>
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block text-sm font-medium text-slate-700 mb-1.5 flex items-center justify-between">
+                                <span>Y 轴数据 (数值系列, 可多选)</span>
+                                <span class="text-xs font-normal text-slate-500" id="pieWarning" style="display: none;">提示：饼图仅展示第一个勾选的系列</span>
+                            </label>
+                            <div id="yAxisCols" class="flex flex-wrap gap-3 p-3 border border-slate-300 rounded-lg bg-slate-50 min-h-[52px]">
+                                <span class="text-sm text-slate-400 italic">请先上传数据以选择数据列...</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Chart Preview -->
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col flex-1 min-h-[480px]">
+                    <div class="p-4 border-b border-slate-200 bg-slate-50 rounded-t-xl flex justify-between items-center">
+                        <h2 class="text-base font-semibold text-slate-800 flex items-center gap-2">
+                            <svg class="w-5 h-5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"></path></svg>
+                            实时图表预览
+                        </h2>
+                    </div>
+                    <div class="p-4 flex-1 relative flex flex-col">
+                        <div id="chartContainer" class="w-full flex-1 min-h-[400px]"></div>
+                        <div id="chartPlaceholder" class="absolute inset-0 flex items-center justify-center bg-white bg-opacity-95 rounded-b-xl backdrop-blur-sm z-10 transition-opacity duration-300">
+                            <div class="text-center text-slate-500">
+                                <svg class="w-12 h-12 mx-auto mb-3 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                                <p>等待数据配置完成</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // State variables
+        let sheetData = [];
+        let chartInstance = null;
+        let debounceTimer = null;
+
+        // DOM Elements
+        const fileUpload = document.getElementById('fileUpload');
+        const tableContainer = document.getElementById('tableContainer');
+        const chartType = document.getElementById('chartType');
+        const xAxisCol = document.getElementById('xAxisCol');
+        const yAxisCols = document.getElementById('yAxisCols');
+        const configArea = document.getElementById('configArea');
+        const chartContainer = document.getElementById('chartContainer');
+        const chartPlaceholder = document.getElementById('chartPlaceholder');
+        const exportBtn = document.getElementById('exportBtn');
+        const pieWarning = document.getElementById('pieWarning');
+
+        // Initialize ECharts
+        document.addEventListener('DOMContentLoaded', () => {
+            chartInstance = echarts.init(chartContainer);
+
+            // Handle Window Resize
+            window.addEventListener('resize', () => {
+                if(chartInstance) chartInstance.resize();
+            });
+        });
+
+        // Reset file input value on click so same file can trigger change
+        fileUpload.addEventListener('click', (e) => {
+            e.target.value = null;
+        });
+
+        // File Upload Handler
+        fileUpload.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                try {
+                    const data = evt.target.result;
+                    const workbook = XLSX.read(data, { type: 'binary' });
+
+                    // Assume first sheet
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+
+                    // Convert to array of arrays, defval: '' avoids undefined cells
+                    let rawData = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+
+                    // Clean completely empty trailing rows
+                    while(rawData.length > 0) {
+                        const lastRow = rawData[rawData.length - 1];
+                        if(lastRow.every(cell => cell === '' || cell === null || cell === undefined)) {
+                            rawData.pop();
+                        } else {
+                            break;
+                        }
+                    }
+
+                    if (rawData.length < 2) {
+                        alert("数据行数不足，请确保包含表头和至少一行有效数据。");
+                        return;
+                    }
+
+                    sheetData = rawData;
+
+                    // Enable UI
+                    configArea.classList.remove('opacity-50', 'pointer-events-none');
+                    exportBtn.classList.remove('hidden');
+
+                    renderTable();
+                    populateConfig();
+                    updateChart();
+                } catch (error) {
+                    console.error(error);
+                    alert("文件解析失败，请确保格式正确（支持 .xlsx, .xls, .csv）。");
+                }
+            };
+            reader.readAsBinaryString(file);
+        });
+
+        // Render Editable Data Table
+        function renderTable() {
+            if (sheetData.length === 0) return;
+
+            // Find max columns to ensure table is rectangle
+            let maxCols = 0;
+            sheetData.forEach(row => {
+                if (row.length > maxCols) maxCols = row.length;
+            });
+
+            let html = '<table class="excel-table">';
+            sheetData.forEach((row, rowIndex) => {
+                html += '<tr>';
+                for(let i = 0; i < maxCols; i++) {
+                    let cellValue = row[i] !== undefined ? row[i] : '';
+                    if (rowIndex === 0) {
+                        html += `<th data-row="${rowIndex}" data-col="${i}" contenteditable="true" spellcheck="false">${escapeHTML(String(cellValue))}</th>`;
+                    } else {
+                        html += `<td data-row="${rowIndex}" data-col="${i}" contenteditable="true" spellcheck="false">${escapeHTML(String(cellValue))}</td>`;
+                    }
+                }
+                html += '</tr>';
+            });
+            html += '</table>';
+
+            tableContainer.innerHTML = html;
+
+            // Prevent line breaks in contenteditable
+            tableContainer.addEventListener('keydown', (e) => {
+                if (e.target.hasAttribute('contenteditable') && e.key === 'Enter') {
+                    e.preventDefault();
+                    e.target.blur(); // Blur to trigger final save
+                }
+            });
+
+            // Handle Input events for real-time updates
+            tableContainer.addEventListener('input', (e) => {
+                if(e.target.hasAttribute('contenteditable')) {
+                    // Debounce to prevent lag during fast typing
+                    clearTimeout(debounceTimer);
+                    debounceTimer = setTimeout(() => {
+                        handleCellUpdate(e.target);
+                    }, 300);
+                }
+            });
+        }
+
+        // Process edited cell data
+        function handleCellUpdate(cellElement) {
+            const r = parseInt(cellElement.getAttribute('data-row'));
+            const c = parseInt(cellElement.getAttribute('data-col'));
+            let val = cellElement.innerText.trim();
+
+            // Auto parse numbers if applicable (except for header row)
+            if (r !== 0 && val !== '' && !isNaN(val)) {
+                val = Number(val);
+            }
+
+            // Ensure array row exists (though handled by maxCols, just safe check)
+            if (!sheetData[r]) sheetData[r] = [];
+            sheetData[r][c] = val;
+
+            // If header was changed, update config select/checkbox labels
+            if (r === 0) {
+                updateConfigLabels();
+            }
+
+            // Update Chart
+            updateChart();
+        }
+
+        // Populate Config options based on table headers
+        function populateConfig() {
+            const headers = sheetData[0];
+
+            // X Axis Select
+            xAxisCol.innerHTML = '';
+            headers.forEach((h, index) => {
+                const option = document.createElement('option');
+                option.value = index;
+                option.text = h ? String(h) : `列 ${index+1}`;
+                xAxisCol.appendChild(option);
+            });
+
+            // Default select first column as X axis
+            if (headers.length > 0) xAxisCol.value = 0;
+
+            // Y Axis Checkboxes
+            yAxisCols.innerHTML = '';
+            headers.forEach((h, index) => {
+                const label = document.createElement('label');
+                label.className = 'inline-flex items-center cursor-pointer px-2 py-1 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition shadow-sm';
+
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.value = index;
+                checkbox.className = 'form-checkbox h-4 w-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500';
+
+                // By default, check 1st and 2nd numeric-like columns, or just columns index > 0 (up to 2)
+                if(index > 0 && index < 3) {
+                    checkbox.checked = true;
+                }
+
+                checkbox.addEventListener('change', updateChart);
+
+                const span = document.createElement('span');
+                span.className = 'ml-2 text-sm text-slate-700 header-label select-none';
+                span.innerText = h ? String(h) : `列 ${index+1}`;
+                span.dataset.col = index;
+
+                label.appendChild(checkbox);
+                label.appendChild(span);
+                yAxisCols.appendChild(label);
+            });
+
+            // Ensure listeners on static selects
+            xAxisCol.addEventListener('change', updateChart);
+        }
+
+        // Attach listener for Chart Type change
+        chartType.addEventListener('change', () => {
+            if(chartType.value === 'pie') {
+                pieWarning.style.display = 'inline';
+            } else {
+                pieWarning.style.display = 'none';
+            }
+            updateChart();
+        });
+
+        // Update Config Labels when headers are edited
+        function updateConfigLabels() {
+            const headers = sheetData[0];
+
+            // Update X Options
+            Array.from(xAxisCol.options).forEach((opt) => {
+                const idx = parseInt(opt.value);
+                opt.text = headers[idx] ? String(headers[idx]) : `列 ${idx+1}`;
+            });
+
+            // Update Y Labels
+            const labels = yAxisCols.querySelectorAll('.header-label');
+            labels.forEach(span => {
+                const idx = parseInt(span.dataset.col);
+                span.innerText = headers[idx] ? String(headers[idx]) : `列 ${idx+1}`;
+            });
+        }
+
+        // Generate and update the ECharts instance
+        function updateChart() {
+            if (sheetData.length < 2) return;
+
+            const type = chartType.value;
+            const xIdx = parseInt(xAxisCol.value);
+
+            const yCheckboxes = yAxisCols.querySelectorAll('input[type="checkbox"]:checked');
+            const yIndices = Array.from(yCheckboxes).map(cb => parseInt(cb.value));
+
+            if (isNaN(xIdx) || yIndices.length === 0) {
+                chartInstance.clear();
+                chartPlaceholder.style.display = 'flex';
+                chartPlaceholder.innerHTML = `<div class="text-center text-amber-600">
+                    <svg class="w-12 h-12 mx-auto mb-3 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                    <p class="font-medium">请在上方勾选至少一个 Y 轴数据列</p>
+                </div>`;
+                return;
+            }
+
+            chartPlaceholder.style.display = 'none';
+
+            const headers = sheetData[0];
+            const dataRows = sheetData.slice(1);
+
+            // X Axis Labels
+            const xAxisData = dataRows.map(row => String(row[xIdx] !== undefined ? row[xIdx] : ''));
+
+            let option = {};
+
+            if (type === 'pie') {
+                // Pie chart - use 1st selected Y dimension
+                const yIdx = yIndices[0];
+                const seriesName = headers[yIdx] ? String(headers[yIdx]) : `列 ${yIdx+1}`;
+
+                const pieData = dataRows.map(row => ({
+                    name: String(row[xIdx] !== undefined ? row[xIdx] : ''),
+                    value: Number(row[yIdx]) || 0
+                }));
+
+                option = {
+                    title: {
+                        text: seriesName,
+                        left: 'center',
+                        textStyle: { color: '#334155', fontWeight: 'bold' }
+                    },
+                    tooltip: { trigger: 'item', formatter: '{a} <br/>{b} : {c} ({d}%)' },
+                    legend: { type: 'scroll', orient: 'vertical', left: 'left', top: 'middle' },
+                    series: [{
+                        name: seriesName,
+                        type: 'pie',
+                        radius: ['40%', '70%'], // Donut style looks modern
+                        center: ['55%', '50%'],
+                        itemStyle: {
+                            borderRadius: 10,
+                            borderColor: '#fff',
+                            borderWidth: 2
+                        },
+                        data: pieData,
+                        emphasis: {
+                            itemStyle: {
+                                shadowBlur: 10,
+                                shadowOffsetX: 0,
+                                shadowColor: 'rgba(0, 0, 0, 0.5)'
+                            }
+                        }
+                    }],
+                    color: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316']
+                };
+            } else {
+                // Bar, Line, Scatter
+                const series = yIndices.map(yIdx => {
+                    const seriesName = headers[yIdx] ? String(headers[yIdx]) : `列 ${yIdx+1}`;
+                    return {
+                        name: seriesName,
+                        type: type,
+                        smooth: type === 'line' ? true : false, // Smooth lines
+                        symbolSize: type === 'scatter' ? 12 : 6,
+                        barMaxWidth: 60,
+                        data: dataRows.map(row => Number(row[yIdx]) || 0),
+                        emphasis: { focus: 'series' }
+                    };
+                });
+
+                option = {
+                    tooltip: {
+                        trigger: type === 'scatter' ? 'item' : 'axis',
+                        axisPointer: { type: 'cross' }
+                    },
+                    legend: {
+                        data: yIndices.map(i => headers[i] ? String(headers[i]) : `列 ${i+1}`),
+                        top: 0
+                    },
+                    grid: { left: '3%', right: '4%', bottom: '5%', top: '12%', containLabel: true },
+                    xAxis: {
+                        type: 'category',
+                        boundaryGap: type === 'bar',
+                        data: xAxisData,
+                        axisLabel: { color: '#64748b' },
+                        axisLine: { lineStyle: { color: '#cbd5e1' } }
+                    },
+                    yAxis: {
+                        type: 'value',
+                        axisLabel: { color: '#64748b' },
+                        splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } }
+                    },
+                    series: series,
+                    color: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316']
+                };
+            }
+
+            // Apply options
+            chartInstance.setOption(option, true);
+        }
+
+        // Export Image
+        exportBtn.addEventListener('click', () => {
+            if (!chartInstance) return;
+
+            // Get base64 Data URL from ECharts
+            const url = chartInstance.getDataURL({
+                type: 'png',
+                pixelRatio: 2,          // High resolution
+                backgroundColor: '#fff' // White background instead of transparent
+            });
+
+            // Create hidden link and click it
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Chart_${new Date().toISOString().slice(0,10)}.png`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        });
+
+        // Helper: Escape HTML to prevent XSS in contenteditable table
+        function escapeHTML(str) {
+            return str.replace(/[&<>'"]/g,
+                tag => ({
+                    '&': '&amp;',
+                    '<': '&lt;',
+                    '>': '&gt;',
+                    "'": '&#39;',
+                    '"': '&quot;'
+                }[tag] || tag)
+            );
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JSON Toolbox Viewer & Validator</title>
+    <style>
+        :root {
+            --bg-color: #f4f4f9;
+            --text-color: #333;
+            --border-color: #ccc;
+            --primary-color: #007bff;
+            --error-color: #d9534f;
+            --success-color: #5cb85c;
+            --tree-key-color: #a11;
+            --tree-string-color: #080;
+            --tree-number-color: #00f;
+            --tree-boolean-color: #b0b;
+            --tree-null-color: #808080;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        header {
+            background-color: #2c3e50;
+            color: white;
+            padding: 1rem;
+            text-align: center;
+        }
+
+        main {
+            display: flex;
+            flex: 1;
+            padding: 1rem;
+            gap: 1rem;
+            overflow: hidden;
+        }
+
+        .panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: white;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            overflow: hidden;
+            min-width: 0; /* Prevents flex items from overflowing container */
+        }
+
+        .panel-header {
+            background-color: #f8f9fa;
+            padding: 0.5rem 1rem;
+            border-bottom: 1px solid var(--border-color);
+            font-weight: bold;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .panel-body {
+            flex: 1;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        textarea {
+            flex: 1;
+            width: 100%;
+            resize: none;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            padding: 0.5rem;
+            font-family: monospace;
+            font-size: 14px;
+            box-sizing: border-box;
+            outline: none;
+        }
+
+        textarea:focus {
+            border-color: var(--primary-color);
+        }
+
+        #validation-status {
+            margin-top: 0.5rem;
+            padding: 0.5rem;
+            border-radius: 4px;
+            font-size: 0.9rem;
+            word-wrap: break-word;
+        }
+
+        .status-valid {
+            background-color: #dff0d8;
+            color: #3c763d;
+            border: 1px solid #d6e9c6;
+        }
+
+        .status-invalid {
+            background-color: #f2dede;
+            color: #a94442;
+            border: 1px solid #ebccd1;
+        }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            border-bottom: 1px solid var(--border-color);
+            background-color: #f8f9fa;
+        }
+
+        .tab {
+            padding: 0.5rem 1rem;
+            cursor: pointer;
+            border-right: 1px solid var(--border-color);
+            background-color: #eee;
+            user-select: none;
+        }
+
+        .tab.active {
+            background-color: white;
+            border-bottom: 1px solid white;
+            margin-bottom: -1px;
+            font-weight: bold;
+        }
+
+        .tab-content {
+            display: none;
+            flex: 1;
+            overflow: auto;
+            padding: 1rem;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        /* Tree View */
+        .json-tree {
+            font-family: monospace;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .tree-node {
+            margin-left: 20px;
+        }
+
+        .tree-toggle {
+            cursor: pointer;
+            display: inline-block;
+            width: 15px;
+            text-align: center;
+            user-select: none;
+            font-weight: bold;
+            color: #666;
+        }
+
+        .tree-toggle:hover {
+            color: var(--primary-color);
+        }
+
+        .tree-key { color: var(--tree-key-color); }
+        .tree-string { color: var(--tree-string-color); word-break: break-all; }
+        .tree-number { color: var(--tree-number-color); }
+        .tree-boolean { color: var(--tree-boolean-color); }
+        .tree-null { color: var(--tree-null-color); }
+
+        .tree-collapsed > .tree-children { display: none; }
+        .tree-collapsed > .tree-toggle::before { content: "▶"; font-size: 10px; }
+        .tree-expanded > .tree-toggle::before { content: "▼"; font-size: 10px; }
+
+        /* JSONPath */
+        .jsonpath-container {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            height: 100%;
+        }
+
+        .input-group {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .input-group input {
+            flex: 1;
+            padding: 0.5rem;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            font-family: monospace;
+            outline: none;
+        }
+
+        .input-group input:focus {
+            border-color: var(--primary-color);
+        }
+
+        .input-group button {
+            padding: 0.5rem 1rem;
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .input-group button:hover {
+            background-color: #0056b3;
+        }
+
+        #jsonpath-result {
+            flex: 1;
+            background-color: #f8f9fa;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            padding: 1rem;
+            overflow: auto;
+            font-family: monospace;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1 style="margin:0; font-size: 1.5rem;">JSON Toolbox</h1>
+    </header>
+
+    <main>
+        <!-- Input Panel -->
+        <div class="panel">
+            <div class="panel-header">
+                <span>JSON Input</span>
+                <button id="format-btn" style="padding: 4px 10px; cursor: pointer; border: 1px solid #ccc; border-radius: 4px; background: #fff;">Format</button>
+            </div>
+            <div class="panel-body">
+                <textarea id="json-input" placeholder="Paste your JSON here..."></textarea>
+                <div id="validation-status">Enter JSON to validate.</div>
+            </div>
+        </div>
+
+        <!-- Output Panel -->
+        <div class="panel">
+            <div class="tabs">
+                <div class="tab active" data-target="tree-view">Tree View</div>
+                <div class="tab" data-target="jsonpath-view">JSONPath</div>
+            </div>
+
+            <div id="tree-view" class="tab-content active">
+                <div id="tree-container" class="json-tree"></div>
+            </div>
+
+            <div id="jsonpath-view" class="tab-content">
+                <div class="jsonpath-container">
+                    <div>
+                        <label for="jsonpath-input" style="font-weight: bold; display: block; margin-bottom: 0.5rem;">JSONPath Expression:</label>
+                        <div class="input-group">
+                            <input type="text" id="jsonpath-input" placeholder="e.g., $.store.book[*].author" value="$">
+                            <button id="run-jsonpath">Evaluate</button>
+                        </div>
+                        <small style="color: #666; display: block; margin-top: 5px;">Uses <a href="https://goessner.net/articles/JsonPath/" target="_blank" style="color: var(--primary-color); text-decoration: none;">JSONPath</a> syntax. Evaluates dynamically on valid input changes.</small>
+                    </div>
+                    <div style="display: flex; flex-direction: column; flex: 1; overflow: hidden;">
+                        <label style="font-weight: bold; margin-bottom: 0.5rem;">Result:</label>
+                        <div id="jsonpath-result"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Load JSONPath library from CDN -->
+    <script src="https://cdn.bootcdn.net/ajax/libs/jsonpath/0.2.11/jsonpath.min.js"></script>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const jsonInput = document.getElementById('json-input');
+            const validationStatus = document.getElementById('validation-status');
+            const treeContainer = document.getElementById('tree-container');
+            const formatBtn = document.getElementById('format-btn');
+
+            const tabs = document.querySelectorAll('.tab');
+            const tabContents = document.querySelectorAll('.tab-content');
+
+            const jsonpathInput = document.getElementById('jsonpath-input');
+            const runJsonpathBtn = document.getElementById('run-jsonpath');
+            const jsonpathResult = document.getElementById('jsonpath-result');
+
+            let currentParsedJson = null;
+
+            // Tab Switching
+            tabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    tabs.forEach(t => t.classList.remove('active'));
+                    tabContents.forEach(c => c.classList.remove('active'));
+
+                    tab.classList.add('active');
+                    document.getElementById(tab.dataset.target).classList.add('active');
+
+                    if (tab.dataset.target === 'jsonpath-view' && currentParsedJson !== null) {
+                        runJsonPath();
+                    }
+                });
+            });
+
+            // Real-time Validation
+            jsonInput.addEventListener('input', () => {
+                const value = jsonInput.value.trim();
+                if (!value) {
+                    validationStatus.textContent = 'Enter JSON to validate.';
+                    validationStatus.className = '';
+                    treeContainer.innerHTML = '';
+                    currentParsedJson = null;
+                    return;
+                }
+
+                try {
+                    currentParsedJson = JSON.parse(value);
+                    validationStatus.textContent = 'Valid JSON';
+                    validationStatus.className = 'status-valid';
+                    renderTree(currentParsedJson, treeContainer);
+                    runJsonPath(); // update jsonpath result silently if it's there
+                } catch (e) {
+                    validationStatus.textContent = `Invalid JSON: ${e.message}`;
+                    validationStatus.className = 'status-invalid';
+                    treeContainer.innerHTML = '<span style="color: #d9534f;">Cannot render tree: Invalid JSON</span>';
+                    currentParsedJson = null;
+                    if (document.getElementById('jsonpath-view').classList.contains('active')) {
+                        jsonpathResult.textContent = 'Error: Invalid JSON input.';
+                        jsonpathResult.style.color = 'var(--error-color)';
+                    }
+                }
+            });
+
+            // Format JSON
+            formatBtn.addEventListener('click', () => {
+                if (currentParsedJson !== null) {
+                    jsonInput.value = JSON.stringify(currentParsedJson, null, 2);
+                }
+            });
+
+            // JSONPath Execution
+            function runJsonPath() {
+                if (currentParsedJson === null) {
+                    if (document.getElementById('jsonpath-view').classList.contains('active')) {
+                        jsonpathResult.textContent = 'Error: Invalid JSON input.';
+                        jsonpathResult.style.color = 'var(--error-color)';
+                    }
+                    return;
+                }
+
+                const query = jsonpathInput.value.trim();
+                if (!query) {
+                    jsonpathResult.textContent = '';
+                    return;
+                }
+
+                try {
+                    const result = jsonpath.query(currentParsedJson, query);
+                    if (result.length === 0) {
+                        jsonpathResult.textContent = 'No matches found.';
+                        jsonpathResult.style.color = '#666';
+                    } else {
+                        jsonpathResult.textContent = JSON.stringify(result, null, 2);
+                        jsonpathResult.style.color = 'inherit';
+                    }
+                } catch (e) {
+                    jsonpathResult.textContent = `JSONPath Error: ${e.message}`;
+                    jsonpathResult.style.color = 'var(--error-color)';
+                }
+            }
+
+            runJsonpathBtn.addEventListener('click', runJsonPath);
+            jsonpathInput.addEventListener('input', runJsonPath); // real-time json path
+            jsonpathInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') runJsonPath();
+            });
+
+            // Tree Rendering
+            function renderTree(data, container) {
+                container.innerHTML = '';
+                container.appendChild(createTreeNode('', data, true));
+            }
+
+            function createTreeNode(key, value, isRoot = false) {
+                const node = document.createElement('div');
+                node.className = 'tree-node tree-expanded';
+
+                const type = getType(value);
+                const isComplex = type === 'object' || type === 'array';
+
+                let html = '';
+
+                if (isComplex) {
+                    const toggle = '<span class="tree-toggle"></span>';
+                    const keyHtml = key ? `<span class="tree-key">"${escapeHtml(key)}"</span>: ` : '';
+                    const openBracket = type === 'object' ? '{' : '[';
+                    const closeBracket = type === 'object' ? '}' : ']';
+                    const itemCount = Object.keys(value).length;
+                    const metaInfo = `<span style="color:#999;font-size:12px;display:none;" class="tree-meta"> // ${itemCount} item${itemCount !== 1 ? 's' : ''}</span>`;
+
+                    html = `${toggle}${keyHtml}${openBracket}${metaInfo}<div class="tree-children"></div><span>${closeBracket}</span>`;
+                    node.innerHTML = html;
+
+                    const childrenContainer = node.querySelector('.tree-children');
+
+                    if (type === 'object') {
+                        const keys = Object.keys(value);
+                        keys.forEach((k, index) => {
+                            const childNode = createTreeNode(k, value[k]);
+                            if (index < keys.length - 1) {
+                                childNode.lastElementChild.insertAdjacentHTML('afterend', '<span>,</span>');
+                            }
+                            childrenContainer.appendChild(childNode);
+                        });
+                    } else if (type === 'array') {
+                        value.forEach((item, index) => {
+                            const childNode = createTreeNode('', item);
+                            if (index < value.length - 1) {
+                                childNode.lastElementChild.insertAdjacentHTML('afterend', '<span>,</span>');
+                            }
+                            childrenContainer.appendChild(childNode);
+                        });
+                    }
+
+                    // Toggle logic
+                    const toggleEl = node.querySelector('.tree-toggle');
+                    toggleEl.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        if (node.classList.contains('tree-expanded')) {
+                            node.classList.remove('tree-expanded');
+                            node.classList.add('tree-collapsed');
+                            node.querySelector('.tree-meta').style.display = 'inline';
+                        } else {
+                            node.classList.remove('tree-collapsed');
+                            node.classList.add('tree-expanded');
+                            node.querySelector('.tree-meta').style.display = 'none';
+                        }
+                    });
+
+                } else {
+                    const keyHtml = key ? `<span class="tree-key">"${escapeHtml(key)}"</span>: ` : '';
+                    let valueHtml = '';
+
+                    switch (type) {
+                        case 'string':
+                            valueHtml = `<span class="tree-string">"${escapeHtml(value)}"</span>`;
+                            break;
+                        case 'number':
+                            valueHtml = `<span class="tree-number">${value}</span>`;
+                            break;
+                        case 'boolean':
+                            valueHtml = `<span class="tree-boolean">${value}</span>`;
+                            break;
+                        case 'null':
+                            valueHtml = `<span class="tree-null">null</span>`;
+                            break;
+                    }
+
+                    html = `<span style="display:inline-block;width:15px;"></span>${keyHtml}${valueHtml}`;
+                    node.innerHTML = html;
+                }
+
+                return node;
+            }
+
+            function getType(value) {
+                if (value === null) return 'null';
+                if (Array.isArray(value)) return 'array';
+                return typeof value;
+            }
+
+            function escapeHtml(unsafe) {
+                if (typeof unsafe !== 'string') return unsafe;
+                return unsafe
+                     .replace(/&/g, "&amp;")
+                     .replace(/</g, "&lt;")
+                     .replace(/>/g, "&gt;")
+                     .replace(/"/g, "&quot;")
+                     .replace(/'/g, "&#039;");
+            }
+
+            // Initial sample data to demonstrate features
+            const sampleData = {
+                "name": "JSON Toolbox",
+                "version": 1.0,
+                "isAwesome": true,
+                "features": ["Validation", "Tree View", "JSONPath"],
+                "author": null,
+                "store": {
+                    "book": [
+                        { "category": "reference", "author": "Nigel Rees", "title": "Sayings of the Century", "price": 8.95 },
+                        { "category": "fiction", "author": "Evelyn Waugh", "title": "Sword of Honour", "price": 12.99 }
+                    ]
+                }
+            };
+
+            jsonInput.value = JSON.stringify(sampleData, null, 2);
+            jsonInput.dispatchEvent(new Event('input'));
+
+            jsonpathInput.value = "$.store.book[*].author";
+            runJsonPath();
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,1267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>用户转化漏斗分析系统</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #222534;
+      --border: #2e3247;
+      --accent: #6366f1;
+      --accent2: #8b5cf6;
+      --accent3: #06b6d4;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --text: #e2e8f0;
+      --text-muted: #8892a4;
+      --radius: 12px;
+      --shadow: 0 4px 24px rgba(0,0,0,0.4);
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ── Layout ── */
+    .app { display: flex; flex-direction: column; min-height: 100vh; }
+
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 28px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 100;
+    }
+    .logo { display: flex; align-items: center; gap: 10px; }
+    .logo-icon {
+      width: 34px; height: 34px; border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px;
+    }
+    .logo h1 { font-size: 17px; font-weight: 700; letter-spacing: 0.3px; }
+    .logo span { color: var(--accent); }
+
+    .header-right { display: flex; align-items: center; gap: 12px; }
+    .date-range {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 14px;
+      font-size: 13px; color: var(--text-muted); cursor: pointer;
+      transition: border-color .2s;
+    }
+    .date-range:hover { border-color: var(--accent); }
+    .date-range select { background: none; border: none; color: var(--text); font-size: 13px; cursor: pointer; outline: none; }
+
+    .btn {
+      padding: 8px 18px; border-radius: 8px; font-size: 13px; font-weight: 600;
+      cursor: pointer; border: none; transition: all .2s; letter-spacing: 0.2px;
+    }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; }
+    .btn-primary:hover { opacity: 0.88; transform: translateY(-1px); }
+    .btn-ghost {
+      background: var(--surface2); color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { border-color: var(--accent); color: var(--text); }
+
+    .main { display: flex; flex: 1; }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      width: 220px; background: var(--surface); border-right: 1px solid var(--border);
+      padding: 20px 12px; display: flex; flex-direction: column; gap: 4px;
+      position: sticky; top: 65px; height: calc(100vh - 65px); overflow-y: auto;
+    }
+    .nav-section { font-size: 11px; font-weight: 700; color: var(--text-muted);
+      text-transform: uppercase; letter-spacing: 1px; padding: 12px 10px 6px; }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 9px 12px; border-radius: 8px; cursor: pointer;
+      font-size: 13px; font-weight: 500; color: var(--text-muted);
+      transition: all .18s; user-select: none;
+    }
+    .nav-item:hover { background: var(--surface2); color: var(--text); }
+    .nav-item.active { background: rgba(99,102,241,.15); color: var(--accent); }
+    .nav-item svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+    /* ── Content ── */
+    .content { flex: 1; padding: 24px 28px; overflow-y: auto; }
+
+    .page { display: none; }
+    .page.active { display: block; }
+
+    /* ── Section title ── */
+    .section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+    .section-title { font-size: 20px; font-weight: 700; }
+    .section-sub { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+
+    /* ── KPI cards ── */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+    .kpi-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px;
+      transition: border-color .2s, transform .2s;
+    }
+    .kpi-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .kpi-label { font-size: 12px; color: var(--text-muted); font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.6px; }
+    .kpi-value { font-size: 28px; font-weight: 800; margin: 8px 0 6px; letter-spacing: -0.5px; }
+    .kpi-change { font-size: 12px; font-weight: 600; }
+    .kpi-change.up { color: var(--success); }
+    .kpi-change.down { color: var(--danger); }
+    .kpi-bar { height: 3px; background: var(--border); border-radius: 2px; margin-top: 12px; overflow: hidden; }
+    .kpi-bar-fill { height: 100%; border-radius: 2px; transition: width .6s ease; }
+
+    /* ── Grid ── */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+
+    /* ── Card ── */
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); overflow: hidden;
+    }
+    .card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 20px; border-bottom: 1px solid var(--border);
+    }
+    .card-title { font-size: 14px; font-weight: 700; }
+    .card-body { padding: 20px; }
+
+    /* ── Tag / Badge ── */
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 9px; border-radius: 20px; font-size: 11px; font-weight: 600;
+    }
+    .badge-indigo { background: rgba(99,102,241,.15); color: #818cf8; }
+    .badge-green { background: rgba(16,185,129,.15); color: #34d399; }
+    .badge-orange { background: rgba(245,158,11,.15); color: #fbbf24; }
+    .badge-red { background: rgba(239,68,68,.15); color: #f87171; }
+    .badge-cyan { background: rgba(6,182,212,.15); color: #22d3ee; }
+
+    /* ── Funnel ── */
+    .funnel-wrap { display: flex; gap: 24px; align-items: flex-start; }
+    .funnel-vis { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+    .funnel-step {
+      position: relative; cursor: pointer;
+      transition: filter .2s;
+    }
+    .funnel-step:hover { filter: brightness(1.1); }
+    .funnel-step-bar {
+      height: 56px; border-radius: 8px;
+      display: flex; align-items: center; padding: 0 18px;
+      position: relative; overflow: hidden;
+      transition: width .6s cubic-bezier(.4,0,.2,1);
+    }
+    .funnel-step-bar::before {
+      content: ''; position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+      background: rgba(255,255,255,.06);
+    }
+    .funnel-step-label { font-size: 13px; font-weight: 700; z-index: 1; white-space: nowrap; }
+    .funnel-step-num { font-size: 20px; font-weight: 800; z-index: 1; margin-left: auto; }
+    .funnel-step-pct { font-size: 11px; color: rgba(255,255,255,.65); z-index: 1; margin-left: 10px; }
+    .funnel-arrow {
+      display: flex; align-items: center; padding: 2px 0;
+      font-size: 11px; color: var(--text-muted); gap: 6px;
+    }
+    .funnel-arrow-line { flex: 1; height: 1px; background: var(--border); }
+    .funnel-arrow-drop { color: var(--danger); font-weight: 700; }
+
+    .funnel-stats { width: 220px; }
+    .stat-item { padding: 14px 0; border-bottom: 1px solid var(--border); }
+    .stat-item:last-child { border-bottom: none; }
+    .stat-item-label { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+    .stat-item-val { font-size: 18px; font-weight: 800; }
+    .stat-item-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+    /* ── Trend chart ── */
+    .chart-wrap { position: relative; }
+
+    /* ── Segment table ── */
+    .seg-tabs { display: flex; gap: 6px; }
+    .seg-tab {
+      padding: 6px 14px; border-radius: 6px; font-size: 12px; font-weight: 600;
+      cursor: pointer; border: 1px solid var(--border); color: var(--text-muted);
+      transition: all .18s;
+    }
+    .seg-tab.active { background: rgba(99,102,241,.18); border-color: var(--accent); color: var(--accent); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { padding: 10px 14px; text-align: left; font-size: 11px; font-weight: 700;
+      color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;
+      border-bottom: 1px solid var(--border); }
+    td { padding: 11px 14px; border-bottom: 1px solid rgba(46,50,71,.5); }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(255,255,255,.025); }
+
+    .progress-bar { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+    .progress-fill { height: 100%; border-radius: 3px; transition: width .5s; }
+
+    /* ── Config page ── */
+    .config-form { display: flex; flex-direction: column; gap: 16px; }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .form-group { display: flex; flex-direction: column; gap: 6px; }
+    .form-label { font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .form-control {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 9px 13px; color: var(--text); font-size: 13px;
+      outline: none; transition: border-color .18s; width: 100%;
+    }
+    .form-control:focus { border-color: var(--accent); }
+    .form-control select, select.form-control { cursor: pointer; }
+
+    .step-list { display: flex; flex-direction: column; gap: 10px; }
+    .step-item {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 14px;
+    }
+    .step-drag { color: var(--text-muted); cursor: grab; font-size: 16px; }
+    .step-num {
+      width: 26px; height: 26px; border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 800; flex-shrink: 0;
+    }
+    .step-name { flex: 1; font-size: 13px; font-weight: 600; }
+    .step-event { font-size: 11px; color: var(--text-muted); }
+    .step-del { background: none; border: none; color: var(--danger); cursor: pointer; font-size: 16px; opacity: .6; }
+    .step-del:hover { opacity: 1; }
+
+    .add-step {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--surface2); border: 1px dashed var(--border);
+      border-radius: 8px; padding: 12px 14px; cursor: pointer;
+      color: var(--text-muted); font-size: 13px; transition: border-color .18s, color .18s;
+    }
+    .add-step:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* ── Tooltip ── */
+    .tooltip-box {
+      position: fixed; background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 14px; font-size: 12px;
+      pointer-events: none; z-index: 999; box-shadow: var(--shadow);
+      display: none; max-width: 200px;
+    }
+
+    /* ── Compare ── */
+    .compare-legend { display: flex; gap: 16px; flex-wrap: wrap; }
+    .legend-item { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+    /* ── Empty state ── */
+    .empty { text-align: center; padding: 40px; color: var(--text-muted); }
+    .empty-icon { font-size: 40px; margin-bottom: 12px; }
+    .empty-text { font-size: 14px; }
+
+    /* ── Responsive ── */
+    @media (max-width: 1100px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .grid-3 { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 780px) {
+      .sidebar { display: none; }
+      .kpi-grid { grid-template-columns: 1fr 1fr; }
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      .funnel-wrap { flex-direction: column; }
+      .funnel-stats { width: 100%; }
+      .form-row { grid-template-columns: 1fr; }
+    }
+
+    /* Animated gradient border on active kpi */
+    .kpi-card.highlight { border-color: var(--accent); }
+
+    /* Shimmer loading */
+    @keyframes shimmer {
+      0% { background-position: -400px 0; }
+      100% { background-position: 400px 0; }
+    }
+    .shimmer {
+      background: linear-gradient(90deg, var(--surface) 25%, var(--surface2) 50%, var(--surface) 75%);
+      background-size: 800px 100%;
+      animation: shimmer 1.6s infinite;
+    }
+
+    /* Pulse dot */
+    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.4; } }
+    .pulse-dot { width:8px; height:8px; border-radius:50%; background:var(--success); animation: pulse 2s infinite; }
+
+    /* Fade in */
+    @keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+    .fade-in { animation: fadeIn .35s ease both; }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">⚡</div>
+      <h1>Funnel<span>IQ</span></h1>
+    </div>
+    <div class="header-right">
+      <div class="date-range">
+        <svg viewBox="0 0 16 16" fill="none" width="14" height="14"><rect x="2" y="3" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M5 1v4M11 1v4M2 7h12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <select id="dateRange" onchange="handleDateChange()">
+          <option value="7">最近 7 天</option>
+          <option value="14">最近 14 天</option>
+          <option value="30" selected>最近 30 天</option>
+          <option value="90">最近 90 天</option>
+        </select>
+      </div>
+      <button class="btn btn-ghost" onclick="refreshData()">↺ 刷新</button>
+      <button class="btn btn-primary" onclick="exportData()">↓ 导出</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <!-- Sidebar -->
+    <nav class="sidebar">
+      <div class="nav-section">分析</div>
+      <div class="nav-item active" onclick="goPage('overview',this)">
+        <svg viewBox="0 0 16 16" fill="none"><rect x="1" y="1" width="6" height="6" rx="1.5" fill="currentColor" opacity=".5"/><rect x="9" y="1" width="6" height="6" rx="1.5" fill="currentColor"/><rect x="1" y="9" width="6" height="6" rx="1.5" fill="currentColor"/><rect x="9" y="9" width="6" height="6" rx="1.5" fill="currentColor" opacity=".5"/></svg>
+        总览
+      </div>
+      <div class="nav-item" onclick="goPage('funnel',this)">
+        <svg viewBox="0 0 16 16" fill="none"><path d="M2 3h12M4 7h8M6 11h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        漏斗分析
+      </div>
+      <div class="nav-item" onclick="goPage('trend',this)">
+        <svg viewBox="0 0 16 16" fill="none"><path d="M2 12 L5 8 L8 9 L12 4 L14 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        趋势追踪
+      </div>
+      <div class="nav-item" onclick="goPage('compare',this)">
+        <svg viewBox="0 0 16 16" fill="none"><rect x="1" y="6" width="5" height="9" rx="1" fill="currentColor" opacity=".6"/><rect x="6.5" y="3" width="5" height="12" rx="1" fill="currentColor"/><rect x="12" y="8" width="3" height="7" rx="1" fill="currentColor" opacity=".4"/></svg>
+        分组对比
+      </div>
+      <div class="nav-section">配置</div>
+      <div class="nav-item" onclick="goPage('config',this)">
+        <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2.5" stroke="currentColor" stroke-width="1.4"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M2.9 2.9l1.4 1.4M11.7 11.7l1.4 1.4M2.9 13.1l1.4-1.4M11.7 4.3l1.4-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        漏斗配置
+      </div>
+      <div style="flex:1"></div>
+      <div style="padding: 12px; background: var(--surface2); border-radius: 8px; border: 1px solid var(--border);">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+          <div class="pulse-dot"></div>
+          <span style="font-size:11px;font-weight:700;color:var(--success)">实时同步</span>
+        </div>
+        <div style="font-size:11px;color:var(--text-muted)">最后更新: 刚刚</div>
+      </div>
+    </nav>
+
+    <!-- Content -->
+    <div class="content">
+
+      <!-- ══ OVERVIEW ══ -->
+      <div class="page active fade-in" id="page-overview">
+        <div class="section-header">
+          <div>
+            <div class="section-title">数据总览</div>
+            <div class="section-sub">全渠道用户转化漏斗概况</div>
+          </div>
+        </div>
+
+        <!-- KPI -->
+        <div class="kpi-grid" id="kpiGrid"></div>
+
+        <div class="grid-2">
+          <!-- Mini funnel -->
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">主漏斗概览</span>
+              <span class="badge badge-indigo">实时</span>
+            </div>
+            <div class="card-body">
+              <div id="overviewFunnel" class="funnel-vis"></div>
+            </div>
+          </div>
+          <!-- Top drop-off -->
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">各步骤流失分析</span>
+            </div>
+            <div class="card-body">
+              <table>
+                <thead><tr><th>步骤</th><th>进入</th><th>流失</th><th>流失率</th></tr></thead>
+                <tbody id="dropTable"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-header"><span class="card-title">渠道分布</span></div>
+            <div class="card-body" style="height:220px;"><canvas id="channelChart"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title">设备类型</span></div>
+            <div class="card-body" style="height:220px;"><canvas id="deviceChart"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title">近 7 日转化率</span></div>
+            <div class="card-body" style="height:220px;"><canvas id="miniTrendChart"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ FUNNEL ══ -->
+      <div class="page fade-in" id="page-funnel">
+        <div class="section-header">
+          <div>
+            <div class="section-title">漏斗分析</div>
+            <div class="section-sub">用户行为路径可视化</div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <select class="form-control" id="funnelSelect" style="width:auto;" onchange="renderFunnelPage()">
+              <option value="main">注册转化漏斗</option>
+              <option value="purchase">购买转化漏斗</option>
+              <option value="activation">激活漏斗</option>
+            </select>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:20px;">
+          <div class="card-header">
+            <span class="card-title">转化漏斗</span>
+            <div style="display:flex;gap:8px;">
+              <span class="badge badge-green" id="totalConvBadge">总转化率</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="funnel-wrap">
+              <div class="funnel-vis" id="mainFunnelVis" style="flex:1;"></div>
+              <div class="funnel-stats" id="mainFunnelStats"></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title">步骤时间分布（中位耗时）</span></div>
+          <div class="card-body" style="height:240px;"><canvas id="timeChart"></canvas></div>
+        </div>
+      </div>
+
+      <!-- ══ TREND ══ -->
+      <div class="page fade-in" id="page-trend">
+        <div class="section-header">
+          <div>
+            <div class="section-title">转化率趋势</div>
+            <div class="section-sub">时间序列追踪各步骤转化率变化</div>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:20px;">
+          <div class="card-header">
+            <span class="card-title">整体转化率趋势</span>
+            <div class="compare-legend" id="trendLegend"></div>
+          </div>
+          <div class="card-body" style="height:320px;"><canvas id="trendChart"></canvas></div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><span class="card-title">日均转化量</span></div>
+            <div class="card-body" style="height:220px;"><canvas id="dailyConvChart"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title">周环比分析</span></div>
+            <div class="card-body">
+              <table>
+                <thead><tr><th>指标</th><th>本周</th><th>上周</th><th>环比</th></tr></thead>
+                <tbody id="weeklyTable"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ COMPARE ══ -->
+      <div class="page fade-in" id="page-compare">
+        <div class="section-header">
+          <div>
+            <div class="section-title">分组对比分析</div>
+            <div class="section-sub">跨维度比较转化效率</div>
+          </div>
+          <select class="form-control" id="compareBy" style="width:auto;" onchange="renderComparePage()">
+            <option value="channel">按渠道</option>
+            <option value="device">按设备</option>
+            <option value="region">按地区</option>
+            <option value="plan">按套餐</option>
+          </select>
+        </div>
+        <div class="card" style="margin-bottom:20px;">
+          <div class="card-header">
+            <span class="card-title">各组漏斗对比</span>
+            <div class="compare-legend" id="compareLegend"></div>
+          </div>
+          <div class="card-body" style="height:340px;"><canvas id="compareChart"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">分组详细数据</span>
+            <div class="seg-tabs" id="segTabs"></div>
+          </div>
+          <div class="card-body">
+            <table>
+              <thead>
+                <tr>
+                  <th>分组</th>
+                  <th>访问量</th>
+                  <th>注册率</th>
+                  <th>激活率</th>
+                  <th>付费率</th>
+                  <th>总转化率</th>
+                  <th>趋势</th>
+                </tr>
+              </thead>
+              <tbody id="compareTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ CONFIG ══ -->
+      <div class="page fade-in" id="page-config">
+        <div class="section-header">
+          <div>
+            <div class="section-title">漏斗配置</div>
+            <div class="section-sub">自定义漏斗步骤与事件映射</div>
+          </div>
+        </div>
+        <div class="grid-2" style="align-items:start;">
+          <div class="card">
+            <div class="card-header"><span class="card-title">基本设置</span></div>
+            <div class="card-body">
+              <div class="config-form">
+                <div class="form-group">
+                  <label class="form-label">漏斗名称</label>
+                  <input class="form-control" id="funnelName" value="注册转化漏斗" />
+                </div>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label class="form-label">统计窗口</label>
+                    <select class="form-control" id="timeWindow">
+                      <option>24小时</option><option selected>7天</option><option>30天</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label">转化方向</label>
+                    <select class="form-control">
+                      <option selected>顺序</option><option>任意顺序</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label class="form-label">去重维度</label>
+                    <select class="form-control">
+                      <option>用户 ID</option><option selected>设备 ID</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label">数据源</label>
+                    <select class="form-control">
+                      <option selected>全渠道</option><option>Web 端</option><option>移动端</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">过滤条件</label>
+                  <input class="form-control" placeholder="e.g. country = CN AND plan != free" />
+                </div>
+                <button class="btn btn-primary" style="width:100%;margin-top:4px;" onclick="saveConfig()">保存配置</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">漏斗步骤</span>
+              <span style="font-size:12px;color:var(--text-muted);" id="stepCount">5 个步骤</span>
+            </div>
+            <div class="card-body">
+              <div class="step-list" id="stepList"></div>
+              <div class="add-step" onclick="addStep()" style="margin-top:12px;">
+                <span style="font-size:20px;line-height:1;">+</span>
+                <span>添加步骤</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:0;">
+          <div class="card-header"><span class="card-title">预览（保存后生效）</span></div>
+          <div class="card-body">
+            <div id="configPreview" class="funnel-vis"></div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /content -->
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<div class="tooltip-box" id="tooltip"></div>
+
+<script>
+// ══════════════════════════════════════════
+//  DATA MODELS
+// ══════════════════════════════════════════
+
+const COLORS = [
+  '#6366f1','#8b5cf6','#06b6d4','#10b981','#f59e0b',
+  '#ef4444','#ec4899','#14b8a6','#f97316','#3b82f6'
+];
+
+const FUNNELS = {
+  main: {
+    name: '注册转化漏斗',
+    steps: [
+      { name: '访问首页',   event: 'page_view',       users: 48320 },
+      { name: '查看介绍页', event: 'view_intro',       users: 31540 },
+      { name: '点击注册',   event: 'click_register',   users: 18720 },
+      { name: '填写表单',   event: 'fill_form',        users: 12180 },
+      { name: '完成注册',   event: 'complete_register',users: 8460  },
+    ]
+  },
+  purchase: {
+    name: '购买转化漏斗',
+    steps: [
+      { name: '浏览商品',   event: 'view_product',  users: 62410 },
+      { name: '加入购物车', event: 'add_to_cart',   users: 28630 },
+      { name: '开始结账',   event: 'begin_checkout',users: 16840 },
+      { name: '填写支付',   event: 'fill_payment',  users: 11250 },
+      { name: '完成购买',   event: 'purchase',      users: 7320  },
+    ]
+  },
+  activation: {
+    name: '激活漏斗',
+    steps: [
+      { name: '注册用户',   event: 'register',      users: 8460  },
+      { name: '完成引导',   event: 'onboarding',    users: 6120  },
+      { name: '首次功能使用',event: 'first_use',    users: 4380  },
+      { name: '邀请好友',   event: 'invite_friend', users: 2140  },
+      { name: '升级付费',   event: 'upgrade',       users: 1260  },
+    ]
+  }
+};
+
+const CHANNEL_DATA = {
+  labels: ['自然搜索','社交媒体','广告投放','邮件营销','推荐'],
+  values: [35, 25, 20, 12, 8],
+};
+const DEVICE_DATA = {
+  labels: ['移动端','桌面端','平板'],
+  values: [58, 35, 7],
+};
+
+function genTrend(days, base, noise) {
+  return Array.from({length: days}, (_,i) => {
+    const t = i / days;
+    return +(base + noise * (Math.random() - 0.4) + t * noise * 0.4).toFixed(2);
+  });
+}
+
+function lastNDays(n) {
+  return Array.from({length: n}, (_,i) => {
+    const d = new Date(Date.now() - (n-1-i)*86400000);
+    return `${d.getMonth()+1}/${d.getDate()}`;
+  });
+}
+
+const COMPARE_DATA = {
+  channel: {
+    groups: ['自然搜索','社交媒体','广告投放','邮件营销','推荐'],
+    register:  [72, 58, 63, 81, 55],
+    activate:  [51, 38, 42, 64, 37],
+    purchase:  [28, 19, 22, 35, 18],
+    total:     [17.5, 11.2, 13.8, 22.4, 10.6],
+    traffic:   [16900, 12030, 9640, 5780, 3860],
+  },
+  device: {
+    groups: ['移动端','桌面端','平板'],
+    register:  [61, 78, 65],
+    activate:  [44, 58, 50],
+    purchase:  [19, 32, 25],
+    total:     [11.2, 21.5, 14.6],
+    traffic:   [28010, 16920, 3390],
+  },
+  region: {
+    groups: ['华东','华北','华南','西部','海外'],
+    register:  [75, 68, 71, 60, 82],
+    activate:  [56, 48, 53, 41, 65],
+    purchase:  [31, 25, 28, 20, 38],
+    total:     [19.8, 15.2, 17.6, 11.4, 25.3],
+    traffic:   [14200, 11600, 9800, 7400, 5320],
+  },
+  plan: {
+    groups: ['免费版','基础版','专业版','企业版'],
+    register:  [65, 80, 88, 92],
+    activate:  [42, 65, 78, 85],
+    purchase:  [8, 45, 72, 90],
+    total:     [4.2, 28.6, 55.4, 76.2],
+    traffic:   [28000, 11000, 6200, 3100],
+  },
+};
+
+// Config steps state
+let configSteps = [
+  { name: '访问首页',    event: 'page_view' },
+  { name: '查看介绍页',  event: 'view_intro' },
+  { name: '点击注册',    event: 'click_register' },
+  { name: '填写表单',    event: 'fill_form' },
+  { name: '完成注册',    event: 'complete_register' },
+];
+
+// ══════════════════════════════════════════
+//  NAVIGATION
+// ══════════════════════════════════════════
+
+function goPage(id, el) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  const page = document.getElementById('page-'+id);
+  if (page) { page.classList.add('active'); page.classList.add('fade-in'); }
+  if (el) el.classList.add('active');
+
+  if (id === 'overview')  renderOverview();
+  if (id === 'funnel')    renderFunnelPage();
+  if (id === 'trend')     renderTrendPage();
+  if (id === 'compare')   renderComparePage();
+  if (id === 'config')    renderConfigPage();
+}
+
+// ══════════════════════════════════════════
+//  KPI
+// ══════════════════════════════════════════
+
+const KPI_DEFS = [
+  { label: '总访问量',   key: 'visits',  color: COLORS[0], bar: 72 },
+  { label: '整体转化率', key: 'cvr',     color: COLORS[2], bar: 45 },
+  { label: '日均新增用户',key: 'dau',    color: COLORS[3], bar: 61 },
+  { label: '平均转化时长',key: 'time',   color: COLORS[4], bar: 38 },
+];
+
+function getKpiValues() {
+  const d = +document.getElementById('dateRange').value || 30;
+  const factor = d / 30;
+  return [
+    { value: Math.round(48320 * factor).toLocaleString(), change: '+12.4%', dir: 'up' },
+    { value: '17.5%', change: '+2.1pp', dir: 'up' },
+    { value: Math.round(282 * factor / d).toLocaleString(), change: '-3.2%', dir: 'down' },
+    { value: '4.2天', change: '-0.8天', dir: 'up' },
+  ];
+}
+
+function renderKPI() {
+  const vals = getKpiValues();
+  const grid = document.getElementById('kpiGrid');
+  grid.innerHTML = KPI_DEFS.map((k,i) => `
+    <div class="kpi-card ${i===1?'highlight':''}">
+      <div class="kpi-label">${k.label}</div>
+      <div class="kpi-value" style="color:${k.color}">${vals[i].value}</div>
+      <div class="kpi-change ${vals[i].dir}">${vals[i].dir==='up'?'▲':'▼'} ${vals[i].change} vs 上期</div>
+      <div class="kpi-bar"><div class="kpi-bar-fill" style="width:${k.bar}%;background:${k.color}"></div></div>
+    </div>
+  `).join('');
+}
+
+// ══════════════════════════════════════════
+//  FUNNEL RENDERER (shared)
+// ══════════════════════════════════════════
+
+function renderFunnelVis(containerId, steps, compact) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  const max = steps[0].users;
+  el.innerHTML = steps.map((s,i) => {
+    const pct = (s.users / max * 100).toFixed(1);
+    const stepPct = i === 0 ? 100 : (s.users / steps[i-1].users * 100).toFixed(1);
+    const drop = i === 0 ? 0 : steps[i-1].users - s.users;
+    const dropPct = i === 0 ? 0 : (drop / steps[i-1].users * 100).toFixed(1);
+    const color = COLORS[i % COLORS.length];
+    const html = `
+      <div class="funnel-step">
+        <div class="funnel-step-bar" style="width:${pct}%;background:linear-gradient(135deg,${color}cc,${color}88);">
+          <span class="funnel-step-label">${s.name}</span>
+          <span class="funnel-step-num">${s.users.toLocaleString()}</span>
+          ${!compact ? `<span class="funnel-step-pct">${stepPct}%</span>` : ''}
+        </div>
+        ${i < steps.length-1 && !compact ? `
+          <div class="funnel-arrow">
+            <div class="funnel-arrow-line"></div>
+            <span class="funnel-arrow-drop">▼ 流失 ${drop.toLocaleString()} (${dropPct}%)</span>
+            <div class="funnel-arrow-line"></div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+    return html;
+  }).join('');
+}
+
+// ══════════════════════════════════════════
+//  OVERVIEW PAGE
+// ══════════════════════════════════════════
+
+let channelChartInst, deviceChartInst, miniTrendChartInst;
+
+function renderOverview() {
+  renderKPI();
+  renderFunnelVis('overviewFunnel', FUNNELS.main.steps, true);
+
+  // Drop table
+  const steps = FUNNELS.main.steps;
+  document.getElementById('dropTable').innerHTML = steps.slice(1).map((s,i) => {
+    const from = steps[i].users;
+    const drop = from - s.users;
+    const rate = (drop/from*100).toFixed(1);
+    const color = rate > 40 ? 'var(--danger)' : rate > 25 ? 'var(--warning)' : 'var(--success)';
+    return `<tr>
+      <td><strong>${steps[i].name} → ${s.name}</strong></td>
+      <td>${from.toLocaleString()}</td>
+      <td style="color:var(--danger)">${drop.toLocaleString()}</td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="color:${color};font-weight:700;">${rate}%</span>
+          <div class="progress-bar" style="width:80px;"><div class="progress-fill" style="width:${rate}%;background:${color}"></div></div>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+
+  // Doughnut: channel
+  if (channelChartInst) channelChartInst.destroy();
+  channelChartInst = new Chart(document.getElementById('channelChart'), {
+    type: 'doughnut',
+    data: {
+      labels: CHANNEL_DATA.labels,
+      datasets: [{ data: CHANNEL_DATA.values, backgroundColor: COLORS.slice(0,5), borderWidth: 2, borderColor: '#1a1d27' }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'right', labels: { color: '#8892a4', font: { size: 11 }, boxWidth: 12 } } }
+    }
+  });
+
+  // Doughnut: device
+  if (deviceChartInst) deviceChartInst.destroy();
+  deviceChartInst = new Chart(document.getElementById('deviceChart'), {
+    type: 'doughnut',
+    data: {
+      labels: DEVICE_DATA.labels,
+      datasets: [{ data: DEVICE_DATA.values, backgroundColor: [COLORS[2],COLORS[0],COLORS[4]], borderWidth: 2, borderColor: '#1a1d27' }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'right', labels: { color: '#8892a4', font: { size: 11 }, boxWidth: 12 } } }
+    }
+  });
+
+  // Line: mini trend
+  const labels7 = lastNDays(7);
+  if (miniTrendChartInst) miniTrendChartInst.destroy();
+  miniTrendChartInst = new Chart(document.getElementById('miniTrendChart'), {
+    type: 'line',
+    data: {
+      labels: labels7,
+      datasets: [{
+        label: '转化率',
+        data: genTrend(7, 17, 3),
+        borderColor: COLORS[0], backgroundColor: COLORS[0]+'22',
+        tension: 0.4, fill: true, pointRadius: 3,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: '#2e324722' }, ticks: { color: '#8892a4', font: { size: 10 } } },
+        y: { grid: { color: '#2e324722' }, ticks: { color: '#8892a4', font: { size: 10 }, callback: v => v+'%' } }
+      }
+    }
+  });
+}
+
+// ══════════════════════════════════════════
+//  FUNNEL PAGE
+// ══════════════════════════════════════════
+
+let timeChartInst;
+
+function renderFunnelPage() {
+  const key = document.getElementById('funnelSelect').value;
+  const funnel = FUNNELS[key];
+  const steps = funnel.steps;
+
+  // Badge
+  const total = (steps[steps.length-1].users / steps[0].users * 100).toFixed(1);
+  document.getElementById('totalConvBadge').textContent = `总转化率 ${total}%`;
+
+  // Funnel vis
+  renderFunnelVis('mainFunnelVis', steps, false);
+
+  // Stats
+  const avgTime = ['-','2.4天','1.8天','0.9天','0.5天'];
+  document.getElementById('mainFunnelStats').innerHTML = `
+    <div class="stat-item">
+      <div class="stat-item-label">总进入用户</div>
+      <div class="stat-item-val" style="color:${COLORS[0]}">${steps[0].users.toLocaleString()}</div>
+      <div class="stat-item-sub">统计窗口内</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-item-label">完成用户</div>
+      <div class="stat-item-val" style="color:${COLORS[3]}">${steps[steps.length-1].users.toLocaleString()}</div>
+      <div class="stat-item-sub">完整漏斗转化</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-item-label">整体转化率</div>
+      <div class="stat-item-val" style="color:${COLORS[2]}">${total}%</div>
+      <div class="stat-item-sub">vs 上期 +1.8pp</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-item-label">最大流失节点</div>
+      <div class="stat-item-val" style="color:var(--danger);font-size:14px;">${
+        steps.reduce((m,s,i)=> i===0?m: (steps[i-1].users-s.users > (steps[m].users - (steps[m+1]?.users||steps[m].users)) ? i-1 : m), 0)
+      } → ${steps.reduce((m,s,i)=> i===0?m: (steps[i-1].users-s.users > (steps[m].users - (steps[m+1]?.users||steps[m].users)) ? i : m), 1)}</div>
+      <div class="stat-item-sub">流失量最大步骤</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-item-label">平均转化时长</div>
+      <div class="stat-item-val" style="color:${COLORS[4]}">4.2天</div>
+      <div class="stat-item-sub">中位时长</div>
+    </div>
+  `;
+
+  // Time chart
+  if (timeChartInst) timeChartInst.destroy();
+  const times = steps.map((_,i) => (i+1) * 1.2 - 0.3 + Math.random() * 0.4);
+  timeChartInst = new Chart(document.getElementById('timeChart'), {
+    type: 'bar',
+    data: {
+      labels: steps.map(s => s.name),
+      datasets: [{
+        label: '中位耗时(天)',
+        data: times.map(v => +v.toFixed(2)),
+        backgroundColor: steps.map((_,i) => COLORS[i]+'cc'),
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: '#8892a4', font: { size: 11 } } },
+        y: { grid: { color: '#2e324722' }, ticks: { color: '#8892a4', font: { size: 11 }, callback: v => v+'天' } }
+      }
+    }
+  });
+}
+
+// ══════════════════════════════════════════
+//  TREND PAGE
+// ══════════════════════════════════════════
+
+let trendChartInst, dailyConvChartInst;
+
+function renderTrendPage() {
+  const days = +document.getElementById('dateRange').value || 30;
+  const labels = lastNDays(days);
+  const lines = [
+    { label: '注册转化漏斗', base: 17, noise: 2.5, color: COLORS[0] },
+    { label: '购买转化漏斗', base: 11.7, noise: 2,  color: COLORS[2] },
+    { label: '激活漏斗',     base: 14.9, noise: 3,  color: COLORS[3] },
+  ];
+
+  // Legend
+  document.getElementById('trendLegend').innerHTML = lines.map(l => `
+    <div class="legend-item">
+      <div class="legend-dot" style="background:${l.color}"></div>
+      <span style="color:var(--text-muted)">${l.label}</span>
+    </div>
+  `).join('');
+
+  if (trendChartInst) trendChartInst.destroy();
+  trendChartInst = new Chart(document.getElementById('trendChart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: lines.map(l => ({
+        label: l.label,
+        data: genTrend(days, l.base, l.noise),
+        borderColor: l.color,
+        backgroundColor: l.color + '18',
+        tension: 0.4, fill: false, pointRadius: 2, borderWidth: 2,
+      }))
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { mode: 'index', intersect: false,
+          callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.raw}%` } }
+      },
+      scales: {
+        x: { grid: { color: '#2e324722' }, ticks: { color: '#8892a4', font: { size: 10 }, maxTicksLimit: 10 } },
+        y: { grid: { color: '#2e324722' }, ticks: { color: '#8892a4', font: { size: 10 }, callback: v => v+'%' } }
+      },
+      interaction: { mode: 'nearest', axis: 'x', intersect: false }
+    }
+  });
+
+  // Daily conversions bar
+  if (dailyConvChartInst) dailyConvChartInst.destroy();
+  dailyConvChartInst = new Chart(document.getElementById('dailyConvChart'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: '日转化量',
+        data: genTrend(days, 280, 60).map(v => Math.round(v)),
+        backgroundColor: COLORS[0]+'aa',
+        borderRadius: 4,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: '#8892a4', font: { size: 10 }, maxTicksLimit: 8 } },
+        y: { grid: { color: '#2e324722' }, ticks: { color: '#8892a4', font: { size: 10 } } }
+      }
+    }
+  });
+
+  // Weekly table
+  const metrics = [
+    { name: '整体转化率', cur: '17.5%', prev: '15.4%', change: '+2.1pp', dir: 'up' },
+    { name: '注册量',     cur: '8,460', prev: '7,820', change: '+8.2%',  dir: 'up' },
+    { name: '付费转化率', cur: '3.8%',  prev: '4.1%',  change: '-0.3pp', dir: 'down' },
+    { name: '平均漏斗时长',cur: '4.2天', prev: '5.0天', change: '-16%',   dir: 'up' },
+    { name: '流失用户',   cur: '39,860',prev: '41,200', change: '-3.2%',  dir: 'up' },
+  ];
+  document.getElementById('weeklyTable').innerHTML = metrics.map(m => `
+    <tr>
+      <td><strong>${m.name}</strong></td>
+      <td>${m.cur}</td>
+      <td style="color:var(--text-muted)">${m.prev}</td>
+      <td class="kpi-change ${m.dir}">${m.dir==='up'?'▲':'▼'} ${m.change}</td>
+    </tr>
+  `).join('');
+}
+
+// ══════════════════════════════════════════
+//  COMPARE PAGE
+// ══════════════════════════════════════════
+
+let compareChartInst;
+
+function renderComparePage() {
+  const dim = document.getElementById('compareBy').value;
+  const d = COMPARE_DATA[dim];
+  const steps = ['注册率','激活率','付费率'];
+  const metrics = [d.register, d.activate, d.purchase];
+
+  // Legend
+  document.getElementById('compareLegend').innerHTML = d.groups.map((g,i) => `
+    <div class="legend-item">
+      <div class="legend-dot" style="background:${COLORS[i]}"></div>
+      <span style="color:var(--text-muted)">${g}</span>
+    </div>
+  `).join('');
+
+  if (compareChartInst) compareChartInst.destroy();
+  compareChartInst = new Chart(document.getElementById('compareChart'), {
+    type: 'bar',
+    data: {
+      labels: steps,
+      datasets: d.groups.map((g,i) => ({
+        label: g,
+        data: [d.register[i], d.activate[i], d.purchase[i]],
+        backgroundColor: COLORS[i]+'bb',
+        borderRadius: 6,
+      }))
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.raw}%` } }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: '#8892a4' } },
+        y: { grid: { color: '#2e324722' }, ticks: { color: '#8892a4', callback: v => v+'%' }, max: 100 }
+      }
+    }
+  });
+
+  // Table
+  document.getElementById('compareTable').innerHTML = d.groups.map((g,i) => `
+    <tr>
+      <td><div style="display:flex;align-items:center;gap:8px;">
+        <div style="width:10px;height:10px;border-radius:50%;background:${COLORS[i]};flex-shrink:0;"></div>
+        <strong>${g}</strong>
+      </div></td>
+      <td>${d.traffic[i].toLocaleString()}</td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span>${d.register[i]}%</span>
+          <div class="progress-bar" style="width:60px"><div class="progress-fill" style="width:${d.register[i]}%;background:${COLORS[i]}"></div></div>
+        </div>
+      </td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span>${d.activate[i]}%</span>
+          <div class="progress-bar" style="width:60px"><div class="progress-fill" style="width:${d.activate[i]}%;background:${COLORS[i]}"></div></div>
+        </div>
+      </td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span>${d.purchase[i]}%</span>
+          <div class="progress-bar" style="width:60px"><div class="progress-fill" style="width:${d.purchase[i]}%;background:${COLORS[i]}"></div></div>
+        </div>
+      </td>
+      <td><strong style="color:${COLORS[i]}">${d.total[i]}%</strong></td>
+      <td>
+        <svg width="60" height="28" viewBox="0 0 60 28">
+          ${miniSparkline(60, 28, COLORS[i])}
+        </svg>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function miniSparkline(w, h, color) {
+  const pts = Array.from({length:7}, () => Math.random() * 0.6 + 0.2);
+  const max = Math.max(...pts), min = Math.min(...pts);
+  const norm = pts.map(v => (v-min)/(max-min+0.001));
+  const coords = norm.map((v,i) => `${(i/(pts.length-1)*w).toFixed(1)},${((1-v)*(h-4)+2).toFixed(1)}`);
+  return `<polyline points="${coords.join(' ')}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+
+// ══════════════════════════════════════════
+//  CONFIG PAGE
+// ══════════════════════════════════════════
+
+function renderConfigPage() {
+  renderStepList();
+  renderConfigPreview();
+}
+
+function renderStepList() {
+  document.getElementById('stepCount').textContent = `${configSteps.length} 个步骤`;
+  document.getElementById('stepList').innerHTML = configSteps.map((s,i) => `
+    <div class="step-item" draggable="true">
+      <span class="step-drag">⠿</span>
+      <div class="step-num">${i+1}</div>
+      <div style="flex:1">
+        <div class="step-name">${s.name}</div>
+        <div class="step-event">${s.event}</div>
+      </div>
+      <button class="step-del" onclick="deleteStep(${i})" title="删除">✕</button>
+    </div>
+  `).join('');
+}
+
+function renderConfigPreview() {
+  const steps = configSteps.map((s,i) => ({
+    name: s.name, event: s.event,
+    users: Math.round(48320 * Math.pow(0.72, i))
+  }));
+  renderFunnelVis('configPreview', steps, true);
+}
+
+function deleteStep(idx) {
+  configSteps.splice(idx, 1);
+  renderStepList();
+  renderConfigPreview();
+}
+
+function addStep() {
+  const name = prompt('步骤名称:');
+  if (!name) return;
+  const event = prompt('事件名称 (e.g. click_button):', 'custom_event_' + (configSteps.length+1));
+  if (!event) return;
+  configSteps.push({ name, event });
+  renderStepList();
+  renderConfigPreview();
+}
+
+function saveConfig() {
+  const name = document.getElementById('funnelName').value;
+  alert(`✅ 漏斗"${name}"配置已保存！\n共 ${configSteps.length} 个步骤。`);
+}
+
+// ══════════════════════════════════════════
+//  HEADER ACTIONS
+// ══════════════════════════════════════════
+
+function handleDateChange() {
+  const active = document.querySelector('.nav-item.active');
+  const activePage = document.querySelector('.page.active');
+  if (activePage) {
+    const id = activePage.id.replace('page-', '');
+    if (id === 'overview') renderOverview();
+    if (id === 'trend')    renderTrendPage();
+  }
+}
+
+function refreshData() {
+  const btn = document.querySelector('.btn-ghost');
+  btn.textContent = '↺ 刷新中…';
+  setTimeout(() => {
+    handleDateChange();
+    btn.textContent = '↺ 刷新';
+  }, 800);
+}
+
+function exportData() {
+  const rows = [
+    ['步骤','用户数','步骤转化率','整体转化率'],
+    ...FUNNELS.main.steps.map((s,i,arr) => [
+      s.name, s.users,
+      i === 0 ? '100%' : (s.users/arr[i-1].users*100).toFixed(1)+'%',
+      (s.users/arr[0].users*100).toFixed(1)+'%'
+    ])
+  ];
+  const csv = rows.map(r => r.join(',')).join('\n');
+  const blob = new Blob(['\uFEFF'+csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'funnel_export.csv';
+  a.click();
+}
+
+// ══════════════════════════════════════════
+//  CHART DEFAULTS
+// ══════════════════════════════════════════
+
+Chart.defaults.color = '#8892a4';
+Chart.defaults.borderColor = '#2e3247';
+Chart.defaults.font.family = "'Segoe UI', system-ui, sans-serif";
+
+// ══════════════════════════════════════════
+//  INIT
+// ══════════════════════════════════════════
+
+document.addEventListener('DOMContentLoaded', () => {
+  renderOverview();
+});
+</script>
+</body>
+</html>

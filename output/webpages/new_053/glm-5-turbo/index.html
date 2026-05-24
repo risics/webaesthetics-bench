@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>问卷生成器 - 编辑器</title>
+<script src="https://unpkg.com/@tailwindcss/browser@4"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { font-family: 'Inter', system-ui, sans-serif; }
+  :root {
+    --primary: #6366f1;
+    --primary-hover: #4f46e5;
+    --primary-light: #e0e7ff;
+    --danger: #ef4444;
+    --danger-hover: #dc2626;
+    --success: #22c55e;
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --text: #1e293b;
+    --text-secondary: #64748b;
+    --text-muted: #94a3b8;
+  }
+
+  body { background: var(--bg); color: var(--text); }
+
+  .drag-over { border: 2px dashed var(--primary) !important; background: var(--primary-light) !important; }
+  .dragging { opacity: 0.5; transform: scale(0.98); }
+  .drag-handle { cursor: grab; user-select: none; }
+  .drag-handle:active { cursor: grabbing; }
+
+  .question-card {
+    transition: all 0.2s ease;
+    border: 1.5px solid var(--border);
+  }
+  .question-card:hover { border-color: #cbd5e1; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+  .question-card.active { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(99,102,241,0.1); }
+
+  .tab-btn { transition: all 0.2s ease; }
+  .tab-btn.active { color: var(--primary); border-bottom: 2px solid var(--primary); }
+
+  .btn-primary {
+    background: var(--primary);
+    color: white;
+    transition: all 0.15s ease;
+  }
+  .btn-primary:hover { background: var(--primary-hover); transform: translateY(-1px); box-shadow: 0 4px 12px rgba(99,102,241,0.3); }
+
+  .btn-danger { color: var(--danger); transition: all 0.15s ease; }
+  .btn-danger:hover { background: #fef2f2; color: var(--danger-hover); }
+
+  .add-type-btn {
+    border: 1.5px dashed var(--border);
+    transition: all 0.2s ease;
+  }
+  .add-type-btn:hover {
+    border-color: var(--primary);
+    background: var(--primary-light);
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(99,102,241,0.15);
+  }
+
+  .preview-section { background: white; }
+  .preview-question {
+    border-left: 3px solid var(--primary);
+    padding-left: 12px;
+    margin-bottom: 20px;
+  }
+
+  .star-rating .star { cursor: default; font-size: 28px; color: #e2e8f0; transition: color 0.1s; }
+  .star-rating .star.filled { color: #fbbf24; }
+
+  .toggle-switch {
+    relative; width: 44px; height: 24px; background: #cbd5e1; border-radius: 12px;
+    cursor: pointer; transition: background 0.3s;
+  }
+  .toggle-switch.on { background: var(--primary); }
+  .toggle-switch::after {
+    content: ''; position: absolute; top: 2px; left: 2px;
+    width: 20px; height: 20px; background: white; border-radius: 50%;
+    transition: transform 0.3s; box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+  }
+  .toggle-switch.on::after { transform: translateX(20px); }
+
+  .modal-overlay {
+    background: rgba(0,0,0,0.5); backdrop-filter: blur(4px);
+    transition: opacity 0.3s;
+  }
+
+  .copy-toast {
+    animation: slideUp 0.3s ease, fadeOut 0.3s ease 1.7s forwards;
+  }
+  @keyframes slideUp { from { transform: translateY(10px); opacity:0; } to { transform: translateY(0); opacity:1; } }
+  @keyframes fadeOut { from { opacity:1; } to { opacity:0; } }
+
+  .fade-in { animation: fadeIn 0.3s ease; }
+  @keyframes fadeIn { from { opacity:0; transform: translateY(8px); } to { opacity:1; transform: translateY(0); } }
+
+  .option-input { transition: border-color 0.2s; }
+  .option-input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(99,102,241,0.1); }
+
+  input[type="text"], input[type="number"], textarea, select {
+    outline: none; border: 1.5px solid var(--border); border-radius: 8px; padding: 8px 12px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  input[type="text"]:focus, input[type="number"]:focus, textarea:focus, select:focus {
+    border-color: var(--primary); box-shadow: 0 0 0 3px rgba(99,102,241,0.1);
+  }
+
+  .required-badge { color: var(--danger); margin-left: 4px; }
+
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+</style>
+</head>
+<body class="min-h-screen">
+
+<!-- Top Header -->
+<header class="bg-white border-b border-slate-200 sticky top-0 z-40">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-indigo-500 flex items-center justify-center text-white font-bold text-sm">Q</div>
+      <h1 class="text-lg font-semibold text-slate-800">问卷生成器</h1>
+    </div>
+    <div class="flex items-center gap-2">
+      <button onclick="switchTab('edit')" id="tab-edit" class="tab-btn active px-4 py-2 text-sm font-medium border-b-2 border-transparent">编辑</button>
+      <button onclick="switchTab('preview')" id="tab-preview" class="tab-btn px-4 py-2 text-sm font-medium border-b-2 border-transparent">预览</button>
+    </div>
+    <div class="flex items-center gap-3">
+      <button onclick="openPublishModal()" class="btn-primary px-5 py-2 rounded-lg text-sm font-medium flex items-center gap-2">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M12 5l7 7-7 7"/></svg>
+        发布问卷
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- Survey Title -->
+<div class="bg-white border-b border-slate-100">
+  <div class="max-w-4xl mx-auto px-4 sm:px-6 py-6">
+    <input id="surveyTitle" type="text" placeholder="输入问卷标题..." value="未命名问卷"
+      class="w-full text-2xl font-bold border-none bg-transparent px-0"
+      oninput="renderPreview()">
+    <textarea id="surveyDesc" placeholder="添加问卷描述（可选）..." rows="2"
+      class="w-full text-sm text-slate-500 border-none bg-transparent px-0 mt-2 resize-none"
+      oninput="renderPreview()"></textarea>
+  </div>
+</div>
+
+<!-- Main Content -->
+<div class="max-w-4xl mx-auto px-4 sm:px-6 py-6">
+
+  <!-- EDIT TAB -->
+  <div id="panel-edit">
+    <!-- Question List -->
+    <div id="questionList" class="space-y-4 mb-6"></div>
+
+    <!-- Add Question -->
+    <div class="mt-6">
+      <p class="text-sm font-medium text-slate-500 mb-3">添加新题目</p>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <button onclick="addQuestion('radio')" class="add-type-btn rounded-xl p-4 flex flex-col items-center gap-2 bg-white">
+          <div class="w-10 h-10 rounded-full bg-indigo-50 flex items-center justify-center">
+            <svg class="w-5 h-5 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          </div>
+          <span class="text-sm font-medium text-slate-700">单选题</span>
+        </button>
+        <button onclick="addQuestion('checkbox')" class="add-type-btn rounded-xl p-4 flex flex-col items-center gap-2 bg-white">
+          <div class="w-10 h-10 rounded-full bg-emerald-50 flex items-center justify-center">
+            <svg class="w-5 h-5 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+          </div>
+          <span class="text-sm font-medium text-slate-700">多选题</span>
+        </button>
+        <button onclick="addQuestion('text')" class="add-type-btn rounded-xl p-4 flex flex-col items-center gap-2 bg-white">
+          <div class="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center">
+            <svg class="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+          </div>
+          <span class="text-sm font-medium text-slate-700">填空题</span>
+        </button>
+        <button onclick="addQuestion('rating')" class="add-type-btn rounded-xl p-4 flex flex-col items-center gap-2 bg-white">
+          <div class="w-10 h-10 rounded-full bg-rose-50 flex items-center justify-center">
+            <svg class="w-5 h-5 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+          </div>
+          <span class="text-sm font-medium text-slate-700">评分题</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PREVIEW TAB -->
+  <div id="panel-preview" class="hidden">
+    <div class="preview-section rounded-2xl border border-slate-200 p-8 max-w-2xl mx-auto fade-in">
+      <div id="previewContent"></div>
+      <div class="mt-8 pt-6 border-t border-slate-200 text-center">
+        <button onclick="switchTab('edit')" class="text-sm text-indigo-500 hover:text-indigo-600 font-medium">
+          返回编辑
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Publish Modal -->
+<div id="publishModal" class="fixed inset-0 z-50 hidden items-center justify-center modal-overlay" onclick="if(event.target===this)closePublishModal()">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6 fade-in">
+    <div class="flex items-center justify-between mb-6">
+      <h2 class="text-lg font-semibold">发布问卷</h2>
+      <button onclick="closePublishModal()" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
+    </div>
+    <div id="publishContent"></div>
+  </div>
+</div>
+
+<!-- Toast Container -->
+<div id="toastContainer" class="fixed bottom-6 right-6 z-50 space-y-2"></div>
+
+<script>
+// ============== DATA ==============
+let questions = [];
+let nextId = 1;
+let activeQuestionId = null;
+let publishState = 'draft'; // draft | published
+
+const TYPE_LABELS = {
+  radio: '单选题',
+  checkbox: '多选题',
+  text: '填空题',
+  rating: '评分题'
+};
+
+const TYPE_COLORS = {
+  radio: 'indigo',
+  checkbox: 'emerald',
+  text: 'amber',
+  rating: 'rose'
+};
+
+function createQuestion(type) {
+  return {
+    id: nextId++,
+    type,
+    title: '',
+    description: '',
+    required: false,
+    options: (type === 'radio' || type === 'checkbox') ? ['选项 1', '选项 2'] : [],
+    maxStars: 5,
+    placeholder: (type === 'text') ? '请输入...' : '',
+  };
+}
+
+// ============== TABS ==============
+function switchTab(tab) {
+  document.getElementById('tab-edit').classList.toggle('active', tab === 'edit');
+  document.getElementById('tab-preview').classList.toggle('active', tab === 'preview');
+  document.getElementById('panel-edit').classList.toggle('hidden', tab !== 'edit');
+  document.getElementById('panel-preview').classList.toggle('hidden', tab !== 'preview');
+  if (tab === 'preview') renderPreview();
+}
+
+// ============== ADD / DELETE ==============
+function addQuestion(type) {
+  const q = createQuestion(type);
+  questions.push(q);
+  activeQuestionId = q.id;
+  renderEditor();
+  renderPreview();
+  scrollToQuestion(q.id);
+}
+
+function deleteQuestion(id) {
+  if (questions.length === 0) return;
+  questions = questions.filter(q => q.id !== id);
+  if (activeQuestionId === id) activeQuestionId = questions.length ? questions[0].id : null;
+  renderEditor();
+  renderPreview();
+}
+
+function duplicateQuestion(id) {
+  const src = questions.find(q => q.id === id);
+  if (!src) return;
+  const copy = JSON.parse(JSON.stringify(src));
+  copy.id = nextId++;
+  const idx = questions.findIndex(q => q.id === id);
+  questions.splice(idx + 1, 0, copy);
+  activeQuestionId = copy.id;
+  renderEditor();
+  renderPreview();
+}
+
+function scrollToQuestion(id) {
+  setTimeout(() => {
+    const el = document.getElementById('q-card-' + id);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, 50);
+}
+
+// ============== DRAG & DROP ==============
+let dragSrcId = null;
+
+function onDragStart(e, id) {
+  dragSrcId = id;
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', id);
+  setTimeout(() => { e.target.classList.add('dragging'); }, 0);
+}
+
+function onDragEnd(e) {
+  e.target.classList.remove('dragging');
+  document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+  dragSrcId = null;
+}
+
+function onDragOver(e, id) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  if (id !== dragSrcId) {
+    e.currentTarget.classList.add('drag-over');
+  }
+}
+
+function onDragLeave(e) {
+  e.currentTarget.classList.remove('drag-over');
+}
+
+function onDrop(e, targetId) {
+  e.preventDefault();
+  e.currentTarget.classList.remove('drag-over');
+  if (dragSrcId === null || dragSrcId === targetId) return;
+  const srcIdx = questions.findIndex(q => q.id === dragSrcId);
+  const tgtIdx = questions.findIndex(q => q.id === targetId);
+  if (srcIdx < 0 || tgtIdx < 0) return;
+  const [moved] = questions.splice(srcIdx, 1);
+  questions.splice(tgtIdx, 0, moved);
+  renderEditor();
+  renderPreview();
+}
+
+// ============== RENDER EDITOR ==============
+function renderEditor() {
+  const list = document.getElementById('questionList');
+  if (questions.length === 0) {
+    list.innerHTML = `
+      <div class="text-center py-16 text-slate-400">
+        <svg class="w-16 h-16 mx-auto mb-4 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+        </svg>
+        <p class="text-base font-medium">还没有题目</p>
+        <p class="text-sm mt-1">点击下方按钮开始添加题目</p>
+      </div>`;
+    return;
+  }
+
+  list.innerHTML = questions.map((q, idx) => {
+    const isActive = q.id === activeQuestionId;
+    const color = TYPE_COLORS[q.type];
+    return `
+    <div id="q-card-${q.id}" draggable="true"
+      ondragstart="onDragStart(event, ${q.id})"
+      ondragend="onDragEnd(event)"
+      ondragover="onDragOver(event, ${q.id})"
+      ondragleave="onDragLeave(event)"
+      ondrop="onDrop(event, ${q.id})"
+      class="question-card ${isActive ? 'active' : ''} bg-white rounded-xl p-4 cursor-pointer fade-in"
+      onclick="setActive(${q.id})">
+
+      <!-- Header -->
+      <div class="flex items-center gap-3 mb-3">
+        <div class="drag-handle text-slate-300 hover:text-slate-500 flex flex-col gap-0.5">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>
+        </div>
+        <span class="text-xs font-medium text-${color}-600 bg-${color}-50 px-2 py-0.5 rounded-full">${TYPE_LABELS[q.type]}</span>
+        <span class="text-xs text-slate-400">Q${idx + 1}</span>
+        ${q.required ? '<span class="required-badge text-xs font-medium">必填</span>' : ''}
+        <div class="flex-1"></div>
+        <button onclick="event.stopPropagation(); moveQuestion(${q.id}, -1)" class="p-1 text-slate-300 hover:text-slate-500 ${idx === 0 ? 'invisible' : ''}" title="上移">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
+        </button>
+        <button onclick="event.stopPropagation(); moveQuestion(${q.id}, 1)" class="p-1 text-slate-300 hover:text-slate-500 ${idx === questions.length - 1 ? 'invisible' : ''}" title="下移">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <button onclick="event.stopPropagation(); duplicateQuestion(${q.id})" class="p-1 text-slate-300 hover:text-indigo-500" title="复制">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+        </button>
+        <button onclick="event.stopPropagation(); deleteQuestion(${q.id})" class="btn-danger p-1" title="删除">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+        </button>
+      </div>
+
+      <!-- Title -->
+      <input type="text" value="${escHtml(q.title)}" placeholder="输入题目标题..."
+        class="w-full text-base font-medium mb-1 border-none bg-transparent px-0 option-input"
+        onclick="event.stopPropagation()"
+        oninput="updateQuestion(${q.id}, 'title', this.value)">
+
+      ${q.description !== undefined ? `
+      <textarea placeholder="添加题目说明（可选）..." rows="1"
+        class="w-full text-sm text-slate-500 border-none bg-transparent px-0 resize-none mt-1"
+        onclick="event.stopPropagation()"
+        oninput="updateQuestion(${q.id}, 'description', this.value)">${escHtml(q.description)}</textarea>
+      ` : ''}
+
+      <!-- Options Editor (radio / checkbox) -->
+      ${(q.type === 'radio' || q.type === 'checkbox') ? `
+      <div class="mt-3 space-y-2 pl-1">
+        ${q.options.map((opt, oi) => `
+          <div class="flex items-center gap-2">
+            ${q.type === 'radio'
+              ? `<div class="w-4 h-4 rounded-full border-2 border-slate-300 flex-shrink-0"></div>`
+              : `<div class="w-4 h-4 rounded border-2 border-slate-300 flex-shrink-0"></div>`}
+            <input type="text" value="${escHtml(opt)}" placeholder="选项 ${oi + 1}..."
+              class="flex-1 text-sm option-input rounded-lg px-3 py-1.5 bg-slate-50/50 border-slate-200"
+              onclick="event.stopPropagation()"
+              oninput="updateOption(${q.id}, ${oi}, this.value)">
+            <button onclick="event.stopPropagation(); deleteOption(${q.id}, ${oi})" class="text-slate-300 hover:text-red-400 flex-shrink-0">
+              ${q.options.length > 1 ? `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>` : ''}
+            </button>
+          </div>
+        `).join('')}
+        <button onclick="event.stopPropagation(); addOption(${q.id})"
+          class="flex items-center gap-1 text-sm text-indigo-500 hover:text-indigo-600 mt-1 pl-6">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+          添加选项
+        </button>
+      </div>` : ''}
+
+      <!-- Text question settings -->
+      ${q.type === 'text' ? `
+      <div class="mt-3 pl-1">
+        <input type="text" value="${escHtml(q.placeholder)}" placeholder="输入占位提示文字..."
+          class="w-full text-sm option-input rounded-lg px-3 py-1.5 bg-slate-50/50 border-slate-200"
+          onclick="event.stopPropagation()"
+          oninput="updateQuestion(${q.id}, 'placeholder', this.value)">
+      </div>` : ''}
+
+      <!-- Rating question settings -->
+      ${q.type === 'rating' ? `
+      <div class="mt-3 pl-1 flex items-center gap-3">
+        <span class="text-sm text-slate-500">星星数量：</span>
+        <select class="text-sm rounded-lg px-3 py-1.5 bg-slate-50/50 border-slate-200"
+          onclick="event.stopPropagation()"
+          onchange="updateQuestion(${q.id}, 'maxStars', parseInt(this.value))">
+          ${[3,4,5,6,7,8,9,10].map(n => `<option value="${n}" ${q.maxStars === n ? 'selected' : ''}>${n} 颗星</option>`).join('')}
+        </select>
+      </div>` : ''}
+
+      <!-- Required Toggle -->
+      <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
+        <span class="text-sm text-slate-500">必填</span>
+        <div class="toggle-switch ${q.required ? 'on' : ''}" onclick="event.stopPropagation(); toggleRequired(${q.id})"></div>
+      </div>
+
+    </div>`;
+  }).join('');
+}
+
+function setActive(id) {
+  activeQuestionId = id;
+  renderEditor();
+}
+
+function updateQuestion(id, field, value) {
+  const q = questions.find(q => q.id === id);
+  if (q) { q[field] = value; renderPreview(); }
+}
+
+function toggleRequired(id) {
+  const q = questions.find(q => q.id === id);
+  if (q) { q.required = !q.required; renderEditor(); renderPreview(); }
+}
+
+function updateOption(id, optIdx, value) {
+  const q = questions.find(q => q.id === id);
+  if (q && q.options[optIdx] !== undefined) { q.options[optIdx] = value; renderPreview(); }
+}
+
+function addOption(id) {
+  const q = questions.find(q => q.id === id);
+  if (q) { q.options.push('选项 ' + (q.options.length + 1)); renderEditor(); renderPreview(); }
+}
+
+function deleteOption(id, optIdx) {
+  const q = questions.find(q => q.id === id);
+  if (q && q.options.length > 1) { q.options.splice(optIdx, 1); renderEditor(); renderPreview(); }
+}
+
+function moveQuestion(id, dir) {
+  const idx = questions.findIndex(q => q.id === id);
+  const newIdx = idx + dir;
+  if (newIdx < 0 || newIdx >= questions.length) return;
+  [questions[idx], questions[newIdx]] = [questions[newIdx], questions[idx]];
+  renderEditor();
+  renderPreview();
+}
+
+// ============== RENDER PREVIEW ==============
+function renderPreview() {
+  const container = document.getElementById('previewContent');
+  const title = document.getElementById('surveyTitle').value || '未命名问卷';
+  const desc = document.getElementById('surveyDesc').value;
+
+  let html = `
+    <div class="mb-8">
+      <h1 class="text-2xl font-bold text-slate-800 mb-2">${escHtml(title)}</h1>
+      ${desc ? `<p class="text-sm text-slate-500">${escHtml(desc)}</p>` : ''}
+    </div>`;
+
+  if (questions.length === 0) {
+    html += `<p class="text-center text-slate-400 py-8">暂无题目，请返回编辑页面添加题目。</p>`;
+  } else {
+    questions.forEach((q, idx) => {
+      html += `<div class="preview-question"><p class="text-sm font-semibold text-slate-700 mb-1">${idx + 1}. ${escHtml(q.title) || '未命名题目'}${q.required ? ' <span class="text-red-400">*</span>' : ''}</p>`;
+      if (q.description) html += `<p class="text-xs text-slate-400 mb-3">${escHtml(q.description)}</p>`;
+
+      if (q.type === 'radio') {
+        html += `<div class="space-y-2 mt-2">`;
+        q.options.forEach(opt => {
+          html += `<label class="flex items-center gap-2 cursor-pointer text-sm text-slate-600"><div class="w-4 h-4 rounded-full border-2 border-slate-300 flex-shrink-0"></div>${escHtml(opt)}</label>`;
+        });
+        html += `</div>`;
+      } else if (q.type === 'checkbox') {
+        html += `<div class="space-y-2 mt-2">`;
+        q.options.forEach(opt => {
+          html += `<label class="flex items-center gap-2 cursor-pointer text-sm text-slate-600"><div class="w-4 h-4 rounded border-2 border-slate-300 flex-shrink-0"></div>${escHtml(opt)}</label>`;
+        });
+        html += `</div>`;
+      } else if (q.type === 'text') {
+        html += `<input type="text" placeholder="${escHtml(q.placeholder) || '请输入...'}" disabled class="mt-2 w-full text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-400">`;
+      } else if (q.type === 'rating') {
+        html += `<div class="star-rating flex gap-1 mt-2">`;
+        for (let i = 0; i < q.maxStars; i++) html += `<span class="star">&#9733;</span>`;
+        html += `</div>`;
+      }
+      html += `</div>`;
+    });
+  }
+
+  container.innerHTML = html;
+}
+
+// ============== PUBLISH ==============
+function openPublishModal() {
+  if (questions.length === 0) {
+    showToast('请至少添加一道题目后再发布', 'warning');
+    return;
+  }
+  const modal = document.getElementById('publishModal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  const title = document.getElementById('surveyTitle').value || '未命名问卷';
+  const slug = 'survey-' + Date.now().toString(36);
+  const fakeUrl = window.location.origin + '/s/' + slug;
+
+  const content = document.getElementById('publishContent');
+  if (publishState === 'draft') {
+    content.innerHTML = `
+      <div class="text-center mb-6">
+        <div class="w-14 h-14 rounded-full bg-indigo-50 flex items-center justify-center mx-auto mb-3">
+          <svg class="w-7 h-7 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+        </div>
+        <p class="font-medium text-slate-700">准备发布问卷</p>
+        <p class="text-sm text-slate-400 mt-1">确认发布后将生成永久可访问的链接</p>
+      </div>
+      <div class="bg-slate-50 rounded-lg p-4 mb-6">
+        <p class="text-sm text-slate-500 mb-1">问卷标题</p>
+        <p class="font-medium text-slate-800">${escHtml(title)}</p>
+        <p class="text-sm text-slate-500 mt-2">题目数量：<span class="font-medium text-slate-700">${questions.length}</span></p>
+      </div>
+      <button onclick="doPublish()" class="btn-primary w-full py-2.5 rounded-lg text-sm font-medium">
+        确认发布
+      </button>
+    `;
+  } else {
+    content.innerHTML = `
+      <div class="text-center mb-6">
+        <div class="w-14 h-14 rounded-full bg-green-50 flex items-center justify-center mx-auto mb-3">
+          <svg class="w-7 h-7 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        </div>
+        <p class="font-medium text-slate-700">问卷已发布</p>
+        <p class="text-sm text-slate-400 mt-1">您可以通过以下链接分享问卷</p>
+      </div>
+      <div class="flex items-center gap-2 mb-4">
+        <input id="publishLink" type="text" value="${fakeUrl}" readonly class="flex-1 text-sm bg-slate-50 rounded-lg px-3 py-2 text-indigo-600 font-mono select-all">
+        <button onclick="copyLink()" class="btn-primary px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap">
+          复制链接
+        </button>
+      </div>
+      <div class="flex gap-3">
+        <button onclick="copyLink(); showToast('已分享到剪贴板', 'success')" class="flex-1 flex items-center justify-center gap-2 py-2 border border-slate-200 rounded-lg text-sm text-slate-600 hover:bg-slate-50">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
+          分享
+        </button>
+        <button onclick="unpublish()" class="flex-1 py-2 border border-slate-200 rounded-lg text-sm text-slate-600 hover:bg-slate-50">
+          取消发布
+        </button>
+      </div>
+    `;
+  }
+}
+
+function closePublishModal() {
+  const modal = document.getElementById('publishModal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+function doPublish() {
+  publishState = 'published';
+  openPublishModal();
+  showToast('问卷发布成功！', 'success');
+}
+
+function unpublish() {
+  publishState = 'draft';
+  openPublishModal();
+  showToast('已取消发布', 'info');
+}
+
+function copyLink() {
+  const input = document.getElementById('publishLink');
+  if (input) {
+    navigator.clipboard.writeText(input.value).then(() => {
+      showToast('链接已复制到剪贴板', 'success');
+    }).catch(() => {
+      input.select();
+      document.execCommand('copy');
+      showToast('链接已复制到剪贴板', 'success');
+    });
+  }
+}
+
+// ============== TOAST ==============
+function showToast(msg, type = 'info') {
+  const colors = {
+    success: 'bg-green-500',
+    warning: 'bg-amber-500',
+    info: 'bg-blue-500',
+    error: 'bg-red-500'
+  };
+  const icons = {
+    success: '&#10003;',
+    warning: '!',
+    info: 'i',
+    error: '&times;'
+  };
+  const container = document.getElementById('toastContainer');
+  const toast = document.createElement('div');
+  toast.className = `copy-toast ${colors[type]} text-white px-4 py-3 rounded-lg shadow-lg flex items-center gap-2 text-sm font-medium`;
+  toast.innerHTML = `<span class="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center text-xs">${icons[type]}</span>${msg}`;
+  container.appendChild(toast);
+  setTimeout(() => toast.remove(), 2000);
+}
+
+// ============== UTILS ==============
+function escHtml(s) {
+  const div = document.createElement('div');
+  div.textContent = s;
+  return div.innerHTML;
+}
+
+// ============== INIT ==============
+renderEditor();
+renderPreview();
+</script>
+
+</body>
+</html>

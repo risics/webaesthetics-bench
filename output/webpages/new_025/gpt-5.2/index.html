@@ -1,0 +1,1505 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>服务器监控大屏</title>
+  <style>
+    :root{
+      --bg:#070B14;
+      --panel:#0B1326;
+      --panel2:#0E1A33;
+      --stroke:rgba(255,255,255,.10);
+      --stroke2:rgba(255,255,255,.14);
+      --text:#EAF0FF;
+      --muted:rgba(234,240,255,.70);
+      --muted2:rgba(234,240,255,.55);
+      --good:#28d17c;
+      --warn:#ffcc00;
+      --bad:#ff4d5a;
+      --info:#59a7ff;
+      --accent:#7c5cff;
+      --shadow: 0 18px 40px rgba(0,0,0,.35);
+      --radius: 16px;
+      --radius2: 12px;
+      --gap: 14px;
+      --font: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family:var(--font);
+      color:var(--text);
+      background:
+        radial-gradient(1200px 700px at 15% 0%, rgba(124,92,255,.20), transparent 60%),
+        radial-gradient(900px 600px at 85% 20%, rgba(89,167,255,.18), transparent 60%),
+        radial-gradient(1000px 700px at 70% 100%, rgba(40,209,124,.12), transparent 60%),
+        linear-gradient(180deg, #060914 0%, #050713 55%, #050612 100%);
+      overflow-x:hidden;
+    }
+
+    .wrap{max-width:1600px; margin:0 auto; padding:18px 18px 24px;}
+
+    header{
+      display:flex;
+      align-items:flex-end;
+      justify-content:space-between;
+      gap:16px;
+      margin-bottom:14px;
+    }
+
+    .title{
+      display:flex;
+      align-items:center;
+      gap:12px;
+      min-width: 340px;
+    }
+
+    .badge{
+      width:42px;height:42px;
+      border-radius:12px;
+      background:linear-gradient(135deg, rgba(124,92,255,.95), rgba(89,167,255,.95));
+      box-shadow: 0 12px 28px rgba(124,92,255,.25);
+      position:relative;
+      overflow:hidden;
+    }
+    .badge:before{
+      content:"";
+      position:absolute; inset:-30%;
+      background:conic-gradient(from 90deg, rgba(255,255,255,.0), rgba(255,255,255,.25), rgba(255,255,255,0));
+      animation: spin 4s linear infinite;
+    }
+    .badge:after{
+      content:"";
+      position:absolute; inset:2px;
+      border-radius:10px;
+      background:linear-gradient(180deg, rgba(11,19,38,.65), rgba(11,19,38,.95));
+      border:1px solid rgba(255,255,255,.10);
+    }
+
+    @keyframes spin{to{transform:rotate(360deg)}}
+
+    h1{font-size:20px; line-height:1.1; margin:0}
+    .subtitle{font-size:12px; color:var(--muted); margin-top:4px}
+
+    .topbar{
+      display:flex;
+      align-items:center;
+      gap:10px;
+      flex-wrap:wrap;
+      justify-content:flex-end;
+    }
+
+    .chip{
+      background:rgba(255,255,255,.06);
+      border:1px solid var(--stroke);
+      border-radius:999px;
+      padding:8px 10px;
+      display:flex;
+      align-items:center;
+      gap:8px;
+      box-shadow: 0 10px 26px rgba(0,0,0,.18);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+
+    .chip label{font-size:12px; color:var(--muted)}
+    .chip .value{font-family:var(--mono); font-size:12px; color:var(--text)}
+
+    .btn{
+      appearance:none;
+      border:1px solid rgba(255,255,255,.12);
+      background:linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.06));
+      color:var(--text);
+      border-radius:999px;
+      padding:9px 12px;
+      font-size:12px;
+      cursor:pointer;
+      transition: transform .08s ease, background .2s ease, border-color .2s ease;
+      user-select:none;
+    }
+    .btn:hover{border-color:rgba(255,255,255,.20)}
+    .btn:active{transform:translateY(1px)}
+    .btn.primary{border-color:rgba(124,92,255,.45); background:linear-gradient(180deg, rgba(124,92,255,.40), rgba(124,92,255,.18));}
+    .btn.danger{border-color:rgba(255,77,90,.45); background:linear-gradient(180deg, rgba(255,77,90,.30), rgba(255,77,90,.10));}
+
+    .grid{
+      display:grid;
+      grid-template-columns: 1.35fr 1fr 1fr;
+      grid-template-rows: auto auto;
+      gap: var(--gap);
+    }
+
+    .panel{
+      background:linear-gradient(180deg, rgba(11,19,38,.85), rgba(8,13,28,.85));
+      border:1px solid var(--stroke);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow:hidden;
+      position:relative;
+    }
+    .panel:before{
+      content:"";
+      position:absolute; inset:0;
+      background:
+        radial-gradient(800px 220px at 20% 0%, rgba(124,92,255,.12), transparent 60%),
+        radial-gradient(900px 260px at 90% 10%, rgba(89,167,255,.10), transparent 65%);
+      pointer-events:none;
+    }
+
+    .panel-header{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:12px;
+      padding:14px 14px 10px;
+      border-bottom:1px solid rgba(255,255,255,.08);
+      position:relative;
+      z-index:1;
+    }
+    .panel-title{
+      display:flex;
+      align-items:center;
+      gap:10px;
+      min-width: 0;
+    }
+    .panel-title h2{font-size:13px; margin:0; letter-spacing:.2px}
+    .panel-title .hint{font-size:12px; color:var(--muted2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width: 440px;}
+
+    .panel-body{padding:12px 14px 14px; position:relative; z-index:1;}
+
+    .kpi-row{display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end;}
+    .kpi{
+      background:rgba(255,255,255,.05);
+      border:1px solid rgba(255,255,255,.10);
+      border-radius: 12px;
+      padding:7px 10px;
+      min-width: 118px;
+    }
+    .kpi .k{font-size:11px; color:var(--muted2)}
+    .kpi .v{font-family:var(--mono); font-size:12px; margin-top:4px}
+
+    /* server list */
+    .servers{display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;}
+
+    .server-card{
+      background:linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.03));
+      border:1px solid rgba(255,255,255,.10);
+      border-radius: 14px;
+      padding: 12px 12px 10px;
+      position:relative;
+      overflow:hidden;
+    }
+    .server-card:before{
+      content:"";
+      position:absolute; inset:-2px;
+      background: radial-gradient(240px 140px at 20% 0%, rgba(124,92,255,.12), transparent 60%);
+      opacity:.9;
+      pointer-events:none;
+    }
+
+    .server-top{display:flex; align-items:flex-start; justify-content:space-between; gap:10px; position:relative; z-index:1;}
+    .server-name{font-size:13px; margin:0; display:flex; align-items:center; gap:8px; min-width:0}
+    .server-name span{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+    .dot{width:9px; height:9px; border-radius:50%; background:var(--good); box-shadow: 0 0 0 4px rgba(40,209,124,.12);}
+    .dot.warn{background:var(--warn); box-shadow: 0 0 0 4px rgba(255,204,0,.12)}
+    .dot.bad{background:var(--bad); box-shadow: 0 0 0 4px rgba(255,77,90,.12)}
+
+    .tag{
+      font-family:var(--mono);
+      font-size:11px;
+      padding:4px 8px;
+      border-radius:999px;
+      border:1px solid rgba(255,255,255,.12);
+      background:rgba(0,0,0,.22);
+      color:rgba(234,240,255,.88);
+      white-space:nowrap;
+    }
+
+    .server-meta{display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; position:relative; z-index:1;}
+    .meta{
+      flex:1 1 auto;
+      min-width: 140px;
+      background:rgba(255,255,255,.045);
+      border:1px solid rgba(255,255,255,.08);
+      border-radius: 12px;
+      padding:8px 9px;
+    }
+    .meta .k{font-size:11px; color:var(--muted2)}
+    .meta .v{margin-top:5px; font-family:var(--mono); font-size:12px; display:flex; justify-content:space-between; gap:10px}
+
+    .bar{
+      height: 8px;
+      background: rgba(255,255,255,.07);
+      border:1px solid rgba(255,255,255,.10);
+      border-radius: 999px;
+      overflow:hidden;
+      margin-top:7px;
+    }
+    .bar > i{
+      display:block;
+      height:100%;
+      width: 40%;
+      background: linear-gradient(90deg, rgba(40,209,124,.95), rgba(89,167,255,.95));
+      border-radius: 999px;
+      box-shadow: 0 10px 22px rgba(89,167,255,.12);
+    }
+    .bar.warn > i{background: linear-gradient(90deg, rgba(255,204,0,.95), rgba(255,140,0,.85));}
+    .bar.bad > i{background: linear-gradient(90deg, rgba(255,77,90,.95), rgba(255,140,0,.85));}
+
+    /* charts */
+    .chart-wrap{display:grid; grid-template-columns: 1fr 1fr; gap:10px;}
+    .chart-box{
+      background:rgba(255,255,255,.04);
+      border:1px solid rgba(255,255,255,.10);
+      border-radius:14px;
+      padding:10px;
+    }
+    .chart-head{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px;}
+    .chart-head .name{font-size:12px; color:rgba(234,240,255,.92)}
+    .chart-head .stat{font-family:var(--mono); font-size:11px; color:var(--muted)}
+    canvas{width:100%; height:160px; display:block;}
+
+    /* alerts */
+    .alerts-toolbar{display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:space-between; margin-bottom:10px;}
+    .filters{display:flex; gap:8px; flex-wrap:wrap}
+    .pill{
+      appearance:none;
+      border:1px solid rgba(255,255,255,.14);
+      background:rgba(255,255,255,.06);
+      color:rgba(234,240,255,.92);
+      border-radius:999px;
+      padding:7px 10px;
+      font-size:12px;
+      cursor:pointer;
+    }
+    .pill[aria-pressed="true"]{border-color:rgba(124,92,255,.55); background:rgba(124,92,255,.18)}
+
+    .alerts{
+      display:flex;
+      flex-direction:column;
+      gap:8px;
+      max-height: 392px;
+      overflow:auto;
+      padding-right: 4px;
+    }
+    .alerts::-webkit-scrollbar{height:10px;width:10px}
+    .alerts::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12); border-radius:999px}
+
+    .alert{
+      border:1px solid rgba(255,255,255,.12);
+      background:linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.03));
+      border-radius:14px;
+      padding:10px 10px 9px;
+      display:grid;
+      grid-template-columns: auto 1fr auto;
+      gap:10px;
+      align-items:start;
+    }
+    .sev{
+      width:34px;height:34px;
+      border-radius:12px;
+      display:grid;
+      place-items:center;
+      border:1px solid rgba(255,255,255,.14);
+      font-family:var(--mono);
+      font-size:12px;
+      background:rgba(0,0,0,.20);
+    }
+    .sev.info{color:rgba(89,167,255,.95); box-shadow:0 0 0 4px rgba(89,167,255,.10)}
+    .sev.warn{color:rgba(255,204,0,.95); box-shadow:0 0 0 4px rgba(255,204,0,.10)}
+    .sev.bad{color:rgba(255,77,90,.95); box-shadow:0 0 0 4px rgba(255,77,90,.10)}
+
+    .alert-main{min-width:0}
+    .alert-title{font-size:12px; margin:0; color:rgba(234,240,255,.95)}
+    .alert-desc{font-size:11px; margin-top:6px; color:var(--muted); line-height:1.35}
+    .alert-meta{margin-top:7px; display:flex; gap:8px; flex-wrap:wrap; color:var(--muted2); font-family:var(--mono); font-size:11px}
+
+    .alert-actions{display:flex; gap:8px; align-items:center}
+    .small-btn{
+      appearance:none;
+      border:1px solid rgba(255,255,255,.14);
+      background:rgba(255,255,255,.06);
+      color:rgba(234,240,255,.92);
+      border-radius:10px;
+      padding:7px 8px;
+      font-size:11px;
+      cursor:pointer;
+      white-space:nowrap;
+    }
+    .small-btn.ack{border-color:rgba(40,209,124,.35); background:rgba(40,209,124,.10)}
+
+    /* heatmap */
+    .heatmap-wrap{display:grid; grid-template-columns: 1fr 230px; gap: 12px;}
+    .hm-grid{
+      display:grid;
+      grid-template-columns: repeat(12, minmax(0,1fr));
+      gap:6px;
+      padding: 2px;
+    }
+    .cell{
+      aspect-ratio: 1 / 1;
+      border-radius: 10px;
+      border:1px solid rgba(255,255,255,.10);
+      background: rgba(255,255,255,.06);
+      position:relative;
+      overflow:hidden;
+      cursor: default;
+    }
+    .cell:after{
+      content:"";
+      position:absolute; inset:0;
+      background: radial-gradient(70px 50px at 20% 0%, rgba(255,255,255,.12), transparent 55%);
+      opacity:.8;
+      pointer-events:none;
+    }
+    .cell:hover{outline:2px solid rgba(124,92,255,.35)}
+
+    .legend{
+      background:rgba(255,255,255,.04);
+      border:1px solid rgba(255,255,255,.10);
+      border-radius:14px;
+      padding:12px;
+      display:flex;
+      flex-direction:column;
+      gap:10px;
+    }
+    .legend h3{margin:0; font-size:12px}
+
+    .legend-bar{
+      height: 14px;
+      border-radius: 999px;
+      border:1px solid rgba(255,255,255,.12);
+      background: linear-gradient(90deg,
+        rgb(40,209,124),
+        rgb(168,218,88),
+        rgb(255,204,0),
+        rgb(255,140,0),
+        rgb(255,77,90)
+      );
+    }
+
+    .legend-rows{display:flex; justify-content:space-between; color:var(--muted2); font-family:var(--mono); font-size:11px}
+
+    .tooltip{
+      position:fixed;
+      z-index:50;
+      pointer-events:none;
+      background:rgba(5,8,18,.92);
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:12px;
+      padding:10px 10px 9px;
+      box-shadow: 0 18px 36px rgba(0,0,0,.45);
+      max-width: 300px;
+      opacity:0;
+      transform: translateY(6px);
+      transition: opacity .08s ease, transform .08s ease;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .tooltip.show{opacity:1; transform: translateY(0)}
+    .tooltip .t{font-size:12px; margin:0; color:rgba(234,240,255,.95)}
+    .tooltip .d{font-size:11px; margin-top:6px; color:var(--muted); line-height:1.35; font-family:var(--mono)}
+
+    /* layout placements */
+    #panel-servers{grid-column: 1 / 2; grid-row: 1 / 3;}
+    #panel-charts{grid-column: 2 / 4; grid-row: 1 / 2;}
+    #panel-alerts{grid-column: 2 / 3; grid-row: 2 / 3;}
+    #panel-heatmap{grid-column: 3 / 4; grid-row: 2 / 3;}
+
+    /* responsive */
+    @media (max-width: 1250px){
+      .grid{grid-template-columns: 1fr 1fr; grid-template-rows:auto auto auto;}
+      #panel-servers{grid-column: 1 / 3; grid-row: 1 / 2;}
+      #panel-charts{grid-column: 1 / 3; grid-row: 2 / 3;}
+      #panel-alerts{grid-column: 1 / 2; grid-row: 3 / 4;}
+      #panel-heatmap{grid-column: 2 / 3; grid-row: 3 / 4;}
+      .servers{grid-template-columns: repeat(3, minmax(0, 1fr));}
+    }
+
+    @media (max-width: 860px){
+      .grid{grid-template-columns: 1fr;}
+      #panel-servers,#panel-charts,#panel-alerts,#panel-heatmap{grid-column:1/2; grid-row:auto;}
+      .servers{grid-template-columns: repeat(2, minmax(0, 1fr));}
+      .heatmap-wrap{grid-template-columns: 1fr;}
+    }
+
+    @media (prefers-reduced-motion: reduce){
+      .badge:before{animation:none}
+      .btn{transition:none}
+      .tooltip{transition:none}
+    }
+
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+    /* subtle footer */
+    .footer{
+      margin-top: 12px;
+      color: rgba(234,240,255,.45);
+      font-size: 11px;
+      display:flex;
+      justify-content:space-between;
+      gap:10px;
+      flex-wrap:wrap;
+    }
+    a{color:rgba(124,92,255,.95); text-decoration:none}
+    a:hover{text-decoration:underline}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="title">
+        <div class="badge" aria-hidden="true"></div>
+        <div>
+          <h1>服务器监控系统 · 大屏监控</h1>
+          <div class="subtitle">实时状态 · CPU/内存趋势 · 告警列表 · 响应时间热力图</div>
+        </div>
+      </div>
+
+      <div class="topbar">
+        <div class="chip" title="页面更新时间">
+          <label>更新时间</label>
+          <div class="value" id="now">--</div>
+        </div>
+        <div class="chip" title="数据刷新周期">
+          <label>刷新周期</label>
+          <div class="value"><span id="tickMs">1000</span> ms</div>
+        </div>
+        <div class="chip" title="当前在线/总数">
+          <label>在线</label>
+          <div class="value" id="online">--</div>
+        </div>
+        <button class="btn" id="btnPause" aria-pressed="false">暂停</button>
+        <button class="btn primary" id="btnBurst" title="模拟流量突增">压测突增</button>
+        <button class="btn danger" id="btnReset" title="重置模拟数据">重置</button>
+      </div>
+    </header>
+
+    <main class="grid" aria-label="服务器监控大屏">
+      <!-- Servers -->
+      <section class="panel" id="panel-servers">
+        <div class="panel-header">
+          <div class="panel-title">
+            <h2>服务器状态</h2>
+            <div class="hint">节点健康、负载、网络与磁盘关键指标</div>
+          </div>
+          <div class="kpi-row" aria-label="集群概览">
+            <div class="kpi"><div class="k">集群CPU</div><div class="v" id="kpiCpu">--</div></div>
+            <div class="kpi"><div class="k">集群内存</div><div class="v" id="kpiMem">--</div></div>
+            <div class="kpi"><div class="k">P95响应</div><div class="v" id="kpiP95">--</div></div>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="servers" id="servers" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <!-- Charts -->
+      <section class="panel" id="panel-charts">
+        <div class="panel-header">
+          <div class="panel-title">
+            <h2>CPU / 内存使用率趋势</h2>
+            <div class="hint">近 60 秒滑动窗口（含 EMA 平滑）</div>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi"><div class="k">CPU 当前</div><div class="v" id="cpuNow">--</div></div>
+            <div class="kpi"><div class="k">内存 当前</div><div class="v" id="memNow">--</div></div>
+            <div class="kpi"><div class="k">趋势</div><div class="v" id="trendHint">--</div></div>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="chart-wrap">
+            <div class="chart-box">
+              <div class="chart-head">
+                <div class="name">CPU 使用率 (%)</div>
+                <div class="stat" id="cpuStat">--</div>
+              </div>
+              <canvas id="cpuChart" width="900" height="320" aria-label="CPU 使用率图表"></canvas>
+            </div>
+            <div class="chart-box">
+              <div class="chart-head">
+                <div class="name">内存 使用率 (%)</div>
+                <div class="stat" id="memStat">--</div>
+              </div>
+              <canvas id="memChart" width="900" height="320" aria-label="内存 使用率图表"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Alerts -->
+      <section class="panel" id="panel-alerts">
+        <div class="panel-header">
+          <div class="panel-title">
+            <h2>告警信息</h2>
+            <div class="hint">支持筛选、确认与自动归档</div>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi"><div class="k">未确认</div><div class="v" id="kpiUnacked">--</div></div>
+            <div class="kpi"><div class="k">近 10 分钟</div><div class="v" id="kpiAlerts10m">--</div></div>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="alerts-toolbar">
+            <div class="filters" role="group" aria-label="告警级别筛选">
+              <button class="pill" data-filter="all" aria-pressed="true">全部</button>
+              <button class="pill" data-filter="bad" aria-pressed="false">严重</button>
+              <button class="pill" data-filter="warn" aria-pressed="false">警告</button>
+              <button class="pill" data-filter="info" aria-pressed="false">提示</button>
+              <button class="pill" data-filter="unacked" aria-pressed="false">未确认</button>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <button class="btn" id="btnAckAll">全部确认</button>
+              <button class="btn" id="btnClearAcked">清理已确认</button>
+            </div>
+          </div>
+          <div class="alerts" id="alerts" aria-label="告警列表" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <!-- Heatmap -->
+      <section class="panel" id="panel-heatmap">
+        <div class="panel-header">
+          <div class="panel-title">
+            <h2>响应时间热力图</h2>
+            <div class="hint">服务 × 地域（ms）</div>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi"><div class="k">P50</div><div class="v" id="kpiP50">--</div></div>
+            <div class="kpi"><div class="k">P99</div><div class="v" id="kpiP99">--</div></div>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="heatmap-wrap">
+            <div>
+              <div class="hm-grid" id="heatmap" aria-label="响应时间热力图网格"></div>
+              <div class="footer" style="margin-top:10px">
+                <div>行：服务（API）｜列：地域</div>
+                <div>悬停查看详情</div>
+              </div>
+            </div>
+            <aside class="legend" aria-label="热力图说明">
+              <h3>热力颜色（ms）</h3>
+              <div class="legend-bar" aria-hidden="true"></div>
+              <div class="legend-rows"><span>快</span><span>慢</span></div>
+              <div style="display:grid; gap:8px; margin-top:4px;">
+                <div style="display:flex; justify-content:space-between; gap:10px; font-family:var(--mono); font-size:11px; color:var(--muted)">
+                  <span>最小</span><span id="hmMin">--</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; gap:10px; font-family:var(--mono); font-size:11px; color:var(--muted)">
+                  <span>最大</span><span id="hmMax">--</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; gap:10px; font-family:var(--mono); font-size:11px; color:var(--muted)">
+                  <span>均值</span><span id="hmAvg">--</span>
+                </div>
+              </div>
+              <div style="border-top:1px solid rgba(255,255,255,.10); padding-top:10px; display:grid; gap:8px;">
+                <div style="font-size:12px; color:rgba(234,240,255,.92)">维度</div>
+                <div style="display:flex; justify-content:space-between; gap:10px; font-family:var(--mono); font-size:11px; color:var(--muted)">
+                  <span>服务数</span><span id="hmSvc">--</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; gap:10px; font-family:var(--mono); font-size:11px; color:var(--muted)">
+                  <span>地域数</span><span id="hmReg">--</span>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div class="footer">
+      <div>提示：本页面为“模拟数据源”示例，可替换为 WebSocket / SSE / REST 拉取真实监控指标。</div>
+      <div><span class="sr-only">键盘可操作：</span>按钮可 Tab 聚焦，告警可确认；热力图悬停查看详情。</div>
+    </div>
+  </div>
+
+  <div class="tooltip" id="tooltip" role="dialog" aria-hidden="true">
+    <p class="t" id="ttTitle">--</p>
+    <div class="d" id="ttDesc">--</div>
+  </div>
+
+  <script>
+    (function(){
+      "use strict";
+
+      // ---------- Utilities ----------
+      const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+      const lerp = (a,b,t)=>a+(b-a)*t;
+      const fmtPct = (v)=> `${Math.round(v)}%`;
+      const fmtMs = (v)=> `${Math.round(v)} ms`;
+      const fmtNum = (v)=> (v>=1000? (v/1000).toFixed(1)+"k": String(Math.round(v)));
+
+      function nowStr(){
+        const d = new Date();
+        const pad = (n)=> String(n).padStart(2,'0');
+        return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      }
+
+      // Deterministic PRNG (mulberry32)
+      function mulberry32(seed){
+        let t = seed >>> 0;
+        return function(){
+          t += 0x6D2B79F5;
+          let x = Math.imul(t ^ (t >>> 15), 1 | t);
+          x ^= x + Math.imul(x ^ (x >>> 7), 61 | x);
+          return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+        }
+      }
+
+      // ---------- Data Model (Simulated) ----------
+      const TICK_MS_DEFAULT = 1000;
+      let TICK_MS = TICK_MS_DEFAULT;
+      let paused = false;
+      let burstUntil = 0;
+
+      const seed = 1337;
+      const rnd = mulberry32(seed);
+
+      const services = [
+        "auth", "user", "order", "payment", "inventory", "search", "recommend", "gateway"
+      ];
+      const regions = [
+        "BJ", "SH", "GZ", "SZ", "CD", "HK", "SG", "US-W", "US-E", "DE", "IN", "JP"
+      ];
+
+      const serverCount = 8;
+      const servers = Array.from({length: serverCount}, (_,i)=>{
+        const id = `srv-${String(i+1).padStart(2,'0')}`;
+        const role = ["web", "api", "worker", "db", "cache"][i % 5];
+        return {
+          id,
+          name: `node-${i+1}`,
+          ip: `10.0.${Math.floor(i/254)}.${10+i}`,
+          role,
+          status: "healthy", // healthy | warning | critical
+          cpu: 20 + rnd()*20,
+          mem: 25 + rnd()*20,
+          netIn: 120 + rnd()*80,  // Mbps
+          netOut: 90 + rnd()*70,  // Mbps
+          disk: 35 + rnd()*25,
+          rtt: 18 + rnd()*20,
+          load1: 0.40 + rnd()*0.8,
+          updatedAt: Date.now(),
+          trend: {cpu:0, mem:0, rtt:0}
+        };
+      });
+
+      const alertTypes = [
+        {k:"CPU", msg:"CPU 使用率持续升高"},
+        {k:"MEM", msg:"内存占用接近阈值"},
+        {k:"RTT", msg:"响应时间异常波动"},
+        {k:"DISK", msg:"磁盘空间不足风险"},
+        {k:"NET", msg:"网络吞吐异常"},
+        {k:"PROC", msg:"进程存活检查失败"}
+      ];
+
+      let alerts = [];
+      let alertSeq = 0;
+
+      function addAlert({sev, title, desc, serverId}){
+        alerts.unshift({
+          id: `a-${++alertSeq}`,
+          sev, // info|warn|bad
+          title,
+          desc,
+          serverId,
+          ts: Date.now(),
+          ack: false,
+        });
+        // keep list bounded
+        if (alerts.length > 80) alerts = alerts.slice(0, 80);
+      }
+
+      function maybeGenerateAlerts(){
+        // Event-based: generate when server crosses thresholds
+        for (const s of servers){
+          // Use small probability to avoid spam; also use burst mode
+          const probBase = 0.02;
+          const prob = (Date.now() < burstUntil) ? (probBase * 3.5) : probBase;
+          const roll = rnd();
+
+          let sev = null;
+          let type = null;
+
+          if (s.status === "critical" && roll < prob*1.2) { sev = "bad"; }
+          else if (s.status === "warning" && roll < prob*1.0) { sev = "warn"; }
+          else if (roll < prob*0.35) { sev = "info"; }
+
+          if (!sev) continue;
+
+          type = alertTypes[Math.floor(rnd()*alertTypes.length)];
+          const short = `${type.k} · ${s.name}`;
+          const details = `${type.msg}｜cpu=${Math.round(s.cpu)}% mem=${Math.round(s.mem)}% rtt=${Math.round(s.rtt)}ms disk=${Math.round(s.disk)}%`;
+
+          addAlert({
+            sev,
+            title: short,
+            desc: details,
+            serverId: s.id
+          });
+        }
+
+        // Auto-archive old alerts (15 minutes) to keep UI fresh
+        const cutoff = Date.now() - 15*60*1000;
+        alerts = alerts.filter(a => a.ts >= cutoff);
+      }
+
+      // Heatmap state
+      const hmRows = services.length;
+      const hmCols = regions.length;
+      let heatmap = Array.from({length: hmRows}, ()=> Array.from({length: hmCols}, ()=> 40 + rnd()*80));
+
+      function updateHeatmap(){
+        const burst = Date.now() < burstUntil;
+        const drift = burst ? 1.9 : 1.0;
+        for (let r=0;r<hmRows;r++){
+          for (let c=0;c<hmCols;c++){
+            const base = heatmap[r][c];
+            // jitter with occasional spikes
+            const noise = (rnd()-0.5) * 10 * drift;
+            const spike = (rnd() < (burst ? 0.06 : 0.018)) ? (30 + rnd()*120) : 0;
+            const relax = (base - 70) * 0.02; // pull towards baseline
+            heatmap[r][c] = clamp(base + noise + spike - relax, 20, 450);
+          }
+        }
+      }
+
+      // Time series (cluster-level)
+      const windowSize = 60;
+      const series = {
+        cpu: Array.from({length: windowSize}, ()=> 25 + rnd()*15),
+        mem: Array.from({length: windowSize}, ()=> 35 + rnd()*10),
+        cpuEma: [],
+        memEma: [],
+      };
+
+      function computeEma(arr, alpha){
+        const out = new Array(arr.length);
+        let prev = arr[0];
+        out[0] = prev;
+        for (let i=1;i<arr.length;i++){
+          prev = alpha*arr[i] + (1-alpha)*prev;
+          out[i] = prev;
+        }
+        return out;
+      }
+
+      // ---------- UI refs ----------
+      const $ = (sel)=> document.querySelector(sel);
+      const serversEl = $("#servers");
+      const alertsEl = $("#alerts");
+      const heatmapEl = $("#heatmap");
+      const tooltipEl = $("#tooltip");
+      const ttTitle = $("#ttTitle");
+      const ttDesc = $("#ttDesc");
+
+      const cpuCanvas = $("#cpuChart");
+      const memCanvas = $("#memChart");
+      const cpuCtx = cpuCanvas.getContext("2d");
+      const memCtx = memCanvas.getContext("2d");
+
+      const btnPause = $("#btnPause");
+      const btnBurst = $("#btnBurst");
+      const btnReset = $("#btnReset");
+      const btnAckAll = $("#btnAckAll");
+      const btnClearAcked = $("#btnClearAcked");
+
+      // ---------- Rendering: Servers ----------
+      function statusFromMetrics(s){
+        // derive state
+        let score = 0;
+        if (s.cpu > 85) score += 2; else if (s.cpu > 70) score += 1;
+        if (s.mem > 88) score += 2; else if (s.mem > 75) score += 1;
+        if (s.disk > 90) score += 2; else if (s.disk > 80) score += 1;
+        if (s.rtt > 180) score += 2; else if (s.rtt > 120) score += 1;
+        if (s.load1 > 2.4) score += 2; else if (s.load1 > 1.8) score += 1;
+
+        if (score >= 6) return "critical";
+        if (score >= 3) return "warning";
+        return "healthy";
+      }
+
+      function sevColor(sev){
+        if (sev === "bad") return "var(--bad)";
+        if (sev === "warn") return "var(--warn)";
+        return "var(--info)";
+      }
+
+      function renderServers(){
+        const frag = document.createDocumentFragment();
+
+        for (const s of servers){
+          const card = document.createElement("article");
+          card.className = "server-card";
+          card.setAttribute("data-id", s.id);
+
+          const dotClass = s.status === "critical" ? "dot bad" : (s.status === "warning" ? "dot warn" : "dot");
+          const tagText = s.status === "critical" ? "CRIT" : (s.status === "warning" ? "WARN" : "OK");
+
+          const cpuClass = s.cpu > 85 ? "bar bad" : (s.cpu > 70 ? "bar warn" : "bar");
+          const memClass = s.mem > 88 ? "bar bad" : (s.mem > 75 ? "bar warn" : "bar");
+          const rttClass = s.rtt > 180 ? "bar bad" : (s.rtt > 120 ? "bar warn" : "bar");
+
+          const cpuW = clamp(s.cpu, 0, 100);
+          const memW = clamp(s.mem, 0, 100);
+          const rttW = clamp(s.rtt/250*100, 0, 100);
+
+          card.innerHTML = `
+            <div class="server-top">
+              <h3 class="server-name"><i class="${dotClass}" aria-hidden="true"></i><span>${s.name}</span></h3>
+              <span class="tag" title="${s.role} · ${s.ip}">${tagText}</span>
+            </div>
+            <div class="server-meta">
+              <div class="meta" title="CPU 使用率">
+                <div class="k">CPU</div>
+                <div class="v"><span>${fmtPct(s.cpu)}</span><span style="color:rgba(234,240,255,.55)">Δ ${s.trend.cpu >=0 ? "+" : ""}${s.trend.cpu.toFixed(1)}</span></div>
+                <div class="${cpuClass}"><i style="width:${cpuW.toFixed(1)}%"></i></div>
+              </div>
+              <div class="meta" title="内存使用率">
+                <div class="k">内存</div>
+                <div class="v"><span>${fmtPct(s.mem)}</span><span style="color:rgba(234,240,255,.55)">Δ ${s.trend.mem >=0 ? "+" : ""}${s.trend.mem.toFixed(1)}</span></div>
+                <div class="${memClass}"><i style="width:${memW.toFixed(1)}%"></i></div>
+              </div>
+              <div class="meta" title="响应时间 / 负载 / 磁盘">
+                <div class="k">RTT · Load1 · Disk</div>
+                <div class="v"><span>${fmtMs(s.rtt)}</span><span>${s.load1.toFixed(2)} / ${fmtPct(s.disk)}</span></div>
+                <div class="${rttClass}"><i style="width:${rttW.toFixed(1)}%"></i></div>
+              </div>
+              <div class="meta" title="网络吞吐 (Mbps)">
+                <div class="k">网络 In/Out</div>
+                <div class="v"><span>${fmtNum(s.netIn)} / ${fmtNum(s.netOut)}</span><span>${s.ip}</span></div>
+                <div class="bar"><i style="width:${clamp((s.netIn+s.netOut)/500*100,0,100).toFixed(1)}%"></i></div>
+              </div>
+            </div>
+          `;
+
+          frag.appendChild(card);
+        }
+
+        serversEl.replaceChildren(frag);
+      }
+
+      // ---------- Rendering: Charts (Canvas) ----------
+      function setupHiDpiCanvas(canvas, ctx){
+        const rect = canvas.getBoundingClientRect();
+        const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        const w = Math.floor(rect.width * dpr);
+        const h = Math.floor(rect.height * dpr);
+        if (canvas.width !== w || canvas.height !== h){
+          canvas.width = w;
+          canvas.height = h;
+        }
+        ctx.setTransform(dpr,0,0,dpr,0,0);
+        return {w: rect.width, h: rect.height, dpr};
+      }
+
+      function roundRect(ctx, x,y,w,h,r){
+        const rr = Math.min(r, w/2, h/2);
+        ctx.beginPath();
+        ctx.moveTo(x+rr, y);
+        ctx.arcTo(x+w, y, x+w, y+h, rr);
+        ctx.arcTo(x+w, y+h, x, y+h, rr);
+        ctx.arcTo(x, y+h, x, y, rr);
+        ctx.arcTo(x, y, x+w, y, rr);
+        ctx.closePath();
+      }
+
+      function drawChart(ctx, canvas, data, ema, options){
+        const {w, h} = setupHiDpiCanvas(canvas, ctx);
+        const pad = {l: 34, r: 12, t: 10, b: 22};
+        const innerW = w - pad.l - pad.r;
+        const innerH = h - pad.t - pad.b;
+
+        // background
+        ctx.clearRect(0,0,w,h);
+        ctx.save();
+        roundRect(ctx, 0.5,0.5,w-1,h-1,14);
+        ctx.strokeStyle = "rgba(255,255,255,.08)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+
+        // scales
+        const minY = 0;
+        const maxY = 100;
+        const n = data.length;
+        const xAt = (i)=> pad.l + (i/(n-1))*innerW;
+        const yAt = (v)=> pad.t + (1 - (v-minY)/(maxY-minY))*innerH;
+
+        // gridlines
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,255,255,.06)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4,4]);
+        for (let g=0; g<=4; g++){
+          const y = pad.t + (g/4)*innerH;
+          ctx.beginPath();
+          ctx.moveTo(pad.l, y);
+          ctx.lineTo(pad.l + innerW, y);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // y labels
+        ctx.save();
+        ctx.fillStyle = "rgba(234,240,255,.55)";
+        ctx.font = "11px " + getComputedStyle(document.documentElement).getPropertyValue('--mono');
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        for (let g=0; g<=4; g++){
+          const v = maxY - (g/4)*(maxY-minY);
+          ctx.fillText(String(Math.round(v)), pad.l - 8, pad.t + (g/4)*innerH);
+        }
+        ctx.restore();
+
+        // area fill
+        function strokePath(arr, strokeStyle, width){
+          ctx.save();
+          ctx.beginPath();
+          for (let i=0;i<n;i++){
+            const x = xAt(i);
+            const y = yAt(arr[i]);
+            if (i===0) ctx.moveTo(x,y);
+            else ctx.lineTo(x,y);
+          }
+          ctx.strokeStyle = strokeStyle;
+          ctx.lineWidth = width;
+          ctx.lineJoin = "round";
+          ctx.lineCap = "round";
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // gradient area under EMA
+        const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t+innerH);
+        grad.addColorStop(0, options.areaTop);
+        grad.addColorStop(1, options.areaBottom);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(xAt(0), yAt(ema[0]));
+        for (let i=1;i<n;i++) ctx.lineTo(xAt(i), yAt(ema[i]));
+        ctx.lineTo(xAt(n-1), pad.t+innerH);
+        ctx.lineTo(xAt(0), pad.t+innerH);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.restore();
+
+        // series lines
+        strokePath(data, "rgba(234,240,255,.22)", 2);
+        strokePath(ema, options.line, 2.6);
+
+        // last point marker
+        const lastX = xAt(n-1);
+        const lastY = yAt(ema[n-1]);
+        ctx.save();
+        ctx.fillStyle = options.line;
+        ctx.beginPath();
+        ctx.arc(lastX, lastY, 3.6, 0, Math.PI*2);
+        ctx.fill();
+        ctx.shadowColor = options.line;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(lastX, lastY, 2.2, 0, Math.PI*2);
+        ctx.fill();
+        ctx.restore();
+
+        // x label
+        ctx.save();
+        ctx.fillStyle = "rgba(234,240,255,.45)";
+        ctx.font = "11px " + getComputedStyle(document.documentElement).getPropertyValue('--mono');
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.fillText("-60s", pad.l, h-6);
+        ctx.textAlign = "right";
+        ctx.fillText("now", pad.l+innerW, h-6);
+        ctx.restore();
+      }
+
+      function renderCharts(){
+        series.cpuEma = computeEma(series.cpu, 0.22);
+        series.memEma = computeEma(series.mem, 0.22);
+
+        drawChart(cpuCtx, cpuCanvas, series.cpu, series.cpuEma, {
+          line: "rgba(89,167,255,.95)",
+          areaTop: "rgba(89,167,255,.18)",
+          areaBottom: "rgba(89,167,255,.02)"
+        });
+        drawChart(memCtx, memCanvas, series.mem, series.memEma, {
+          line: "rgba(40,209,124,.95)",
+          areaTop: "rgba(40,209,124,.16)",
+          areaBottom: "rgba(40,209,124,.02)"
+        });
+
+        const cpuNow = series.cpuEma[series.cpuEma.length-1];
+        const memNow = series.memEma[series.memEma.length-1];
+        const cpuPrev = series.cpuEma[Math.max(0, series.cpuEma.length-6)];
+        const memPrev = series.memEma[Math.max(0, series.memEma.length-6)];
+        const cpuDelta = cpuNow - cpuPrev;
+        const memDelta = memNow - memPrev;
+
+        $("#cpuNow").textContent = fmtPct(cpuNow);
+        $("#memNow").textContent = fmtPct(memNow);
+        $("#cpuStat").textContent = `min ${Math.min(...series.cpu).toFixed(0)} / max ${Math.max(...series.cpu).toFixed(0)} / avg ${(series.cpu.reduce((a,b)=>a+b,0)/series.cpu.length).toFixed(0)}`;
+        $("#memStat").textContent = `min ${Math.min(...series.mem).toFixed(0)} / max ${Math.max(...series.mem).toFixed(0)} / avg ${(series.mem.reduce((a,b)=>a+b,0)/series.mem.length).toFixed(0)}`;
+
+        const trend = (cpuDelta + memDelta)/2;
+        const trendText = trend > 1.2 ? "上升" : (trend < -1.2 ? "下降" : "平稳");
+        $("#trendHint").textContent = `${trendText} (Δ ${trend>=0?"+":""}${trend.toFixed(1)})`;
+      }
+
+      // ---------- Rendering: Alerts ----------
+      let filterMode = "all";
+
+      function relativeTime(ts){
+        const d = Math.max(0, Date.now() - ts);
+        const s = Math.floor(d/1000);
+        if (s < 60) return `${s}s`;
+        const m = Math.floor(s/60);
+        if (m < 60) return `${m}m`;
+        const h = Math.floor(m/60);
+        return `${h}h`;
+      }
+
+      function passFilter(a){
+        if (filterMode === "all") return true;
+        if (filterMode === "unacked") return !a.ack;
+        return a.sev === filterMode;
+      }
+
+      function renderAlerts(){
+        const frag = document.createDocumentFragment();
+        const view = alerts.filter(passFilter);
+
+        if (view.length === 0){
+          const empty = document.createElement("div");
+          empty.style.cssText = "padding:10px; color: rgba(234,240,255,.55); font-size: 12px;";
+          empty.textContent = "暂无告警";
+          frag.appendChild(empty);
+        } else {
+          for (const a of view){
+            const row = document.createElement("div");
+            row.className = "alert";
+            row.setAttribute("data-id", a.id);
+
+            const sevCls = a.sev === "bad" ? "sev bad" : (a.sev === "warn" ? "sev warn" : "sev info");
+            const sevTxt = a.sev === "bad" ? "S3" : (a.sev === "warn" ? "S2" : "S1");
+            const ackLabel = a.ack ? "已确认" : "未确认";
+
+            row.innerHTML = `
+              <div class="${sevCls}" title="级别：${a.sev}">${sevTxt}</div>
+              <div class="alert-main">
+                <p class="alert-title">${a.title} <span style="font-family:var(--mono); font-size:11px; color: rgba(234,240,255,.55)">(${ackLabel})</span></p>
+                <div class="alert-desc">${a.desc}</div>
+                <div class="alert-meta">
+                  <span>t=${relativeTime(a.ts)} ago</span>
+                  <span>server=${a.serverId}</span>
+                </div>
+              </div>
+              <div class="alert-actions">
+                <button class="small-btn ack" data-action="ack" ${a.ack ? "disabled" : ""}>确认</button>
+                <button class="small-btn" data-action="remove">移除</button>
+              </div>
+            `;
+
+            frag.appendChild(row);
+          }
+        }
+
+        alertsEl.replaceChildren(frag);
+
+        const unacked = alerts.filter(a=>!a.ack).length;
+        $("#kpiUnacked").textContent = String(unacked);
+        const tenMinAgo = Date.now() - 10*60*1000;
+        $("#kpiAlerts10m").textContent = String(alerts.filter(a=>a.ts>=tenMinAgo).length);
+      }
+
+      function wireAlertEvents(){
+        alertsEl.addEventListener("click", (e)=>{
+          const btn = e.target.closest("button");
+          if (!btn) return;
+          const row = btn.closest(".alert");
+          if (!row) return;
+          const id = row.getAttribute("data-id");
+          const act = btn.getAttribute("data-action");
+          const idx = alerts.findIndex(a=>a.id===id);
+          if (idx < 0) return;
+
+          if (act === "ack"){
+            alerts[idx].ack = true;
+            renderAlerts();
+          } else if (act === "remove"){
+            alerts.splice(idx,1);
+            renderAlerts();
+          }
+        });
+
+        // filter buttons
+        document.querySelectorAll(".pill").forEach(p=>{
+          p.addEventListener("click", ()=>{
+            const mode = p.getAttribute("data-filter");
+            filterMode = mode;
+            document.querySelectorAll(".pill").forEach(x=> x.setAttribute("aria-pressed", x===p ? "true" : "false"));
+            renderAlerts();
+          });
+        });
+
+        btnAckAll.addEventListener("click", ()=>{
+          for (const a of alerts) a.ack = true;
+          renderAlerts();
+        });
+
+        btnClearAcked.addEventListener("click", ()=>{
+          alerts = alerts.filter(a => !a.ack);
+          renderAlerts();
+        });
+      }
+
+      // ---------- Rendering: Heatmap ----------
+      function heatColor(ms){
+        // Map [20,450] -> green->yellow->orange->red
+        const t = clamp((ms - 20) / (450 - 20), 0, 1);
+        // piecewise gradient with 5 anchors
+        const stops = [
+          {t:0.00, c:[40,209,124]},
+          {t:0.35, c:[168,218,88]},
+          {t:0.55, c:[255,204,0]},
+          {t:0.75, c:[255,140,0]},
+          {t:1.00, c:[255,77,90]}
+        ];
+        let a = stops[0], b = stops[stops.length-1];
+        for (let i=0;i<stops.length-1;i++){
+          if (t >= stops[i].t && t <= stops[i+1].t){ a=stops[i]; b=stops[i+1]; break; }
+        }
+        const tt = (t - a.t) / Math.max(1e-6, (b.t - a.t));
+        const r = Math.round(lerp(a.c[0], b.c[0], tt));
+        const g = Math.round(lerp(a.c[1], b.c[1], tt));
+        const bl = Math.round(lerp(a.c[2], b.c[2], tt));
+        return `rgb(${r},${g},${bl})`;
+      }
+
+      function renderHeatmap(){
+        const frag = document.createDocumentFragment();
+
+        let min = Infinity, max = -Infinity, sum = 0, cnt = 0;
+        for (let r=0;r<hmRows;r++){
+          for (let c=0;c<hmCols;c++){
+            const v = heatmap[r][c];
+            min = Math.min(min, v);
+            max = Math.max(max, v);
+            sum += v; cnt++;
+          }
+        }
+        const avg = sum / Math.max(1,cnt);
+
+        for (let r=0;r<hmRows;r++){
+          for (let c=0;c<hmCols;c++){
+            const v = heatmap[r][c];
+            const cell = document.createElement("div");
+            cell.className = "cell";
+            cell.tabIndex = 0;
+            cell.setAttribute("role", "button");
+            cell.setAttribute("aria-label", `服务 ${services[r]} 地域 ${regions[c]} 响应时间 ${Math.round(v)} ms`);
+            const col = heatColor(v);
+            cell.style.background = `linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03)), ${col}`;
+            cell.style.boxShadow = `inset 0 0 0 1px rgba(0,0,0,.16), 0 10px 22px rgba(0,0,0,.22)`;
+            cell.dataset.r = String(r);
+            cell.dataset.c = String(c);
+            cell.dataset.v = String(v);
+            frag.appendChild(cell);
+          }
+        }
+
+        heatmapEl.style.gridTemplateColumns = `repeat(${hmCols}, minmax(0,1fr))`;
+        heatmapEl.replaceChildren(frag);
+
+        $("#hmMin").textContent = fmtMs(min);
+        $("#hmMax").textContent = fmtMs(max);
+        $("#hmAvg").textContent = fmtMs(avg);
+        $("#hmSvc").textContent = String(hmRows);
+        $("#hmReg").textContent = String(hmCols);
+
+        // percentiles
+        const all = [];
+        for (let r=0;r<hmRows;r++) for (let c=0;c<hmCols;c++) all.push(heatmap[r][c]);
+        all.sort((a,b)=>a-b);
+        const p = (q)=> all[Math.floor(clamp(q,0,1)*(all.length-1))];
+        $("#kpiP50").textContent = fmtMs(p(0.50));
+        $("#kpiP99").textContent = fmtMs(p(0.99));
+      }
+
+      function moveTooltip(x,y){
+        const pad = 12;
+        const rect = tooltipEl.getBoundingClientRect();
+        let left = x + 12;
+        let top = y + 14;
+        if (left + rect.width + pad > window.innerWidth) left = x - rect.width - 12;
+        if (top + rect.height + pad > window.innerHeight) top = y - rect.height - 14;
+        tooltipEl.style.left = `${Math.max(pad, left)}px`;
+        tooltipEl.style.top = `${Math.max(pad, top)}px`;
+      }
+
+      function showTooltip({title, desc, x, y}){
+        ttTitle.textContent = title;
+        ttDesc.textContent = desc;
+        tooltipEl.classList.add("show");
+        tooltipEl.setAttribute("aria-hidden", "false");
+        moveTooltip(x,y);
+      }
+      function hideTooltip(){
+        tooltipEl.classList.remove("show");
+        tooltipEl.setAttribute("aria-hidden", "true");
+      }
+
+      function wireHeatmapEvents(){
+        let raf = 0;
+        function onMove(e){
+          const cell = e.target.closest(".cell");
+          if (!cell) return;
+          const r = Number(cell.dataset.r);
+          const c = Number(cell.dataset.c);
+          const v = Number(cell.dataset.v);
+          const title = `${services[r]} @ ${regions[c]}`;
+          const desc = `rtt=${Math.round(v)}ms\nsvc=${services[r]}\nregion=${regions[c]}`;
+          if (raf) cancelAnimationFrame(raf);
+          raf = requestAnimationFrame(()=> showTooltip({title, desc, x: e.clientX, y: e.clientY}));
+        }
+
+        heatmapEl.addEventListener("mousemove", onMove);
+        heatmapEl.addEventListener("mouseleave", hideTooltip);
+        heatmapEl.addEventListener("focusin", (e)=>{
+          const cell = e.target.closest(".cell");
+          if (!cell) return;
+          const r = Number(cell.dataset.r);
+          const c = Number(cell.dataset.c);
+          const v = Number(cell.dataset.v);
+          const rect = cell.getBoundingClientRect();
+          showTooltip({
+            title: `${services[r]} @ ${regions[c]}`,
+            desc: `rtt=${Math.round(v)}ms\nsvc=${services[r]}\nregion=${regions[c]}`,
+            x: rect.left + rect.width/2,
+            y: rect.top + rect.height/2
+          });
+        });
+        heatmapEl.addEventListener("focusout", hideTooltip);
+      }
+
+      // ---------- Aggregates / KPIs ----------
+      function percentile(sorted, q){
+        const idx = Math.floor(clamp(q,0,1) * (sorted.length-1));
+        return sorted[idx];
+      }
+
+      function updateKpis(){
+        const online = servers.filter(s=> s.status !== "critical").length;
+        $("#online").textContent = `${online}/${servers.length}`;
+
+        const cpuAvg = servers.reduce((a,s)=>a+s.cpu,0)/servers.length;
+        const memAvg = servers.reduce((a,s)=>a+s.mem,0)/servers.length;
+        $("#kpiCpu").textContent = fmtPct(cpuAvg);
+        $("#kpiMem").textContent = fmtPct(memAvg);
+
+        const rtts = servers.map(s=>s.rtt).sort((a,b)=>a-b);
+        $("#kpiP95").textContent = fmtMs(percentile(rtts, 0.95));
+
+        // for charts, reflect cluster average
+        $("#tickMs").textContent = String(TICK_MS);
+      }
+
+      // ---------- Simulation tick ----------
+      function updateServers(){
+        const burst = Date.now() < burstUntil;
+        const drift = burst ? 1.9 : 1.0;
+
+        for (const s of servers){
+          const prevCpu = s.cpu;
+          const prevMem = s.mem;
+          const prevRtt = s.rtt;
+
+          // cpu/mem random walk with gentle mean reversion
+          const cpuNoise = (rnd()-0.5) * 7 * drift;
+          const memNoise = (rnd()-0.5) * 5.5 * drift;
+          const rttNoise = (rnd()-0.5) * 12 * drift;
+
+          const cpuPull = (s.cpu - 38) * 0.03;
+          const memPull = (s.mem - 46) * 0.025;
+          const rttPull = (s.rtt - 40) * 0.05;
+
+          // occasional spikes
+          const cpuSpike = (rnd() < (burst ? 0.05 : 0.015)) ? (10 + rnd()*25) : 0;
+          const memSpike = (rnd() < (burst ? 0.04 : 0.012)) ? (8 + rnd()*18) : 0;
+          const rttSpike = (rnd() < (burst ? 0.06 : 0.018)) ? (30 + rnd()*180) : 0;
+
+          s.cpu = clamp(s.cpu + cpuNoise + cpuSpike - cpuPull, 2, 99);
+          s.mem = clamp(s.mem + memNoise + memSpike - memPull, 5, 99);
+          s.rtt = clamp(s.rtt + rttNoise + rttSpike - rttPull, 8, 380);
+
+          // derived
+          s.load1 = clamp((s.cpu/100)*2.6 + (rnd()-0.5)*0.25, 0.05, 5.2);
+          s.disk = clamp(s.disk + (rnd()-0.5)*0.3 + (burst ? (rnd()<0.04? rnd()*1.4 : 0) : 0), 10, 98);
+          s.netIn = clamp(s.netIn + (rnd()-0.5)*18*drift + (rnd()<0.03? rnd()*120:0), 10, 980);
+          s.netOut = clamp(s.netOut + (rnd()-0.5)*16*drift + (rnd()<0.03? rnd()*90:0), 10, 900);
+          s.updatedAt = Date.now();
+
+          s.status = statusFromMetrics(s);
+
+          // trend
+          s.trend.cpu = s.cpu - prevCpu;
+          s.trend.mem = s.mem - prevMem;
+          s.trend.rtt = s.rtt - prevRtt;
+        }
+      }
+
+      function updateSeries(){
+        const cpuAvg = servers.reduce((a,s)=>a+s.cpu,0)/servers.length;
+        const memAvg = servers.reduce((a,s)=>a+s.mem,0)/servers.length;
+        series.cpu.push(cpuAvg);
+        series.mem.push(memAvg);
+        if (series.cpu.length > windowSize) series.cpu.shift();
+        if (series.mem.length > windowSize) series.mem.shift();
+      }
+
+      function tick(){
+        if (paused) return;
+
+        $("#now").textContent = nowStr();
+
+        updateServers();
+        updateSeries();
+        updateHeatmap();
+        maybeGenerateAlerts();
+
+        updateKpis();
+        renderServers();
+        renderCharts();
+        renderHeatmap();
+        renderAlerts();
+      }
+
+      // ---------- Controls ----------
+      function resetAll(){
+        // reset servers
+        for (let i=0;i<servers.length;i++){
+          const s = servers[i];
+          s.status = "healthy";
+          s.cpu = 20 + rnd()*20;
+          s.mem = 25 + rnd()*20;
+          s.netIn = 120 + rnd()*80;
+          s.netOut = 90 + rnd()*70;
+          s.disk = 35 + rnd()*25;
+          s.rtt = 18 + rnd()*20;
+          s.load1 = 0.40 + rnd()*0.8;
+          s.updatedAt = Date.now();
+          s.trend = {cpu:0, mem:0, rtt:0};
+        }
+
+        // reset series
+        series.cpu = Array.from({length: windowSize}, ()=> 25 + rnd()*15);
+        series.mem = Array.from({length: windowSize}, ()=> 35 + rnd()*10);
+        series.cpuEma = [];
+        series.memEma = [];
+
+        // reset heatmap
+        heatmap = Array.from({length: hmRows}, ()=> Array.from({length: hmCols}, ()=> 40 + rnd()*80));
+
+        // reset alerts
+        alerts = [];
+        alertSeq = 0;
+
+        burstUntil = 0;
+
+        tick();
+      }
+
+      btnPause.addEventListener("click", ()=>{
+        paused = !paused;
+        btnPause.textContent = paused ? "继续" : "暂停";
+        btnPause.setAttribute("aria-pressed", paused ? "true" : "false");
+        if (!paused) tick();
+      });
+
+      btnBurst.addEventListener("click", ()=>{
+        burstUntil = Date.now() + 25*1000;
+        addAlert({
+          sev: "warn",
+          title: "TRAFFIC · 压测突增",
+          desc: "模拟压测触发：短时间内延迟/负载/吞吐波动加大",
+          serverId: "cluster"
+        });
+        renderAlerts();
+      });
+
+      btnReset.addEventListener("click", resetAll);
+
+      // Hotkeys: Space pause, R reset
+      window.addEventListener("keydown", (e)=>{
+        if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+        if (e.code === "Space"){
+          e.preventDefault();
+          btnPause.click();
+        } else if (e.key.toLowerCase() === "r"){
+          btnReset.click();
+        }
+      });
+
+      // ---------- Init ----------
+      function initHeatmapLabels(){
+        // Provide a subtle axis mapping via tooltip only; keep grid compact.
+        $("#hmSvc").textContent = String(hmRows);
+        $("#hmReg").textContent = String(hmCols);
+      }
+
+      function bootstrapAlerts(){
+        // seed a few starting alerts
+        addAlert({sev:"info", title:"BOOT · 指标采集已启动", desc:"采集器：agent@1.0｜指标：cpu/mem/rtt/net/disk｜周期：1s", serverId:"cluster"});
+        addAlert({sev:"warn", title:"SLO · P95 接近阈值", desc:"建议检查热点服务与跨地域链路｜当前策略：自动扩容=关闭", serverId:"cluster"});
+        addAlert({sev:"info", title:"SEC · 基线巡检完成", desc:"已启用：最小权限、审计日志、时间同步（NTP）", serverId:"cluster"});
+      }
+
+      function initialRender(){
+        $("#now").textContent = nowStr();
+        initHeatmapLabels();
+        bootstrapAlerts();
+        updateKpis();
+        renderServers();
+        renderCharts();
+        renderHeatmap();
+        renderAlerts();
+      }
+
+      // Keep charts crisp on resize
+      let resizeTimer = 0;
+      window.addEventListener("resize", ()=>{
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(()=>{
+          renderCharts();
+        }, 120);
+      });
+
+      wireAlertEvents();
+      wireHeatmapEvents();
+      initialRender();
+
+      // Main loop
+      setInterval(tick, TICK_MS);
+
+      // expose small hooks for debugging
+      window.__dashboard = {
+        servers,
+        get alerts(){return alerts;},
+        setTickMs(ms){
+          TICK_MS = clamp(Number(ms)||TICK_MS_DEFAULT, 250, 5000);
+          $("#tickMs").textContent = String(TICK_MS);
+        }
+      };
+    })();
+  </script>
+</body>
+</html>

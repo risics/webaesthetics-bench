@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>任务管理看板</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Inter', sans-serif;
+        }
+
+        .board-container::-webkit-scrollbar {
+            height: 12px;
+        }
+
+        .board-container::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 6px;
+        }
+
+        .board-container::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 6px;
+        }
+
+        .board-container::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.5);
+        }
+
+        .column-content::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .column-content::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .column-content::-webkit-scrollbar-thumb {
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 3px;
+        }
+
+        .card-dragging {
+            opacity: 0.5;
+            transform: rotate(3deg);
+        }
+
+        .card-drop-zone {
+            min-height: 100px;
+            border: 2px dashed rgba(99, 102, 241, 0.5);
+            border-radius: 8px;
+            background: rgba(99, 102, 241, 0.05);
+        }
+
+        .glass-effect {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+        }
+
+        .modal-backdrop {
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(4px);
+        }
+
+        .tag-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .tag-color:hover {
+            transform: scale(1.2);
+        }
+
+        .tag-color.selected {
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.5);
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .animate-slide-in {
+            animation: slideIn 0.3s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .animate-fade-in {
+            animation: fadeIn 0.2s ease-out;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-500 min-h-screen">
+    <!-- 顶部导航栏 -->
+    <header class="glass-effect sticky top-0 z-40 shadow-lg">
+        <div class="max-w-full px-6 py-4 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg">
+                    <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
+                    </svg>
+                </div>
+                <h1 class="text-2xl font-bold bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">TaskBoard</h1>
+            </div>
+
+            <div class="flex items-center gap-4">
+                <!-- 搜索框 -->
+                <div class="relative">
+                    <input type="text" id="searchInput" placeholder="搜索任务..."
+                        class="w-64 pl-10 pr-4 py-2 bg-gray-100 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all">
+                    <svg class="w-5 h-5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                    </svg>
+                </div>
+
+                <!-- 显示归档按钮 -->
+                <button id="toggleArchivedBtn" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-xl text-gray-600 font-medium transition-colors flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"></path>
+                    </svg>
+                    <span id="archivedBtnText">显示归档</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 看板主体 -->
+    <main class="p-6">
+        <div id="board" class="board-container flex gap-6 overflow-x-auto pb-4 min-h-[calc(100vh-140px)]">
+            <!-- 列将通过 JavaScript 动态生成 -->
+        </div>
+    </main>
+
+    <!-- 卡片编辑模态框 -->
+    <div id="cardModal" class="fixed inset-0 z-50 hidden">
+        <div class="modal-backdrop absolute inset-0" onclick="closeCardModal()"></div>
+        <div class="absolute inset-0 flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg animate-slide-in relative">
+                <div class="p-6">
+                    <div class="flex items-center justify-between mb-6">
+                        <h2 class="text-2xl font-bold text-gray-800">编辑任务</h2>
+                        <button onclick="closeCardModal()" class="text-gray-400 hover:text-gray-600 transition-colors">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">任务标题</label>
+                            <input type="text" id="cardTitleInput" class="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all" placeholder="输入任务标题...">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">任务描述</label>
+                            <textarea id="cardDescInput" rows="4" class="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all resize-none" placeholder="输入任务描述..."></textarea>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">标签颜色</label>
+                            <div class="flex gap-3 flex-wrap">
+                                <div class="tag-color bg-red-500" data-color="red" onclick="selectTagColor('red')"></div>
+                                <div class="tag-color bg-orange-500" data-color="orange" onclick="selectTagColor('orange')"></div>
+                                <div class="tag-color bg-yellow-500" data-color="yellow" onclick="selectTagColor('yellow')"></div>
+                                <div class="tag-color bg-green-500" data-color="green" onclick="selectTagColor('green')"></div>
+                                <div class="tag-color bg-blue-500" data-color="blue" onclick="selectTagColor('blue')"></div>
+                                <div class="tag-color bg-purple-500" data-color="purple" onclick="selectTagColor('purple')"></div>
+                                <div class="tag-color bg-pink-500" data-color="pink" onclick="selectTagColor('pink')"></div>
+                                <div class="tag-color bg-gray-500" data-color="gray" onclick="selectTagColor('gray')"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex gap-3 mt-6">
+                        <button onclick="saveCard()" class="flex-1 bg-gradient-to-r from-indigo-600 to-purple-600 text-white py-3 rounded-xl font-semibold hover:shadow-lg hover:scale-[1.02] transition-all">
+                            保存
+                        </button>
+                        <button onclick="archiveCard()" id="archiveBtn" class="px-6 py-3 bg-gray-100 text-gray-600 rounded-xl font-semibold hover:bg-gray-200 transition-colors">
+                            归档
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 数据存储
+        let columns = [
+            { id: 'col-1', title: '待办事项' },
+            { id: 'col-2', title: '进行中' },
+            { id: 'col-3', title: '已完成' }
+        ];
+
+        let tasks = [
+            { id: 'task-1', title: '设计新的登录页面', desc: '创建包含社交登录选项的现代化登录界面', tag: 'blue', columnId: 'col-1', archived: false },
+            { id: 'task-2', title: '修复导航栏 Bug', desc: '移动端菜单无法正常展开的问题', tag: 'red', columnId: 'col-1', archived: false },
+            { id: 'task-3', title: '优化数据库查询', desc: '将用户列表查询时间减少到 100ms 以内', tag: 'green', columnId: 'col-2', archived: false },
+            { id: 'task-4', title: '更新文档', desc: '完善 API 接口文档', tag: 'purple', columnId: 'col-3', archived: false }
+        ];
+
+        let currentEditingCard = null;
+        let currentTagColor = '';
+        let showArchived = false;
+        let draggedCard = null;
+
+        // 颜色映射
+        const colorMap = {
+            red: 'bg-red-100 text-red-700 border-red-200',
+            orange: 'bg-orange-100 text-orange-700 border-orange-200',
+            yellow: 'bg-yellow-100 text-yellow-700 border-yellow-200',
+            green: 'bg-green-100 text-green-700 border-green-200',
+            blue: 'bg-blue-100 text-blue-700 border-blue-200',
+            purple: 'bg-purple-100 text-purple-700 border-purple-200',
+            pink: 'bg-pink-100 text-pink-700 border-pink-200',
+            gray: 'bg-gray-100 text-gray-700 border-gray-200'
+        };
+
+        const tagColorMap = {
+            red: 'bg-red-500',
+            orange: 'bg-orange-500',
+            yellow: 'bg-yellow-500',
+            green: 'bg-green-500',
+            blue: 'bg-blue-500',
+            purple: 'bg-purple-500',
+            pink: 'bg-pink-500',
+            gray: 'bg-gray-500'
+        };
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            renderBoard();
+            setupSearch();
+            setupArchivedToggle();
+        });
+
+        // 渲染看板
+        function renderBoard() {
+            const board = document.getElementById('board');
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+
+            board.innerHTML = '';
+
+            columns.forEach(column => {
+                const columnEl = createColumn(column, searchTerm);
+                board.appendChild(columnEl);
+            });
+
+            // 添加新列按钮
+            const addColumnBtn = document.createElement('div');
+            addColumnBtn.className = 'flex-shrink-0 w-80';
+            addColumnBtn.innerHTML = `
+                <button onclick="addColumn()" class="w-full h-14 bg-white/20 hover:bg-white/30 border-2 border-dashed border-white/50 rounded-xl text-white font-medium flex items-center justify-center gap-2 transition-all hover:scale-[1.02]">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                    </svg>
+                    添加新列
+                </button>
+            `;
+            board.appendChild(addColumnBtn);
+        }
+
+        // 创建列
+        function createColumn(column, searchTerm) {
+            const columnDiv = document.createElement('div');
+            columnDiv.className = 'flex-shrink-0 w-80 flex flex-col';
+            columnDiv.dataset.columnId = column.id;
+
+            // 过滤任务
+            const columnTasks = tasks.filter(task => {
+                const matchesColumn = task.columnId === column.id;
+                const matchesSearch = !searchTerm ||
+                    task.title.toLowerCase().includes(searchTerm) ||
+                    task.desc.toLowerCase().includes(searchTerm);
+                const matchesArchive = showArchived ? task.archived : !task.archived;
+                return matchesColumn && matchesSearch && matchesArchive;
+            });
+
+            columnDiv.innerHTML = `
+                <div class="glass-effect rounded-2xl shadow-lg flex flex-col max-h-[calc(100vh-180px)]">
+                    <div class="p-4 border-b border-gray-100">
+                        <div class="flex items-center justify-between">
+                            <input type="text" value="${column.title}"
+                                onchange="renameColumn('${column.id}', this.value)"
+                                class="font-bold text-gray-800 bg-transparent border-none focus:outline-none focus:ring-2 focus:ring-indigo-500 rounded px-2 py-1 w-full"
+                                title="点击编辑列名">
+                            <div class="flex items-center gap-2">
+                                <span class="bg-gray-100 text-gray-600 px-2 py-1 rounded-lg text-sm font-medium">${columnTasks.length}</span>
+                                <button onclick="deleteColumn('${column.id}')" class="text-gray-400 hover:text-red-500 transition-colors p-1" title="删除列">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="column-content flex-1 overflow-y-auto p-3 space-y-3"
+                         ondragover="handleDragOver(event)"
+                         ondrop="handleDrop(event, '${column.id}')"
+                         ondragenter="handleDragEnter(event)"
+                         ondragleave="handleDragLeave(event)">
+                        ${columnTasks.map(task => createTaskCard(task)).join('')}
+                    </div>
+
+                    <div class="p-3 border-t border-gray-100">
+                        <button onclick="addTask('${column.id}')" class="w-full py-2 bg-gray-50 hover:bg-gray-100 rounded-xl text-gray-600 font-medium flex items-center justify-center gap-2 transition-colors">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                            </svg>
+                            添加任务
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            return columnDiv;
+        }
+
+        // 创建任务卡片
+        function createTaskCard(task) {
+            const tagClass = colorMap[task.tag] || colorMap.gray;
+            return `
+                <div class="bg-white rounded-xl p-4 shadow-sm hover:shadow-md transition-all cursor-pointer group animate-fade-in border border-gray-100"
+                     draggable="true"
+                     ondragstart="handleDragStart(event, '${task.id}')"
+                     ondragend="handleDragEnd(event)"
+                     onclick="openCardModal('${task.id}')">
+                    <div class="flex items-start justify-between mb-2">
+                        <h3 class="font-semibold text-gray-800 group-hover:text-indigo-600 transition-colors">${escapeHtml(task.title)}</h3>
+                    </div>
+                    <p class="text-gray-500 text-sm mb-3 line-clamp-2">${escapeHtml(task.desc)}</p>
+                    <div class="flex items-center justify-between">
+                        <span class="inline-block w-3 h-3 rounded-full ${tagColorMap[task.tag] || tagColorMap.gray}"></span>
+                        <span class="text-xs text-gray-400">${task.archived ? '已归档' : ''}</span>
+                    </div>
+                </div>
+            `;
+        }
+
+        // HTML 转义
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // 添加列
+        function addColumn() {
+            const newColumn = {
+                id: 'col-' + Date.now(),
+                title: '新列'
+            };
+            columns.push(newColumn);
+            renderBoard();
+        }
+
+        // 重命名列
+        function renameColumn(columnId, newTitle) {
+            const column = columns.find(c => c.id === columnId);
+            if (column) {
+                column.title = newTitle.trim() || column.title;
+                renderBoard();
+            }
+        }
+
+        // 删除列
+        function deleteColumn(columnId) {
+            if (columns.length <= 1) {
+                alert('至少保留一列');
+                return;
+            }
+            if (confirm('确定要删除此列吗？列中的所有任务将被删除。')) {
+                columns = columns.filter(c => c.id !== columnId);
+                tasks = tasks.filter(t => t.columnId !== columnId);
+                renderBoard();
+            }
+        }
+
+        // 添加任务
+        function addTask(columnId) {
+            const newTask = {
+                id: 'task-' + Date.now(),
+                title: '新任务',
+                desc: '点击编辑任务详情',
+                tag: 'blue',
+                columnId: columnId,
+                archived: false
+            };
+            tasks.push(newTask);
+            renderBoard();
+            openCardModal(newTask.id);
+        }
+
+        // 打开卡片编辑模态框
+        function openCardModal(taskId) {
+            const task = tasks.find(t => t.id === taskId);
+            if (!task) return;
+
+            currentEditingCard = task;
+            currentTagColor = task.tag;
+
+            document.getElementById('cardTitleInput').value = task.title;
+            document.getElementById('cardDescInput').value = task.desc;
+
+            // 更新标签选择状态
+            document.querySelectorAll('.tag-color').forEach(el => {
+                el.classList.remove('selected');
+                if (el.dataset.color === task.tag) {
+                    el.classList.add('selected');
+                }
+            });
+
+            // 更新归档按钮文本
+            document.getElementById('archiveBtn').textContent = task.archived ? '取消归档' : '归档';
+
+            document.getElementById('cardModal').classList.remove('hidden');
+        }
+
+        // 关闭卡片编辑模态框
+        function closeCardModal() {
+            document.getElementById('cardModal').classList.add('hidden');
+            currentEditingCard = null;
+            currentTagColor = '';
+        }
+
+        // 选择标签颜色
+        function selectTagColor(color) {
+            currentTagColor = color;
+            document.querySelectorAll('.tag-color').forEach(el => {
+                el.classList.remove('selected');
+                if (el.dataset.color === color) {
+                    el.classList.add('selected');
+                }
+            });
+        }
+
+        // 保存卡片
+        function saveCard() {
+            if (!currentEditingCard) return;
+
+            const title = document.getElementById('cardTitleInput').value.trim();
+            const desc = document.getElementById('cardDescInput').value.trim();
+
+            if (!title) {
+                alert('请输入任务标题');
+                return;
+            }
+
+            currentEditingCard.title = title;
+            currentEditingCard.desc = desc;
+            currentEditingCard.tag = currentTagColor || 'blue';
+
+            renderBoard();
+            closeCardModal();
+        }
+
+        // 归档/取消归档卡片
+        function archiveCard() {
+            if (!currentEditingCard) return;
+
+            currentEditingCard.archived = !currentEditingCard.archived;
+            renderBoard();
+            closeCardModal();
+        }
+
+        // 拖拽功能
+        function handleDragStart(event, taskId) {
+            draggedCard = tasks.find(t => t.id === taskId);
+            event.dataTransfer.effectAllowed = 'move';
+            event.target.classList.add('card-dragging');
+        }
+
+        function handleDragEnd(event) {
+            event.target.classList.remove('card-dragging');
+            draggedCard = null;
+
+            // 清除所有放置区域样式
+            document.querySelectorAll('.card-drop-zone').forEach(el => {
+                el.classList.remove('card-drop-zone');
+            });
+        }
+
+        function handleDragOver(event) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+        }
+
+        function handleDragEnter(event) {
+            event.preventDefault();
+            const columnContent = event.currentTarget;
+            if (!columnContent.classList.contains('card-drop-zone')) {
+                columnContent.classList.add('card-drop-zone');
+            }
+        }
+
+        function handleDragLeave(event) {
+            const columnContent = event.currentTarget;
+            const rect = columnContent.getBoundingClientRect();
+            const x = event.clientX;
+            const y = event.clientY;
+
+            // 只有当真正离开元素时才移除样式
+            if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
+                columnContent.classList.remove('card-drop-zone');
+            }
+        }
+
+        function handleDrop(event, columnId) {
+            event.preventDefault();
+            const columnContent = event.currentTarget;
+            columnContent.classList.remove('card-drop-zone');
+
+            if (draggedCard && draggedCard.columnId !== columnId) {
+                draggedCard.columnId = columnId;
+                renderBoard();
+            }
+        }
+
+        // 搜索功能
+        function setupSearch() {
+            const searchInput = document.getElementById('searchInput');
+            searchInput.addEventListener('input', debounce(() => {
+                renderBoard();
+            }, 300));
+        }
+
+        // 防抖函数
+        function debounce(func, wait) {
+            let timeout;
+            return function executedFunction(...args) {
+                const later = () => {
+                    clearTimeout(timeout);
+                    func(...args);
+                };
+                clearTimeout(timeout);
+                timeout = setTimeout(later, wait);
+            };
+        }
+
+        // 归档切换
+        function setupArchivedToggle() {
+            const btn = document.getElementById('toggleArchivedBtn');
+            btn.addEventListener('click', () => {
+                showArchived = !showArchived;
+                document.getElementById('archivedBtnText').textContent = showArchived ? '隐藏归档' : '显示归档';
+                btn.classList.toggle('bg-indigo-100', showArchived);
+                btn.classList.toggle('text-indigo-600', showArchived);
+                renderBoard();
+            });
+        }
+
+        // 键盘快捷键
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeCardModal();
+            }
+        });
+    </script>
+</body>
+</html>

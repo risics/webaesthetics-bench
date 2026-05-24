@@ -1,0 +1,1243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Milestone Manager — Gantt View</title>
+<style>
+  /* ── Reset & base ────────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0f1117;
+    --surface:   #1a1d27;
+    --surface2:  #22263a;
+    --border:    #2e3249;
+    --accent:    #6c63ff;
+    --accent2:   #a78bfa;
+    --green:     #34d399;
+    --yellow:    #fbbf24;
+    --red:       #f87171;
+    --blue:      #60a5fa;
+    --text:      #e2e8f0;
+    --text-muted:#8892b0;
+    --radius:    10px;
+    --shadow:    0 4px 24px rgba(0,0,0,.45);
+  }
+
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Top bar ─────────────────────────────────────────────────── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    height: 60px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    box-shadow: 0 2px 12px rgba(0,0,0,.4);
+  }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-icon {
+    width: 34px; height: 34px;
+    background: linear-gradient(135deg,var(--accent),var(--accent2));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+  }
+  .logo-text { font-weight: 700; font-size: 17px; letter-spacing: .3px; }
+  .logo-sub  { font-size: 12px; color: var(--text-muted); margin-left: 4px; }
+
+  header nav { margin-left: auto; display: flex; gap: 6px; }
+  .nav-btn {
+    background: transparent; border: 1px solid var(--border);
+    color: var(--text-muted); padding: 6px 14px; border-radius: 6px;
+    cursor: pointer; font-size: 13px; transition: all .2s;
+  }
+  .nav-btn:hover, .nav-btn.active {
+    background: var(--accent); border-color: var(--accent); color: #fff;
+  }
+
+  /* ── Layout ──────────────────────────────────────────────────── */
+  main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ── Sidebar ─────────────────────────────────────────────────── */
+  #sidebar {
+    width: 320px;
+    min-width: 260px;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-head {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sidebar-head h2 { font-size: 14px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .8px; }
+  #addBtn {
+    background: linear-gradient(135deg,var(--accent),var(--accent2));
+    color: #fff; border: none; padding: 9px 14px;
+    border-radius: 7px; cursor: pointer; font-size: 13px;
+    font-weight: 600; display: flex; align-items: center; gap: 6px;
+    transition: opacity .2s; width: 100%;
+  }
+  #addBtn:hover { opacity: .85; }
+
+  .filter-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .filter-chip {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text-muted); padding: 4px 10px; border-radius: 20px;
+    cursor: pointer; font-size: 12px; transition: all .18s;
+  }
+  .filter-chip:hover { border-color: var(--accent2); color: var(--accent2); }
+  .filter-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  #searchInput {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); padding: 7px 11px; border-radius: 7px;
+    font-size: 13px; width: 100%; outline: none; transition: border .2s;
+  }
+  #searchInput:focus { border-color: var(--accent); }
+  #searchInput::placeholder { color: var(--text-muted); }
+
+  /* Milestone list */
+  #milestoneList {
+    flex: 1; overflow-y: auto; padding: 10px 10px;
+  }
+  #milestoneList::-webkit-scrollbar { width: 5px; }
+  #milestoneList::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
+
+  .m-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: border-color .2s, transform .1s;
+    position: relative;
+  }
+  .m-card:hover { border-color: var(--accent2); transform: translateX(2px); }
+  .m-card.selected { border-color: var(--accent); background: rgba(108,99,255,.1); }
+  .m-card-top { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+  .status-dot {
+    width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; margin-top: 4px;
+  }
+  .m-title { font-size: 13px; font-weight: 600; flex: 1; line-height: 1.3; }
+  .m-date  { font-size: 11px; color: var(--text-muted); }
+  .progress-bar {
+    height: 4px; background: var(--border); border-radius: 2px; overflow: hidden;
+    margin-top: 8px;
+  }
+  .progress-fill { height: 100%; border-radius: 2px; transition: width .4s; }
+  .m-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+  .m-pct  { font-size: 11px; color: var(--text-muted); }
+  .status-badge {
+    font-size: 10px; font-weight: 700; letter-spacing: .5px;
+    padding: 2px 7px; border-radius: 12px; text-transform: uppercase;
+  }
+
+  /* Summary row */
+  .summary-row {
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    display: flex; gap: 10px;
+  }
+  .stat-box {
+    flex: 1; background: var(--surface2); border-radius: 7px; padding: 8px 10px;
+    text-align: center;
+  }
+  .stat-box .val { font-size: 20px; font-weight: 700; }
+  .stat-box .lbl { font-size: 10px; color: var(--text-muted); margin-top: 1px; text-transform: uppercase; letter-spacing: .5px; }
+
+  /* ── Main content (Gantt) ────────────────────────────────────── */
+  #content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .toolbar {
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--surface);
+  }
+  .toolbar h1 { font-size: 16px; font-weight: 700; flex: 1; }
+  .range-btn {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text-muted); padding: 6px 12px;
+    border-radius: 6px; cursor: pointer; font-size: 12px; transition: all .2s;
+  }
+  .range-btn:hover, .range-btn.active {
+    background: var(--accent); border-color: var(--accent); color: #fff;
+  }
+  .icon-btn {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); width: 32px; height: 32px; border-radius: 6px;
+    cursor: pointer; font-size: 15px; display: flex; align-items: center; justify-content: center;
+    transition: all .2s;
+  }
+  .icon-btn:hover { background: var(--accent); border-color: var(--accent); }
+
+  /* Gantt wrap */
+  #ganttWrap {
+    flex: 1;
+    overflow: auto;
+    padding: 20px;
+    position: relative;
+  }
+  #ganttWrap::-webkit-scrollbar { width: 6px; height: 6px; }
+  #ganttWrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
+
+  #ganttContainer {
+    min-width: 900px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  /* Header row */
+  .gantt-header {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface2);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .gantt-label-col {
+    width: 220px; min-width: 220px;
+    padding: 10px 14px;
+    font-size: 11px; font-weight: 700; color: var(--text-muted);
+    text-transform: uppercase; letter-spacing: .6px;
+    border-right: 1px solid var(--border);
+  }
+  .gantt-timeline-head {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+  }
+  .time-col {
+    flex: 1;
+    text-align: center;
+    font-size: 11px;
+    color: var(--text-muted);
+    padding: 10px 2px;
+    border-right: 1px solid var(--border);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .time-col:last-child { border-right: none; }
+  .time-col.today-col { color: var(--accent2); font-weight: 700; }
+
+  /* Row */
+  .gantt-row {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    transition: background .15s;
+    cursor: pointer;
+  }
+  .gantt-row:last-child { border-bottom: none; }
+  .gantt-row:hover { background: rgba(255,255,255,.03); }
+  .gantt-row.selected-row { background: rgba(108,99,255,.07); }
+
+  .gantt-label {
+    width: 220px; min-width: 220px;
+    padding: 10px 14px;
+    display: flex; align-items: center; gap: 8px;
+    border-right: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .gantt-label .m-title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .gantt-track {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    position: relative;
+    padding: 8px 0;
+  }
+
+  /* The cell grid lines inside the track */
+  .track-grid {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    display: flex;
+    pointer-events: none;
+  }
+  .track-cell {
+    flex: 1;
+    border-right: 1px solid var(--border);
+    height: 100%;
+    opacity: .35;
+  }
+  .track-cell:last-child { border-right: none; }
+  .track-cell.today-cell { background: rgba(108,99,255,.08); opacity: 1; }
+
+  /* The actual bar */
+  .gantt-bar {
+    position: absolute;
+    height: 26px;
+    border-radius: 5px;
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 6px;
+    transition: filter .2s;
+    z-index: 2;
+  }
+  .gantt-bar:hover { filter: brightness(1.15); }
+
+  /* Milestone diamond */
+  .gantt-diamond {
+    position: absolute;
+    width: 16px; height: 16px;
+    transform: rotate(45deg);
+    z-index: 3;
+    transition: filter .2s;
+    cursor: pointer;
+    border-radius: 3px;
+  }
+  .gantt-diamond:hover { filter: brightness(1.3) drop-shadow(0 0 5px rgba(255,255,255,.4)); }
+
+  /* Today line */
+  #todayLine {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 2px;
+    background: var(--accent2);
+    z-index: 20;
+    pointer-events: none;
+  }
+  #todayLine::before {
+    content: 'TODAY';
+    position: absolute;
+    top: -20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--accent2);
+    letter-spacing: .5px;
+    white-space: nowrap;
+  }
+
+  /* Empty state */
+  .empty-gantt {
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--text-muted);
+  }
+  .empty-gantt .icon { font-size: 48px; margin-bottom: 12px; }
+  .empty-gantt p { font-size: 14px; }
+
+  /* ── Modal ───────────────────────────────────────────────────── */
+  #overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.65);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+  }
+  #overlay.open { display: flex; }
+  #modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    width: 480px;
+    max-width: 95vw;
+    max-height: 90vh;
+    overflow-y: auto;
+    box-shadow: var(--shadow);
+    animation: popIn .2s ease;
+  }
+  @keyframes popIn {
+    from { transform: scale(.94); opacity: 0; }
+    to   { transform: scale(1);   opacity: 1; }
+  }
+  .modal-head {
+    padding: 18px 20px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center;
+  }
+  .modal-head h2 { flex: 1; font-size: 16px; font-weight: 700; }
+  .close-btn {
+    background: none; border: none; color: var(--text-muted);
+    font-size: 20px; cursor: pointer; line-height: 1;
+    transition: color .2s;
+  }
+  .close-btn:hover { color: var(--red); }
+  .modal-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+  label { font-size: 12px; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 4px; }
+  input[type=text], input[type=date], select, textarea {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 11px;
+    border-radius: 7px;
+    font-size: 13px;
+    outline: none;
+    transition: border .2s;
+    font-family: inherit;
+  }
+  input[type=text]:focus, input[type=date]:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+  }
+  textarea { resize: vertical; min-height: 72px; }
+  .row2 { display: flex; gap: 12px; }
+  .row2 > * { flex: 1; }
+  input[type=range] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  .range-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .range-label span:last-child { color: var(--accent2); font-weight: 700; }
+  .modal-foot {
+    padding: 14px 20px 18px;
+    display: flex; gap: 10px; justify-content: flex-end;
+    border-top: 1px solid var(--border);
+  }
+  .btn-cancel {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); padding: 8px 18px; border-radius: 7px;
+    cursor: pointer; font-size: 13px; transition: all .2s;
+  }
+  .btn-cancel:hover { border-color: var(--text-muted); }
+  .btn-save {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none; color: #fff; padding: 8px 22px; border-radius: 7px;
+    cursor: pointer; font-size: 13px; font-weight: 700; transition: opacity .2s;
+  }
+  .btn-save:hover { opacity: .85; }
+  .btn-danger {
+    background: rgba(248,113,113,.15); border: 1px solid var(--red);
+    color: var(--red); padding: 8px 16px; border-radius: 7px;
+    cursor: pointer; font-size: 13px; margin-right: auto; transition: all .2s;
+  }
+  .btn-danger:hover { background: rgba(248,113,113,.3); }
+
+  /* ── Tooltip ─────────────────────────────────────────────────── */
+  #tooltip {
+    position: fixed;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 13px;
+    font-size: 12px;
+    color: var(--text);
+    pointer-events: none;
+    z-index: 300;
+    display: none;
+    box-shadow: var(--shadow);
+    max-width: 220px;
+  }
+  #tooltip .tt-title { font-weight: 700; margin-bottom: 4px; }
+  #tooltip .tt-row { color: var(--text-muted); line-height: 1.7; }
+  #tooltip .tt-row span { color: var(--text); }
+
+  /* Colour legend */
+  .legend {
+    padding: 10px 20px;
+    border-top: 1px solid var(--border);
+    display: flex; gap: 16px; flex-wrap: wrap;
+    background: var(--surface);
+    font-size: 11px;
+    color: var(--text-muted);
+    align-items: center;
+  }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 2px; }
+
+  /* Notification toast */
+  #toast {
+    position: fixed;
+    bottom: 24px; right: 24px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--green);
+    color: var(--text);
+    padding: 11px 18px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: var(--shadow);
+    z-index: 400;
+    transform: translateY(80px);
+    opacity: 0;
+    transition: all .35s cubic-bezier(.34,1.56,.64,1);
+  }
+  #toast.show { transform: translateY(0); opacity: 1; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
+
+  @media (max-width: 720px) {
+    #sidebar { width: 260px; min-width: 260px; }
+    .gantt-label-col, .gantt-label { width: 140px; min-width: 140px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ── Header ─────────────────────────────────────────────────── -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">📊</div>
+    <span class="logo-text">Milestone<span class="logo-sub">Manager</span></span>
+  </div>
+  <nav>
+    <button class="nav-btn active" id="navGantt">Gantt</button>
+    <button class="nav-btn" id="navList">List</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ── Sidebar ────────────────────────────────────────────────── -->
+  <aside id="sidebar">
+    <div class="sidebar-head">
+      <h2>Milestones</h2>
+      <button id="addBtn">＋ New Milestone</button>
+      <input type="text" id="searchInput" placeholder="Search milestones…">
+      <div class="filter-row" id="filterRow">
+        <span class="filter-chip active" data-filter="all">All</span>
+        <span class="filter-chip" data-filter="not-started">Not Started</span>
+        <span class="filter-chip" data-filter="in-progress">In Progress</span>
+        <span class="filter-chip" data-filter="completed">Completed</span>
+        <span class="filter-chip" data-filter="at-risk">At Risk</span>
+        <span class="filter-chip" data-filter="delayed">Delayed</span>
+      </div>
+    </div>
+
+    <div id="milestoneList"></div>
+
+    <div class="summary-row" id="summaryRow"></div>
+  </aside>
+
+  <!-- ── Gantt / List panel ─────────────────────────────────────── -->
+  <div id="content">
+    <div class="toolbar">
+      <h1 id="toolbarTitle">Gantt Timeline</h1>
+      <button class="range-btn active" data-range="month">Month</button>
+      <button class="range-btn" data-range="quarter">Quarter</button>
+      <button class="range-btn" data-range="year">Year</button>
+      <button class="icon-btn" id="prevBtn" title="Previous">&#8249;</button>
+      <button class="icon-btn" id="nextBtn" title="Next">&#8250;</button>
+      <button class="icon-btn" id="todayBtn" title="Go to today">⊙</button>
+    </div>
+
+    <div id="ganttWrap">
+      <div id="ganttContainer"></div>
+    </div>
+
+    <div class="legend" id="legend">
+      <strong style="color:var(--text-muted);font-size:11px;">STATUS:</strong>
+      <div class="legend-item"><div class="legend-dot" style="background:#8892b0"></div>Not Started</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#60a5fa"></div>In Progress</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#34d399"></div>Completed</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#fbbf24"></div>At Risk</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f87171"></div>Delayed</div>
+      <div class="legend-item" style="margin-left:auto">
+        <div style="width:12px;height:12px;background:var(--accent2);transform:rotate(45deg);border-radius:2px;margin-right:5px"></div>Milestone marker
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ── Add/Edit Modal ─────────────────────────────────────────── -->
+<div id="overlay">
+  <div id="modal">
+    <div class="modal-head">
+      <h2 id="modalTitle">New Milestone</h2>
+      <button class="close-btn" id="closeModal">✕</button>
+    </div>
+    <div class="modal-body">
+      <div>
+        <label>Title *</label>
+        <input type="text" id="mTitle" placeholder="Milestone title…">
+      </div>
+      <div>
+        <label>Description</label>
+        <textarea id="mDesc" placeholder="Short description…"></textarea>
+      </div>
+      <div class="row2">
+        <div>
+          <label>Start Date *</label>
+          <input type="date" id="mStart">
+        </div>
+        <div>
+          <label>Due Date *</label>
+          <input type="date" id="mEnd">
+        </div>
+      </div>
+      <div class="row2">
+        <div>
+          <label>Status</label>
+          <select id="mStatus">
+            <option value="not-started">Not Started</option>
+            <option value="in-progress">In Progress</option>
+            <option value="completed">Completed</option>
+            <option value="at-risk">At Risk</option>
+            <option value="delayed">Delayed</option>
+          </select>
+        </div>
+        <div>
+          <label>Assignee</label>
+          <input type="text" id="mAssignee" placeholder="Name / team…">
+        </div>
+      </div>
+      <div>
+        <div class="range-label">
+          <label>Progress</label>
+          <span id="progressVal">0%</span>
+        </div>
+        <input type="range" id="mProgress" min="0" max="100" value="0">
+      </div>
+      <div>
+        <label>Tags (comma-separated)</label>
+        <input type="text" id="mTags" placeholder="e.g. backend, design, qa">
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn-danger" id="deleteBtn" style="display:none">Delete</button>
+      <button class="btn-cancel" id="cancelBtn">Cancel</button>
+      <button class="btn-save" id="saveBtn">Save Milestone</button>
+    </div>
+  </div>
+</div>
+
+<!-- Tooltip -->
+<div id="tooltip">
+  <div class="tt-title" id="ttTitle"></div>
+  <div class="tt-row">Status: <span id="ttStatus"></span></div>
+  <div class="tt-row">Start: <span id="ttStart"></span></div>
+  <div class="tt-row">Due: <span id="ttEnd"></span></div>
+  <div class="tt-row">Progress: <span id="ttProgress"></span></div>
+  <div class="tt-row" id="ttAssigneeRow">Assignee: <span id="ttAssignee"></span></div>
+</div>
+
+<!-- Toast -->
+<div id="toast" id="toast"></div>
+
+<script>
+// ── State ────────────────────────────────────────────────────────
+const STATUS_COLORS = {
+  'not-started': '#8892b0',
+  'in-progress':  '#60a5fa',
+  'completed':    '#34d399',
+  'at-risk':      '#fbbf24',
+  'delayed':      '#f87171',
+};
+const STATUS_LABELS = {
+  'not-started': 'Not Started',
+  'in-progress':  'In Progress',
+  'completed':    'Completed',
+  'at-risk':      'At Risk',
+  'delayed':      'Delayed',
+};
+
+let milestones = [
+  { id: 1, title: 'Project Kickoff', desc: 'Initial planning and team alignment session.', start: '2026-04-01', end: '2026-04-07', status: 'completed', progress: 100, assignee: 'Alice Chen', tags: ['planning'] },
+  { id: 2, title: 'Design System v1', desc: 'Deliver the component library and design tokens.', start: '2026-04-10', end: '2026-05-05', status: 'completed', progress: 100, assignee: 'Bob Kim', tags: ['design', 'frontend'] },
+  { id: 3, title: 'Backend API Release', desc: 'REST API endpoints for core features.', start: '2026-04-20', end: '2026-05-20', status: 'in-progress', progress: 68, assignee: 'Carlos Dev', tags: ['backend'] },
+  { id: 4, title: 'Beta Launch', desc: 'Public beta with limited user group.', start: '2026-05-25', end: '2026-06-15', status: 'at-risk', progress: 20, assignee: 'Diana PM', tags: ['launch', 'qa'] },
+  { id: 5, title: 'Performance Audit', desc: 'Lighthouse and load-testing pass.', start: '2026-06-01', end: '2026-06-20', status: 'not-started', progress: 0, assignee: 'Eve Ops', tags: ['performance'] },
+  { id: 6, title: 'v1.0 General Release', desc: 'Full production rollout to all users.', start: '2026-06-25', end: '2026-07-05', status: 'not-started', progress: 0, assignee: 'Alice Chen', tags: ['launch'] },
+  { id: 7, title: 'Marketing Campaign', desc: 'Social media and email blast.', start: '2026-05-01', end: '2026-05-31', status: 'delayed', progress: 30, assignee: 'Frank Mkt', tags: ['marketing'] },
+  { id: 8, title: 'Security Review', desc: 'Third-party penetration testing.', start: '2026-06-10', end: '2026-06-30', status: 'not-started', progress: 0, assignee: 'Grace Sec', tags: ['security', 'qa'] },
+];
+let nextId = 9;
+let selectedId = null;
+let activeFilter = 'all';
+let searchQuery   = '';
+let viewMode  = 'gantt'; // 'gantt' | 'list'
+let rangeMode = 'month';
+let viewOffset = 0;       // weeks/months offset from today
+let editingId  = null;
+
+// ── Utilities ────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' }) : '—';
+const parseDate = s => s ? new Date(s + 'T00:00:00') : null;
+const toISO = d => d.toISOString().slice(0,10);
+
+function showToast(msg, color='var(--green)') {
+  const t = $('toast');
+  t.textContent = msg;
+  t.style.borderLeftColor = color;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+// ── View Range Helpers ───────────────────────────────────────────
+function getViewBounds() {
+  const today = new Date(); today.setHours(0,0,0,0);
+  let start, end, cols, colUnit;
+
+  if (rangeMode === 'month') {
+    // Show 30 days, each col = 1 day  → show every 5 days as label
+    const base = new Date(today);
+    base.setDate(base.getDate() + viewOffset * 30 - 14);
+    start = new Date(base);
+    end   = new Date(base); end.setDate(end.getDate() + 29);
+    cols  = [];
+    for (let i = 0; i <= 29; i++) {
+      const d = new Date(start); d.setDate(d.getDate() + i);
+      cols.push(d);
+    }
+    colUnit = 'day';
+  } else if (rangeMode === 'quarter') {
+    // 13 weeks, each col = 1 week
+    const base = new Date(today);
+    base.setDate(base.getDate() + viewOffset * 91 - 42);
+    // align to Monday
+    const dow = base.getDay(); base.setDate(base.getDate() - (dow === 0 ? 6 : dow - 1));
+    start = new Date(base);
+    cols  = [];
+    for (let i = 0; i < 13; i++) {
+      const d = new Date(start); d.setDate(d.getDate() + i * 7);
+      cols.push(d);
+    }
+    end = new Date(cols[cols.length-1]); end.setDate(end.getDate() + 6);
+    colUnit = 'week';
+  } else { // year
+    // 12 months, each col = 1 month
+    const base = new Date(today.getFullYear() + viewOffset, 0, 1);
+    start = new Date(base);
+    cols  = [];
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(today.getFullYear() + viewOffset, i, 1);
+      cols.push(d);
+    }
+    end = new Date(today.getFullYear() + viewOffset, 11, 31);
+    colUnit = 'month';
+  }
+
+  return { start, end, cols, colUnit };
+}
+
+function colLabel(d, colUnit) {
+  if (colUnit === 'day')   return d.toLocaleDateString('en-US', { month:'short', day:'numeric' });
+  if (colUnit === 'week')  return 'W' + getWeekNum(d) + ' ' + d.toLocaleDateString('en-US', { month:'short', day:'numeric' });
+  if (colUnit === 'month') return d.toLocaleDateString('en-US', { month:'short', year:'numeric' });
+}
+
+function getWeekNum(d) {
+  const j1 = new Date(d.getFullYear(), 0, 1);
+  return Math.ceil(((d - j1) / 86400000 + j1.getDay() + 1) / 7);
+}
+
+// position in [0,1] within the view range
+function posInRange(date, start, end) {
+  const total = end - start;
+  return Math.min(1, Math.max(0, (date - start) / total));
+}
+
+function isToday(d, colUnit) {
+  const today = new Date(); today.setHours(0,0,0,0);
+  if (colUnit === 'day')   return d.toDateString() === today.toDateString();
+  if (colUnit === 'week')  { const wd = new Date(today); wd.setDate(wd.getDate() - (wd.getDay()||7)+1); return d.toDateString() === wd.toDateString(); }
+  if (colUnit === 'month') return d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth();
+  return false;
+}
+
+// ── Filtered Milestones ──────────────────────────────────────────
+function getFiltered() {
+  return milestones.filter(m => {
+    const matchFilter = activeFilter === 'all' || m.status === activeFilter;
+    const q = searchQuery.toLowerCase();
+    const matchSearch = !q || m.title.toLowerCase().includes(q) || (m.assignee||'').toLowerCase().includes(q) || (m.tags||[]).join(',').toLowerCase().includes(q);
+    return matchFilter && matchSearch;
+  });
+}
+
+// ── Render Sidebar ───────────────────────────────────────────────
+function renderSidebar() {
+  const list = getFiltered();
+  const el = $('milestoneList');
+  el.innerHTML = '';
+
+  if (!list.length) {
+    el.innerHTML = '<div style="text-align:center;padding:30px 10px;color:var(--text-muted);font-size:13px;">No milestones found</div>';
+  }
+
+  list.forEach(m => {
+    const card = document.createElement('div');
+    card.className = 'm-card' + (m.id === selectedId ? ' selected' : '');
+    card.dataset.id = m.id;
+    const c = STATUS_COLORS[m.status] || '#888';
+    const pct = m.progress ?? 0;
+    card.innerHTML = `
+      <div class="m-card-top">
+        <div class="status-dot" style="background:${c}"></div>
+        <div class="m-title">${escHtml(m.title)}</div>
+      </div>
+      <div class="m-date">${fmtDate(m.start)} → ${fmtDate(m.end)}</div>
+      <div class="progress-bar"><div class="progress-fill" style="width:${pct}%;background:${c}"></div></div>
+      <div class="m-meta">
+        <span class="m-pct">${pct}% complete</span>
+        <span class="status-badge" style="background:${c}22;color:${c}">${STATUS_LABELS[m.status]||m.status}</span>
+      </div>
+    `;
+    card.addEventListener('click', () => { selectedId = m.id; renderAll(); });
+    card.addEventListener('dblclick', () => openEdit(m.id));
+    el.appendChild(card);
+  });
+
+  // Summary
+  const all = milestones;
+  const done = all.filter(m => m.status === 'completed').length;
+  const inProg = all.filter(m => m.status === 'in-progress').length;
+  const atRisk = all.filter(m => m.status === 'at-risk' || m.status === 'delayed').length;
+  $('summaryRow').innerHTML = `
+    <div class="stat-box"><div class="val">${all.length}</div><div class="lbl">Total</div></div>
+    <div class="stat-box"><div class="val" style="color:var(--green)">${done}</div><div class="lbl">Done</div></div>
+    <div class="stat-box"><div class="val" style="color:var(--blue)">${inProg}</div><div class="lbl">Active</div></div>
+    <div class="stat-box"><div class="val" style="color:var(--red)">${atRisk}</div><div class="lbl">At Risk</div></div>
+  `;
+}
+
+function escHtml(s) {
+  return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Render Gantt ─────────────────────────────────────────────────
+function renderGantt() {
+  const wrap = $('ganttContainer');
+  const { start, end, cols, colUnit } = getViewBounds();
+  const today = new Date(); today.setHours(0,0,0,0);
+  const filtered = getFiltered();
+
+  let html = '';
+
+  // Header
+  html += '<div class="gantt-header">';
+  html += '<div class="gantt-label-col">Milestone</div>';
+  html += '<div class="gantt-timeline-head">';
+  cols.forEach(d => {
+    const isTod = isToday(d, colUnit);
+    html += `<div class="time-col${isTod ? ' today-col' : ''}">${colLabel(d, colUnit)}</div>`;
+  });
+  html += '</div></div>';
+
+  if (!filtered.length) {
+    html += '<div class="empty-gantt"><div class="icon">🗓️</div><p>No milestones to display</p></div>';
+    wrap.innerHTML = html;
+    return;
+  }
+
+  // Sort by start date
+  const sorted = [...filtered].sort((a,b) => (a.start||'').localeCompare(b.start||''));
+
+  sorted.forEach(m => {
+    const isSelected = m.id === selectedId;
+    const c = STATUS_COLORS[m.status] || '#888';
+    const mStart = parseDate(m.start);
+    const mEnd   = parseDate(m.end);
+
+    // Calculate bar positions as percentages
+    let barLeft = 0, barWidth = 0;
+    let diaLeft = 0;
+
+    if (mStart && mEnd) {
+      const ls = posInRange(mStart, start, end);
+      const le = posInRange(new Date(mEnd.getTime() + 86400000), start, end);
+      barLeft  = ls * 100;
+      barWidth = Math.max(0.4, (le - ls) * 100);
+      diaLeft  = le * 100; // diamond at end
+    }
+
+    // Is the milestone entirely a point (same-day)?
+    const isPoint = m.start === m.end;
+
+    html += `<div class="gantt-row${isSelected ? ' selected-row' : ''}" data-id="${m.id}">`;
+    html += `<div class="gantt-label">
+      <div class="status-dot" style="background:${c};flex-shrink:0"></div>
+      <div class="m-title">${escHtml(m.title)}</div>
+    </div>`;
+    html += '<div class="gantt-track">';
+
+    // Grid lines
+    html += '<div class="track-grid">';
+    cols.forEach(d => {
+      const isTod = isToday(d, colUnit);
+      html += `<div class="track-cell${isTod ? ' today-cell' : ''}"></div>`;
+    });
+    html += '</div>';
+
+    if (mStart && mEnd) {
+      if (isPoint) {
+        // Diamond only
+        html += `<div class="gantt-diamond"
+          style="left:calc(${barLeft}% - 8px);top:calc(50% - 8px);background:${c}"
+          data-id="${m.id}"></div>`;
+      } else {
+        // Bar
+        const prog = m.progress ?? 0;
+        html += `<div class="gantt-bar"
+          style="left:${barLeft}%;width:${barWidth}%;background:linear-gradient(90deg,${c},${c}bb)"
+          data-id="${m.id}">
+          <div style="position:absolute;left:0;top:0;bottom:0;width:${prog}%;background:rgba(255,255,255,.18);border-radius:5px;pointer-events:none"></div>
+          <span style="position:relative;z-index:1;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">${escHtml(m.title)}</span>
+        </div>`;
+        // Diamond at end
+        html += `<div class="gantt-diamond"
+          style="left:calc(${Math.min(99,diaLeft)}% - 8px);top:calc(50% - 8px);background:${c};opacity:.9"
+          data-id="${m.id}"></div>`;
+      }
+    }
+
+    html += '</div></div>';
+  });
+
+  // Today vertical line
+  const todayPct = posInRange(today, start, end) * 100;
+  if (todayPct >= 0 && todayPct <= 100) {
+    // We'll add the line via absolute positioning inside the track
+    // We do it as an overlay on top of the whole container
+  }
+
+  wrap.innerHTML = html;
+
+  // Attach row click
+  wrap.querySelectorAll('.gantt-row').forEach(row => {
+    row.addEventListener('click', e => {
+      const id = parseInt(row.dataset.id);
+      selectedId = (selectedId === id) ? null : id;
+      renderAll();
+    });
+    row.addEventListener('dblclick', () => openEdit(parseInt(row.dataset.id)));
+  });
+
+  // Attach bar/diamond tooltip
+  const ttEls = wrap.querySelectorAll('.gantt-bar, .gantt-diamond');
+  ttEls.forEach(el => {
+    el.addEventListener('mouseenter', e => showTooltip(e, parseInt(el.dataset.id)));
+    el.addEventListener('mousemove',  e => moveTooltip(e));
+    el.addEventListener('mouseleave', hideTooltip);
+  });
+
+  // Draw today line as SVG-like overlay
+  drawTodayLine(todayPct);
+}
+
+function drawTodayLine(pct) {
+  // Remove existing
+  const old = document.getElementById('todayLine');
+  if (old) old.remove();
+
+  if (pct < 0 || pct > 100) return;
+
+  const wrap  = $('ganttContainer');
+  const labelW = 220; // px of label col
+  const line = document.createElement('div');
+  line.id = 'todayLine';
+  // We need the track width fraction
+  // position it relative to the ganttContainer
+  // track starts at labelW px
+  const totalW = wrap.scrollWidth;
+  const trackW = totalW - labelW;
+  const leftPx = labelW + (pct / 100) * trackW;
+  line.style.cssText = `left:${leftPx}px;position:absolute;top:0;bottom:0;width:2px;background:var(--accent2);z-index:20;pointer-events:none;`;
+  line.innerHTML = '<span style="position:absolute;top:6px;left:50%;transform:translateX(-50%);font-size:9px;font-weight:700;color:var(--accent2);letter-spacing:.5px;white-space:nowrap;background:var(--surface);padding:1px 4px;border-radius:3px">TODAY</span>';
+  wrap.style.position = 'relative';
+  wrap.appendChild(line);
+}
+
+// ── Render List View ─────────────────────────────────────────────
+function renderListView() {
+  const wrap = $('ganttContainer');
+  const filtered = getFiltered();
+
+  if (!filtered.length) {
+    wrap.innerHTML = '<div class="empty-gantt"><div class="icon">📋</div><p>No milestones match the current filter</p></div>';
+    return;
+  }
+
+  const sorted = [...filtered].sort((a,b) => (a.start||'').localeCompare(b.start||''));
+
+  let html = `<table style="width:100%;border-collapse:collapse;font-size:13px;">
+    <thead>
+      <tr style="background:var(--surface2);border-bottom:2px solid var(--border);">
+        <th style="padding:11px 14px;text-align:left;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px;font-weight:700">Milestone</th>
+        <th style="padding:11px 14px;text-align:left;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px;font-weight:700">Status</th>
+        <th style="padding:11px 14px;text-align:left;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px;font-weight:700">Start</th>
+        <th style="padding:11px 14px;text-align:left;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px;font-weight:700">Due</th>
+        <th style="padding:11px 14px;text-align:left;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px;font-weight:700">Assignee</th>
+        <th style="padding:11px 14px;text-align:center;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px;font-weight:700">Progress</th>
+        <th style="padding:11px 14px;text-align:center;color:var(--text-muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px;font-weight:700">Actions</th>
+      </tr>
+    </thead><tbody>`;
+
+  sorted.forEach(m => {
+    const c = STATUS_COLORS[m.status] || '#888';
+    const pct = m.progress ?? 0;
+    const isSelected = m.id === selectedId;
+    html += `<tr style="border-bottom:1px solid var(--border);cursor:pointer;transition:background .15s;${isSelected ? 'background:rgba(108,99,255,.09)' : ''}" data-id="${m.id}" class="list-row">
+      <td style="padding:11px 14px;">
+        <div style="display:flex;align-items:center;gap:8px">
+          <div style="width:9px;height:9px;border-radius:50%;background:${c};flex-shrink:0"></div>
+          <div>
+            <div style="font-weight:600">${escHtml(m.title)}</div>
+            ${m.desc ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px">${escHtml(m.desc.slice(0,60))}${m.desc.length>60?'…':''}</div>` : ''}
+          </div>
+        </div>
+      </td>
+      <td style="padding:11px 14px">
+        <span style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:12px;background:${c}22;color:${c}">${STATUS_LABELS[m.status]||m.status}</span>
+      </td>
+      <td style="padding:11px 14px;color:var(--text-muted)">${fmtDate(m.start)}</td>
+      <td style="padding:11px 14px;color:var(--text-muted)">${fmtDate(m.end)}</td>
+      <td style="padding:11px 14px">${escHtml(m.assignee||'—')}</td>
+      <td style="padding:11px 14px;text-align:center">
+        <div style="display:flex;align-items:center;gap:8px">
+          <div style="flex:1;height:5px;background:var(--border);border-radius:3px;overflow:hidden">
+            <div style="height:100%;width:${pct}%;background:${c};border-radius:3px"></div>
+          </div>
+          <span style="font-size:11px;color:var(--text-muted);min-width:30px">${pct}%</span>
+        </div>
+      </td>
+      <td style="padding:11px 14px;text-align:center">
+        <button onclick="openEdit(${m.id})" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:4px 10px;border-radius:5px;cursor:pointer;font-size:12px;transition:all .2s" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">Edit</button>
+      </td>
+    </tr>`;
+  });
+
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+
+  wrap.querySelectorAll('.list-row').forEach(row => {
+    row.addEventListener('click', e => {
+      if (e.target.tagName === 'BUTTON') return;
+      const id = parseInt(row.dataset.id);
+      selectedId = (selectedId === id) ? null : id;
+      renderAll();
+    });
+    row.addEventListener('mouseover', () => { if (parseInt(row.dataset.id) !== selectedId) row.style.background = 'rgba(255,255,255,.03)'; });
+    row.addEventListener('mouseout',  () => { if (parseInt(row.dataset.id) !== selectedId) row.style.background = ''; });
+  });
+}
+
+// ── Tooltip ──────────────────────────────────────────────────────
+function showTooltip(e, id) {
+  const m = milestones.find(x => x.id === id);
+  if (!m) return;
+  $('ttTitle').textContent    = m.title;
+  $('ttStatus').textContent   = STATUS_LABELS[m.status] || m.status;
+  $('ttStart').textContent    = fmtDate(m.start);
+  $('ttEnd').textContent      = fmtDate(m.end);
+  $('ttProgress').textContent = (m.progress ?? 0) + '%';
+  $('ttAssignee').textContent = m.assignee || '—';
+  const tt = $('tooltip');
+  tt.style.display = 'block';
+  moveTooltip(e);
+}
+function moveTooltip(e) {
+  const tt = $('tooltip');
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if (x + 230 > window.innerWidth)  x = e.clientX - 230;
+  if (y + 150 > window.innerHeight) y = e.clientY - 150;
+  tt.style.left = x + 'px';
+  tt.style.top  = y + 'px';
+}
+function hideTooltip() { $('tooltip').style.display = 'none'; }
+
+// ── Render All ───────────────────────────────────────────────────
+function renderAll() {
+  renderSidebar();
+  if (viewMode === 'gantt') renderGantt();
+  else renderListView();
+}
+
+// ── Modal ─────────────────────────────────────────────────────────
+function openAdd() {
+  editingId = null;
+  $('modalTitle').textContent = 'New Milestone';
+  $('deleteBtn').style.display = 'none';
+  $('mTitle').value    = '';
+  $('mDesc').value     = '';
+  $('mStart').value    = toISO(new Date());
+  $('mEnd').value      = toISO(new Date(Date.now() + 14*86400000));
+  $('mStatus').value   = 'not-started';
+  $('mAssignee').value = '';
+  $('mProgress').value = '0';
+  $('progressVal').textContent = '0%';
+  $('mTags').value     = '';
+  $('overlay').classList.add('open');
+  $('mTitle').focus();
+}
+
+function openEdit(id) {
+  const m = milestones.find(x => x.id === id);
+  if (!m) return;
+  editingId = id;
+  $('modalTitle').textContent  = 'Edit Milestone';
+  $('deleteBtn').style.display = 'block';
+  $('mTitle').value    = m.title;
+  $('mDesc').value     = m.desc || '';
+  $('mStart').value    = m.start;
+  $('mEnd').value      = m.end;
+  $('mStatus').value   = m.status;
+  $('mAssignee').value = m.assignee || '';
+  $('mProgress').value = m.progress ?? 0;
+  $('progressVal').textContent = (m.progress ?? 0) + '%';
+  $('mTags').value     = (m.tags || []).join(', ');
+  $('overlay').classList.add('open');
+  $('mTitle').focus();
+}
+
+function closeModal() { $('overlay').classList.remove('open'); editingId = null; }
+
+function saveMilestone() {
+  const title = $('mTitle').value.trim();
+  if (!title) { $('mTitle').style.borderColor='var(--red)'; $('mTitle').focus(); return; }
+  $('mTitle').style.borderColor = '';
+  const start = $('mStart').value;
+  const end   = $('mEnd').value;
+  if (!start || !end) { showToast('Please set start and due dates.', 'var(--red)'); return; }
+  if (end < start)   { showToast('Due date must be after start date.', 'var(--red)'); return; }
+
+  const data = {
+    title,
+    desc:     $('mDesc').value.trim(),
+    start, end,
+    status:   $('mStatus').value,
+    assignee: $('mAssignee').value.trim(),
+    progress: parseInt($('mProgress').value),
+    tags:     $('mTags').value.split(',').map(t=>t.trim()).filter(Boolean),
+  };
+
+  if (editingId) {
+    const idx = milestones.findIndex(m => m.id === editingId);
+    milestones[idx] = { ...milestones[idx], ...data };
+    showToast('Milestone updated ✓');
+  } else {
+    milestones.push({ id: nextId++, ...data });
+    showToast('Milestone added ✓');
+  }
+
+  closeModal();
+  renderAll();
+}
+
+function deleteMilestone() {
+  if (!editingId) return;
+  if (!confirm('Delete this milestone? This cannot be undone.')) return;
+  milestones = milestones.filter(m => m.id !== editingId);
+  if (selectedId === editingId) selectedId = null;
+  closeModal();
+  showToast('Milestone deleted.', 'var(--red)');
+  renderAll();
+}
+
+// ── Event Wiring ──────────────────────────────────────────────────
+$('addBtn').addEventListener('click', openAdd);
+$('closeModal').addEventListener('click', closeModal);
+$('cancelBtn').addEventListener('click', closeModal);
+$('saveBtn').addEventListener('click', saveMilestone);
+$('deleteBtn').addEventListener('click', deleteMilestone);
+$('overlay').addEventListener('click', e => { if (e.target === $('overlay')) closeModal(); });
+
+$('mProgress').addEventListener('input', () => {
+  $('progressVal').textContent = $('mProgress').value + '%';
+});
+
+// Auto-set status from progress
+$('mProgress').addEventListener('change', () => {
+  const pct = parseInt($('mProgress').value);
+  const st  = $('mStatus');
+  if (pct === 100 && st.value !== 'completed') st.value = 'completed';
+  else if (pct > 0 && pct < 100 && st.value === 'not-started') st.value = 'in-progress';
+});
+
+// Filter chips
+$('filterRow').querySelectorAll('.filter-chip').forEach(chip => {
+  chip.addEventListener('click', () => {
+    activeFilter = chip.dataset.filter;
+    $('filterRow').querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    renderAll();
+  });
+});
+
+// Search
+$('searchInput').addEventListener('input', e => {
+  searchQuery = e.target.value;
+  renderAll();
+});
+
+// View toggle
+$('navGantt').addEventListener('click', () => {
+  viewMode = 'gantt';
+  $('navGantt').classList.add('active'); $('navList').classList.remove('active');
+  $('toolbarTitle').textContent = 'Gantt Timeline';
+  $('legend').style.display = 'flex';
+  document.querySelector('.toolbar .range-btn').parentElement.querySelectorAll('.range-btn,.icon-btn').forEach(b => b.style.display = '');
+  renderAll();
+});
+$('navList').addEventListener('click', () => {
+  viewMode = 'list';
+  $('navList').classList.add('active'); $('navGantt').classList.remove('active');
+  $('toolbarTitle').textContent = 'Milestone List';
+  $('legend').style.display = 'none';
+  renderAll();
+});
+
+// Range buttons
+document.querySelectorAll('.range-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    rangeMode = btn.dataset.range;
+    viewOffset = 0;
+    document.querySelectorAll('.range-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderAll();
+  });
+});
+
+$('prevBtn').addEventListener('click', () => { viewOffset--; renderAll(); });
+$('nextBtn').addEventListener('click', () => { viewOffset++; renderAll(); });
+$('todayBtn').addEventListener('click', () => { viewOffset = 0; renderAll(); });
+
+// Keyboard
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+  if ((e.metaKey || e.ctrlKey) && e.key === 'n') { e.preventDefault(); openAdd(); }
+});
+
+// ── Init ─────────────────────────────────────────────────────────
+renderAll();
+</script>
+</body>
+</html>

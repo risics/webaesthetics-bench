@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>番茄钟</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            transition: background-color 0.5s ease;
+            background-color: #ba4949;
+        }
+        .mode-work { background-color: #ba4949; }
+        .mode-shortBreak { background-color: #38858a; }
+        .mode-longBreak { background-color: #397097; }
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(0,0,0,0.1);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(0,0,0,0.2);
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(0,0,0,0.3);
+        }
+    </style>
+</head>
+<body id="app" :class="currentModeClass" class="text-white min-h-screen flex flex-col items-center py-8 px-4">
+    <!-- Main Content -->
+    <div class="w-full max-w-md">
+        <!-- Header -->
+        <header class="flex justify-between items-center mb-8 border-b border-white border-opacity-20 pb-4">
+            <h1 class="text-2xl font-bold flex items-center gap-2">
+                <i class="fa-solid fa-circle-check"></i> 番茄钟
+            </h1>
+            <div class="flex gap-4">
+                <button @click="showStats = true" class="bg-white bg-opacity-20 hover:bg-opacity-30 px-3 py-1.5 rounded transition">
+                    <i class="fa-solid fa-chart-column"></i> 统计
+                </button>
+                <button @click="showSettings = true" class="bg-white bg-opacity-20 hover:bg-opacity-30 px-3 py-1.5 rounded transition">
+                    <i class="fa-solid fa-gear"></i> 设置
+                </button>
+            </div>
+        </header>
+
+        <!-- Timer Section -->
+        <div class="bg-white bg-opacity-10 rounded-lg p-6 mb-8 text-center shadow-lg">
+            <!-- Modes -->
+            <div class="flex justify-center gap-2 mb-6">
+                <button v-for="mode in modes" :key="mode.id"
+                        @click="switchMode(mode.id)"
+                        :class="['px-4 py-1 rounded font-medium transition', currentMode === mode.id ? 'bg-black bg-opacity-20' : 'hover:bg-black hover:bg-opacity-10']">
+                    {{ mode.name }}
+                </button>
+            </div>
+
+            <!-- Time Display -->
+            <div class="text-8xl font-bold mb-8 tracking-wider">
+                {{ formattedTime }}
+            </div>
+
+            <!-- Controls -->
+            <div class="flex justify-center gap-4">
+                <button @click="toggleTimer"
+                        :class="['px-8 py-3 rounded text-xl font-bold shadow-md transition transform active:scale-95 bg-white', timerTextColor]">
+                    {{ isRunning ? '暂停' : '开始' }}
+                </button>
+                <button v-if="isRunning || timeLeft !== totalTime" @click="resetTimer"
+                        class="px-4 py-3 rounded text-xl shadow-md transition transform active:scale-95 bg-white bg-opacity-20 hover:bg-opacity-30">
+                    <i class="fa-solid fa-rotate-right"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Task Section -->
+        <div>
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-xl font-bold">任务列表</h2>
+                <div class="text-sm bg-white bg-opacity-20 px-2 py-1 rounded">
+                    今日番茄: {{ todayPomodoros }}
+                </div>
+            </div>
+
+            <!-- Task List -->
+            <div class="space-y-3 mb-4 max-h-60 overflow-y-auto pr-1">
+                <div v-for="task in tasks" :key="task.id"
+                     @click="selectTask(task)"
+                     :class="['bg-white text-gray-800 p-4 rounded-lg shadow cursor-pointer transition flex items-center justify-between hover:border-l-4 hover:border-blue-500', selectedTaskId === task.id ? 'border-l-4 border-gray-800 font-bold' : '']">
+                    <div class="flex items-center gap-3 overflow-hidden">
+                        <button @click.stop="toggleTaskStatus(task)" class="text-2xl text-gray-400 hover:text-red-500 transition focus:outline-none">
+                            <i :class="task.completed ? 'fa-solid fa-circle-check text-red-500' : 'fa-regular fa-circle-check'"></i>
+                        </button>
+                        <span :class="['truncate', task.completed ? 'line-through text-gray-400' : '']">{{ task.title }}</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="text-gray-500 font-medium">{{ task.pomodoros }}/{{ task.estimated }}</span>
+                        <button @click.stop="deleteTask(task.id)" class="text-gray-400 hover:text-red-500 p-1">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div v-if="tasks.length === 0" class="text-center py-6 border-2 border-dashed border-white border-opacity-30 rounded-lg">
+                    <p class="opacity-80">暂无任务，添加一个吧！</p>
+                </div>
+            </div>
+
+            <!-- Add Task -->
+            <div v-if="!showAddTask" @click="showAddTask = true" class="bg-black bg-opacity-10 border-2 border-dashed border-white border-opacity-40 rounded-lg p-4 text-center cursor-pointer hover:bg-opacity-20 transition font-medium">
+                <i class="fa-solid fa-plus-circle mr-2"></i> 添加任务
+            </div>
+
+            <div v-else class="bg-white rounded-lg p-4 text-gray-800 shadow-lg">
+                <input v-model="newTask.title" ref="taskInput" @keyup.enter="addTask" placeholder="你在做什么？" class="w-full text-lg font-bold border-none focus:ring-0 mb-4 p-2 bg-gray-100 rounded" autofocus>
+
+                <div class="mb-4">
+                    <label class="block text-sm font-bold text-gray-600 mb-2">预计番茄数</label>
+                    <div class="flex items-center gap-3">
+                        <button @click="newTask.estimated > 1 && newTask.estimated--" class="bg-gray-200 px-3 py-1 rounded hover:bg-gray-300">-</button>
+                        <span class="font-bold w-4 text-center">{{ newTask.estimated }}</span>
+                        <button @click="newTask.estimated++" class="bg-gray-200 px-3 py-1 rounded hover:bg-gray-300">+</button>
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-2 mt-4">
+                    <button @click="showAddTask = false" class="px-4 py-2 text-gray-500 hover:bg-gray-100 rounded">取消</button>
+                    <button @click="addTask" class="px-4 py-2 bg-gray-800 text-white rounded hover:bg-gray-700">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div v-if="showSettings" class="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50">
+        <div class="bg-white text-gray-800 rounded-lg shadow-xl w-full max-w-md m-4">
+            <div class="flex justify-between items-center p-4 border-b">
+                <h2 class="text-xl font-bold flex items-center gap-2 text-gray-500 uppercase text-sm tracking-wider">计时器设置</h2>
+                <button @click="showSettings = false" class="text-gray-400 hover:text-gray-600">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+
+            <div class="p-6">
+                <h3 class="font-bold mb-4 flex items-center gap-2"><i class="fa-regular fa-clock"></i> 时间 (分钟)</h3>
+                <div class="grid grid-cols-3 gap-4 mb-6">
+                    <div>
+                        <label class="block text-sm text-gray-500 mb-1">番茄钟</label>
+                        <input type="number" v-model.number="tempSettings.work" min="1" max="90" class="w-full bg-gray-100 border-none rounded p-2 focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-sm text-gray-500 mb-1">短休息</label>
+                        <input type="number" v-model.number="tempSettings.shortBreak" min="1" max="30" class="w-full bg-gray-100 border-none rounded p-2 focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-sm text-gray-500 mb-1">长休息</label>
+                        <input type="number" v-model.number="tempSettings.longBreak" min="1" max="60" class="w-full bg-gray-100 border-none rounded p-2 focus:ring-2 focus:ring-blue-500">
+                    </div>
+                </div>
+
+                <hr class="my-6">
+
+                <div class="flex items-center justify-between mb-4">
+                    <span class="font-bold text-gray-700">长休息间隔</span>
+                    <input type="number" v-model.number="tempSettings.longBreakInterval" min="1" max="10" class="w-16 bg-gray-100 border-none rounded p-2 text-center focus:ring-2 focus:ring-blue-500">
+                </div>
+
+                <div class="flex items-center justify-between">
+                    <span class="font-bold text-gray-700">通知提醒</span>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" v-model="tempSettings.notifications" class="sr-only peer">
+                        <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
+                    </label>
+                </div>
+            </div>
+
+            <div class="bg-gray-100 px-6 py-4 rounded-b-lg flex justify-end">
+                <button @click="saveSettings" class="bg-gray-800 text-white px-6 py-2 rounded hover:bg-gray-700 transition">完成</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Stats Modal -->
+    <div v-if="showStats" class="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50">
+        <div class="bg-white text-gray-800 rounded-lg shadow-xl w-full max-w-sm m-4">
+            <div class="flex justify-between items-center p-4 border-b">
+                <h2 class="text-xl font-bold flex items-center gap-2 text-gray-500 uppercase text-sm tracking-wider">数据统计</h2>
+                <button @click="showStats = false" class="text-gray-400 hover:text-gray-600">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+
+            <div class="p-6 text-center">
+                <div class="flex justify-around mb-6">
+                    <div>
+                        <div class="text-3xl font-bold text-red-500">{{ todayPomodoros }}</div>
+                        <div class="text-sm text-gray-500">今日番茄</div>
+                    </div>
+                    <div>
+                        <div class="text-3xl font-bold text-blue-500">{{ totalPomodoros }}</div>
+                        <div class="text-sm text-gray-500">总计番茄</div>
+                    </div>
+                </div>
+                <div class="text-sm text-gray-600">
+                    <p>保持专注，继续努力！</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Audio -->
+    <audio id="alarm-sound" src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3"></audio>
+
+    <script>
+        const { createApp, ref, computed, watch, onMounted, onUnmounted } = Vue;
+
+        createApp({
+            setup() {
+                // Settings
+                const settings = ref({
+                    work: 25,
+                    shortBreak: 5,
+                    longBreak: 15,
+                    longBreakInterval: 4,
+                    notifications: true
+                });
+                const tempSettings = ref({ ...settings.value });
+                const showSettings = ref(false);
+                const showStats = ref(false);
+
+                // Modes
+                const modes = [
+                    { id: 'work', name: '番茄钟' },
+                    { id: 'shortBreak', name: '短休息' },
+                    { id: 'longBreak', name: '长休息' }
+                ];
+                const currentMode = ref('work');
+
+                // Timer
+                const timeLeft = ref(settings.value.work * 60);
+                const isRunning = ref(false);
+                let timerInterval = null;
+                const completedPomodoros = ref(0);
+
+                // Tasks
+                const tasks = ref([]);
+                const showAddTask = ref(false);
+                const newTask = ref({ title: '', estimated: 1 });
+                const selectedTaskId = ref(null);
+
+                // Stats
+                const todayPomodoros = ref(0);
+                const totalPomodoros = ref(0);
+                const lastDate = ref(new Date().toDateString());
+
+                // Computed
+                const totalTime = computed(() => {
+                    return settings.value[currentMode.value] * 60;
+                });
+
+                const formattedTime = computed(() => {
+                    const minutes = Math.floor(timeLeft.value / 60);
+                    const seconds = timeLeft.value % 60;
+                    return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+                });
+
+                const currentModeClass = computed(() => `mode-${currentMode.value}`);
+
+                const timerTextColor = computed(() => {
+                    if (currentMode.value === 'work') return 'text-red-500';
+                    if (currentMode.value === 'shortBreak') return 'text-teal-600';
+                    return 'text-blue-600';
+                });
+
+                // Methods
+                const switchMode = (modeId) => {
+                    if (isRunning.value) {
+                        if (!confirm('计时器正在运行，确定要切换吗？')) return;
+                        stopTimer();
+                    }
+                    currentMode.value = modeId;
+                    timeLeft.value = settings.value[modeId] * 60;
+                    updateTitle();
+                };
+
+                const toggleTimer = () => {
+                    if (isRunning.value) {
+                        stopTimer();
+                    } else {
+                        startTimer();
+                    }
+                };
+
+                const startTimer = () => {
+                    if (timeLeft.value <= 0) return;
+                    isRunning.value = true;
+                    if (settings.value.notifications && Notification.permission !== 'granted') {
+                        Notification.requestPermission();
+                    }
+                    timerInterval = setInterval(() => {
+                        timeLeft.value--;
+                        updateTitle();
+
+                        if (timeLeft.value <= 0) {
+                            handleTimerComplete();
+                        }
+                    }, 1000);
+                };
+
+                const stopTimer = () => {
+                    isRunning.value = false;
+                    clearInterval(timerInterval);
+                };
+
+                const resetTimer = () => {
+                    stopTimer();
+                    timeLeft.value = totalTime.value;
+                    updateTitle();
+                };
+
+                const handleTimerComplete = () => {
+                    stopTimer();
+                    playSound();
+                    showNotification();
+
+                    if (currentMode.value === 'work') {
+                        completedPomodoros.value++;
+                        todayPomodoros.value++;
+                        totalPomodoros.value++;
+                        saveStats();
+
+                        if (selectedTaskId.value) {
+                            const task = tasks.value.find(t => t.id === selectedTaskId.value);
+                            if (task) {
+                                task.pomodoros++;
+                                saveTasks();
+                            }
+                        }
+
+                        if (completedPomodoros.value > 0 && completedPomodoros.value % settings.value.longBreakInterval === 0) {
+                            switchMode('longBreak');
+                        } else {
+                            switchMode('shortBreak');
+                        }
+                    } else {
+                        switchMode('work');
+                    }
+                };
+
+                const playSound = () => {
+                    const audio = document.getElementById('alarm-sound');
+                    if (audio) {
+                        audio.volume = 0.5;
+                        audio.play().catch(e => console.log('Audio play failed:', e));
+                    }
+                };
+
+                const showNotification = () => {
+                    if (!settings.value.notifications || Notification.permission !== 'granted') return;
+
+                    const titles = {
+                        work: '休息时间到了！',
+                        shortBreak: '准备开始工作！',
+                        longBreak: '准备开始工作！'
+                    };
+
+                    const bodies = {
+                        work: '干得好！休息一下吧。',
+                        shortBreak: '休息结束，继续保持专注！',
+                        longBreak: '长休息结束，准备好迎接新的挑战了吗？'
+                    };
+
+                    new Notification(titles[currentMode.value], {
+                        body: bodies[currentMode.value],
+                        icon: 'https://cdn-icons-png.flaticon.com/512/3602/3602145.png'
+                    });
+                };
+
+                const updateTitle = () => {
+                    const modeName = currentMode.value === 'work' ? '工作' : '休息';
+                    document.title = `${formattedTime.value} - ${modeName}`;
+                };
+
+                // Settings
+                const saveSettings = () => {
+                    settings.value = { ...tempSettings.value };
+                    showSettings.value = false;
+                    localStorage.setItem('pomodoro_settings', JSON.stringify(settings.value));
+
+                    if (!isRunning.value) {
+                        timeLeft.value = settings.value[currentMode.value] * 60;
+                        updateTitle();
+                    }
+                };
+
+                // Tasks
+                const addTask = () => {
+                    if (!newTask.value.title.trim()) {
+                        showAddTask.value = false;
+                        return;
+                    }
+
+                    tasks.value.push({
+                        id: Date.now(),
+                        title: newTask.value.title,
+                        estimated: newTask.value.estimated,
+                        pomodoros: 0,
+                        completed: false
+                    });
+
+                    if (!selectedTaskId.value) {
+                        selectedTaskId.value = tasks.value[tasks.value.length - 1].id;
+                    }
+
+                    newTask.value = { title: '', estimated: 1 };
+                    showAddTask.value = false;
+                    saveTasks();
+                };
+
+                const selectTask = (task) => {
+                    selectedTaskId.value = task.id;
+                };
+
+                const toggleTaskStatus = (task) => {
+                    task.completed = !task.completed;
+                    saveTasks();
+                };
+
+                const deleteTask = (id) => {
+                    if (confirm('确定要删除这个任务吗？')) {
+                        tasks.value = tasks.value.filter(t => t.id !== id);
+                        if (selectedTaskId.value === id) {
+                            selectedTaskId.value = tasks.value.length > 0 ? tasks.value[0].id : null;
+                        }
+                        saveTasks();
+                    }
+                };
+
+                // Storage
+                const saveTasks = () => {
+                    localStorage.setItem('pomodoro_tasks', JSON.stringify(tasks.value));
+                    localStorage.setItem('pomodoro_selected_task', selectedTaskId.value);
+                };
+
+                const saveStats = () => {
+                    localStorage.setItem('pomodoro_stats', JSON.stringify({
+                        todayPomodoros: todayPomodoros.value,
+                        totalPomodoros: totalPomodoros.value,
+                        lastDate: new Date().toDateString()
+                    }));
+                };
+
+                const loadData = () => {
+                    // Load settings
+                    const savedSettings = localStorage.getItem('pomodoro_settings');
+                    if (savedSettings) {
+                        settings.value = { ...settings.value, ...JSON.parse(savedSettings) };
+                        tempSettings.value = { ...settings.value };
+                        timeLeft.value = settings.value[currentMode.value] * 60;
+                    }
+
+                    // Load tasks
+                    const savedTasks = localStorage.getItem('pomodoro_tasks');
+                    if (savedTasks) {
+                        tasks.value = JSON.parse(savedTasks);
+                    }
+
+                    const savedSelectedTask = localStorage.getItem('pomodoro_selected_task');
+                    if (savedSelectedTask && tasks.value.some(t => t.id == savedSelectedTask)) {
+                        selectedTaskId.value = parseInt(savedSelectedTask);
+                    } else if (tasks.value.length > 0) {
+                        selectedTaskId.value = tasks.value[0].id;
+                    }
+
+                    // Load stats
+                    const savedStats = localStorage.getItem('pomodoro_stats');
+                    if (savedStats) {
+                        const stats = JSON.parse(savedStats);
+                        totalPomodoros.value = stats.totalPomodoros || 0;
+
+                        // Check if it's a new day
+                        if (stats.lastDate === new Date().toDateString()) {
+                            todayPomodoros.value = stats.todayPomodoros || 0;
+                        } else {
+                            todayPomodoros.value = 0;
+                            saveStats();
+                        }
+                    }
+
+                    updateTitle();
+                };
+
+                // Lifecycle
+                onMounted(() => {
+                    loadData();
+                    if (Notification.permission !== 'denied') {
+                        Notification.requestPermission();
+                    }
+                });
+
+                onUnmounted(() => {
+                    stopTimer();
+                });
+
+                watch(showAddTask, (newVal) => {
+                    if (newVal) {
+                        // Using setTimeout to allow DOM to update before focusing
+                        setTimeout(() => {
+                            const input = document.querySelector('input[placeholder="你在做什么？"]');
+                            if (input) input.focus();
+                        }, 50);
+                    }
+                });
+
+                return {
+                    settings, tempSettings, showSettings, showStats,
+                    modes, currentMode, currentModeClass,
+                    timeLeft, totalTime, formattedTime, isRunning, timerTextColor,
+                    switchMode, toggleTimer, resetTimer, saveSettings,
+                    tasks, showAddTask, newTask, selectedTaskId,
+                    addTask, selectTask, toggleTaskStatus, deleteTask,
+                    todayPomodoros, totalPomodoros
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

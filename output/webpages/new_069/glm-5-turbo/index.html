@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JSON Formatter</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0e1117;--bg2:#161b22;--bg3:#1c2333;--border:#2d3548;
+  --text:#c9d1d9;--text-dim:#8b949e;--accent:#58a6ff;
+  --error:#f85149;--success:#3fb950;--warn:#d29922;
+  --str:#a5d6ff;--num:#79c0ff;--bool:#ff7b72;
+  --null:#ffa657;--key:#d2a8ff;--bracket:#8b949e;
+  --radius:8px;
+}
+body{font-family:'SF Mono',Consolas,'Liberation Mono',Menlo,monospace;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 20px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0}
+header h1{font-size:18px;font-weight:600;color:var(--accent);letter-spacing:.5px}
+.toolbar{display:flex;gap:6px;flex-wrap:wrap}
+.btn{padding:7px 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-family:inherit;font-size:12px;cursor:pointer;transition:all .15s;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.btn:hover{border-color:var(--accent);color:#fff;background:#1f293d}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:#264f78;border-color:#3a7bd5;color:#fff}
+.btn.primary:hover{background:#305d8e}
+.btn.danger{border-color:#da3633;color:var(--error)}
+.btn.danger:hover{background:#3d1a1a}
+.separator{width:1px;background:var(--border);margin:0 4px}
+.statusbar{display:flex;align-items:center;gap:12px;padding:8px 20px;background:var(--bg2);border-top:1px solid var(--border);font-size:12px;color:var(--text-dim);flex-shrink:0;min-height:36px}
+.status-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.status-dot.ok{background:var(--success);box-shadow:0 0 6px var(--success)}
+.status-dot.err{background:var(--error);box-shadow:0 0 6px var(--error)}
+.status-dot.idle{background:var(--text-dim)}
+.main{flex:1;display:flex;overflow:hidden;position:relative}
+.panel{display:flex;flex-direction:column;min-width:0}
+.panel-left{flex:1;border-right:1px solid var(--border)}
+.panel-right{flex:1}
+.panel-header{padding:8px 16px;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--text-dim);background:var(--bg2);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+.panel-header .label{font-weight:600}
+.panel-header .hint{font-size:10px;letter-spacing:0;text-transform:none}
+textarea{flex:1;width:100%;resize:none;border:none;outline:none;background:var(--bg);color:var(--text);font-family:inherit;font-size:13px;line-height:1.6;padding:16px;tab-size:2}
+textarea::placeholder{color:var(--text-dim)}
+textarea.word-wrap{white-space:pre-wrap;word-wrap:break-word}
+.output-wrap{flex:1;overflow:auto;background:var(--bg);padding:16px;position:relative}
+.output-wrap pre{margin:0;font-family:inherit;font-size:13px;line-height:1.7}
+.error-tip{background:#3d1a1a;border:1px solid #da3633;border-radius:var(--radius);padding:10px 14px;font-size:12px;color:var(--error);margin-bottom:10px;display:none;line-height:1.5}
+.error-tip.show{display:block}
+.resize-handle{width:4px;cursor:col-resize;background:transparent;position:relative;z-index:10;flex-shrink:0;transition:background .2s}
+.resize-handle:hover,.resize-handle.active{background:var(--accent)}
+.empty-state{color:var(--text-dim);text-align:center;padding:60px 20px;font-size:13px;line-height:1.8}
+.empty-state .icon{font-size:40px;margin-bottom:12px;opacity:.5}
+
+/* Syntax Highlighting */
+.json-key{color:var(--key)}
+.json-string{color:var(--str)}
+.json-number{color:var(--num)}
+.json-boolean{color:var(--bool)}
+.json-null{color:var(--null)}
+.json-bracket{color:var(--bracket)}
+.json-colon{color:var(--bracket)}
+
+/* Collapsible Nodes */
+.collapsible{cursor:pointer;position:relative;display:inline}
+.collapsible:hover{opacity:.85}
+.collapsible::before{content:'';display:inline-block;width:0;height:0;border:4px solid transparent;border-left:5px solid var(--text-dim);margin-right:4px;transition:transform .15s;vertical-align:middle}
+.collapsible.collapsed::before{transform:rotate(0deg)}
+.collapsible.expanded::before{transform:rotate(90deg)}
+.collapsed-content{display:none}
+.placeholder{color:var(--text-dim);font-style:italic;font-size:12px}
+
+/* Line numbers */
+.line-numbers{counter-reset:line;user-select:none}
+.line-num{color:var(--text-dim);opacity:.5;display:inline-block;width:40px;text-align:right;margin-right:16px;font-size:11px}
+
+/* Indent guide */
+.indent{border-left:1px solid var(--border);margin-left:0;padding-left:0}
+
+/* Path breadcrumb */
+.path-bar{font-size:11px;color:var(--text-dim);background:var(--bg);padding:4px 16px;border-bottom:1px solid var(--border);min-height:24px}
+
+/* Copy feedback */
+.copy-toast{position:fixed;top:20px;right:20px;background:var(--bg3);border:1px solid var(--success);color:var(--success);padding:10px 18px;border-radius:var(--radius);font-family:inherit;font-size:12px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:100}
+.copy-toast.show{opacity:1}
+
+/* Tab size selector */
+select.tab-select{background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-family:inherit;font-size:11px;padding:3px 6px;outline:none;cursor:pointer}
+select.tab-select:hover{border-color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <h1>{ } JSON Formatter</h1>
+  <div class="toolbar">
+    <button class="btn primary" onclick="formatJSON()" title="Format & Beautify">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      Format
+    </button>
+    <button class="btn" onclick="compressJSON()" title="Minify JSON">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M8 8h8M6 16h12"/></svg>
+      Minify
+    </button>
+    <div class="separator"></div>
+    <button class="btn" onclick="expandAll()" title="Expand all nodes">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10l5 5 5-5"/></svg>
+      Expand
+    </button>
+    <button class="btn" onclick="collapseAll()" title="Collapse all nodes">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 14l5-5 5 5"/></svg>
+      Collapse
+    </button>
+    <div class="separator"></div>
+    <select class="tab-select" id="indentSelect" onchange="formatJSON()" title="Indent size">
+      <option value="2" selected>2 spaces</option>
+      <option value="3">3 spaces</option>
+      <option value="4">4 spaces</option>
+      <option value="tab">Tab</option>
+    </select>
+    <div class="separator"></div>
+    <button class="btn" onclick="copyOutput()" title="Copy to clipboard">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+      Copy
+    </button>
+    <button class="btn danger" onclick="clearAll()" title="Clear all">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14"/></svg>
+      Clear
+    </button>
+  </div>
+</header>
+
+<div class="main">
+  <div class="panel panel-left" id="panelLeft">
+    <div class="panel-header">
+      <span class="label">Input</span>
+      <span class="hint" id="charCount">0 chars</span>
+    </div>
+    <textarea
+      id="jsonInput"
+      placeholder='Paste your JSON here... e.g.&#10;{&#10;  "name": "example",&#10;  "version": 1&#10;}'
+      spellcheck="false"
+    ></textarea>
+  </div>
+  <div class="resize-handle" id="resizeHandle"></div>
+  <div class="panel panel-right" id="panelRight">
+    <div class="panel-header">
+      <span class="label">Output</span>
+      <span class="hint" id="nodeCount"></span>
+    </div>
+    <div class="error-tip" id="errorTip"></div>
+    <div class="output-wrap" id="outputWrap">
+      <pre id="jsonOutput"><div class="empty-state"><div class="icon">{ }</div>Paste JSON on the left and click <strong>Format</strong></div></pre>
+    </div>
+  </div>
+</div>
+
+<div class="statusbar">
+  <span class="status-dot idle" id="statusDot"></span>
+  <span id="statusText">Ready</span>
+  <span style="flex:1"></span>
+  <span id="statusDetail"></span>
+</div>
+
+<div class="copy-toast" id="copyToast">Copied to clipboard!</div>
+
+<script>
+(function() {
+  const input = document.getElementById('jsonInput');
+  const output = document.getElementById('jsonOutput');
+  const errorTip = document.getElementById('errorTip');
+  const statusDot = document.getElementById('statusDot');
+  const statusText = document.getElementById('statusText');
+  const statusDetail = document.getElementById('statusDetail');
+  const charCount = document.getElementById('charCount');
+  const nodeCountEl = document.getElementById('nodeCount');
+  const copyToast = document.getElementById('copyToast');
+  const indentSelect = document.getElementById('indentSelect');
+
+  let currentParsed = null;
+  let rawFormattedText = '';
+  let debounceTimer = null;
+  let totalNodes = 0;
+
+  // -- Helpers --
+  function escapeHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function getIndent() {
+    const v = indentSelect.value;
+    return v === 'tab' ? '\t' : new Array(+v).fill(' ').join('');
+  }
+
+  function getIndentUnit() {
+    const v = indentSelect.value;
+    return v === 'tab' ? 1 : +v;
+  }
+
+  function setStatus(type, text, detail) {
+    statusDot.className = 'status-dot ' + (type === 'ok' ? 'ok' : type === 'err' ? 'err' : 'idle');
+    statusText.textContent = text;
+    statusDetail.textContent = detail || '';
+  }
+
+  function showError(msg) {
+    errorTip.textContent = msg;
+    errorTip.classList.add('show');
+  }
+
+  function hideError() {
+    errorTip.classList.remove('show');
+  }
+
+  // -- Syntax Highlighted Rendered Output with Collapse --
+  function renderValue(val, depth, path, key) {
+    if (val === null) return '<span class="json-null">null</span>';
+    if (typeof val === 'boolean') return '<span class="json-boolean">' + val + '</span>';
+    if (typeof val === 'number') return '<span class="json-number">' + val + '</span>';
+    if (typeof val === 'string') return '<span class="json-string">"' + escapeHtml(val) + '"</span>';
+    if (Array.isArray(val)) return renderArray(val, depth, path);
+    if (typeof val === 'object') return renderObject(val, depth, path);
+    return escapeHtml(String(val));
+  }
+
+  function renderObject(obj, depth, path) {
+    const keys = Object.keys(obj);
+    if (keys.length === 0) return '<span class="json-bracket">{ }</span>';
+    totalNodes++;
+    const uid = 'n' + Math.random().toString(36).substr(2, 9);
+    const indent = getIndent();
+    const comma = depth > 0 ? ',' : '';
+    let html = '';
+    // Opening bracket
+    html += '<span class="json-bracket">{</span>';
+    // Preview when collapsed
+    const preview = '{ <span class="placeholder">' + keys.length + ' properties</span> }';
+    // Opening toggle
+    html += '<span class="collapsible expanded" data-uid="' + uid + '" onclick="toggleNode(this)"></span>';
+    html += '<span class="placeholder" data-preview="' + uid + '" style="display:none"> ' + preview + '</span>';
+    // Content wrapper
+    html += '<span data-content="' + uid + '">';
+    const innerIndent = indent.repeat(depth + 1);
+    keys.forEach(function(k, i) {
+      html += '\n' + innerIndent;
+      if (typeof obj[k] === 'object' && obj[k] !== null) {
+        html += '<span class="json-key" data-path="' + escapeHtml(path + '.' + k) + '">"' + escapeHtml(k) + '"</span>';
+      } else {
+        html += '<span class="json-key">"' + escapeHtml(k) + '"</span>';
+      }
+      html += '<span class="json-colon">: </span>';
+      html += renderValue(obj[k], depth + 1, path + '.' + k, k);
+      if (i < keys.length - 1) html += '<span class="json-bracket">,</span>';
+    });
+    html += '\n' + indent.repeat(depth) + '</span>';
+    html += '<span class="json-bracket">}</span>';
+    return html;
+  }
+
+  function renderArray(arr, depth, path) {
+    if (arr.length === 0) return '<span class="json-bracket">[ ]</span>';
+    totalNodes++;
+    const uid = 'n' + Math.random().toString(36).substr(2, 9);
+    const indent = getIndent();
+    let html = '';
+    html += '<span class="json-bracket">[</span>';
+    const preview = '[ <span class="placeholder">' + arr.length + ' items</span> ]';
+    html += '<span class="collapsible expanded" data-uid="' + uid + '" onclick="toggleNode(this)"></span>';
+    html += '<span class="placeholder" data-preview="' + uid + '" style="display:none"> ' + preview + '</span>';
+    html += '<span data-content="' + uid + '">';
+    arr.forEach(function(item, i) {
+      const itemPath = path + '[' + i + ']';
+      if (item !== null && typeof item === 'object') {
+        const indentStr = getIndent().repeat(depth + 1);
+        html += '\n' + indentStr;
+        html += renderValue(item, depth + 1, itemPath, i);
+      } else {
+        const indentStr = getIndent().repeat(depth + 1);
+        html += '\n' + indentStr + renderValue(item, depth + 1, itemPath, i);
+      }
+      if (i < arr.length - 1) html += '<span class="json-bracket">,</span>';
+    });
+    html += '\n' + indent.repeat(depth) + '</span>';
+    html += '<span class="json-bracket">]</span>';
+    return html;
+  }
+
+  // -- Toggle Collapse/Expand --
+  window.toggleNode = function(el) {
+    const uid = el.getAttribute('data-uid');
+    const content = document.querySelector('[data-content="' + uid + '"]');
+    const preview = document.querySelector('[data-preview="' + uid + '"]');
+    if (!content) return;
+    const isCollapsed = el.classList.contains('collapsed');
+    if (isCollapsed) {
+      el.classList.remove('collapsed');
+      el.classList.add('expanded');
+      content.style.display = '';
+      if (preview) preview.style.display = 'none';
+    } else {
+      el.classList.remove('expanded');
+      el.classList.add('collapsed');
+      content.style.display = 'none';
+      if (preview) preview.style.display = '';
+    }
+  };
+
+  function collapseAllIn(container) {
+    container.querySelectorAll('.collapsible.expanded').forEach(function(el) {
+      const uid = el.getAttribute('data-uid');
+      const content = document.querySelector('[data-content="' + uid + '"]');
+      const preview = document.querySelector('[data-preview="' + uid + '"]');
+      el.classList.remove('expanded');
+      el.classList.add('collapsed');
+      if (content) content.style.display = 'none';
+      if (preview) preview.style.display = '';
+    });
+  }
+
+  function expandAllIn(container) {
+    container.querySelectorAll('.collapsible.collapsed').forEach(function(el) {
+      const uid = el.getAttribute('data-uid');
+      const content = document.querySelector('[data-content="' + uid + '"]');
+      const preview = document.querySelector('[data-preview="' + uid + '"]');
+      el.classList.remove('collapsed');
+      el.classList.add('expanded');
+      if (content) content.style.display = '';
+      if (preview) preview.style.display = 'none';
+    });
+  }
+
+  // -- Core Actions --
+  window.formatJSON = function() {
+    hideError();
+    const raw = input.value.trim();
+    if (!raw) {
+      setStatus('idle', 'Ready');
+      output.innerHTML = '<div class="empty-state"><div class="icon">{ }</div>Paste JSON on the left and click <strong>Format</strong></div>';
+      currentParsed = null;
+      rawFormattedText = '';
+      nodeCountEl.textContent = '';
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      currentParsed = parsed;
+      const indent = getIndent();
+      rawFormattedText = JSON.stringify(parsed, null, indent);
+      totalNodes = 0;
+      const html = renderValue(parsed, 0, '$');
+      output.innerHTML = html;
+      setStatus('ok', 'Valid JSON', getTypeInfo(parsed));
+      nodeCountEl.textContent = totalNodes + ' nodes';
+    } catch (e) {
+      handleError(e);
+    }
+    updateCharCount();
+  };
+
+  window.compressJSON = function() {
+    hideError();
+    const raw = input.value.trim();
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw);
+      currentParsed = parsed;
+      rawFormattedText = JSON.stringify(parsed);
+      // Show compressed text with syntax highlighting on the right
+      output.innerHTML = '<span style="font-size:13px">' + highlightLine(rawFormattedText) + '</span>';
+      setStatus('ok', 'Valid JSON', 'Minified: ' + rawFormattedText.length + ' chars');
+      nodeCountEl.textContent = 'minified';
+    } catch (e) {
+      handleError(e);
+    }
+  };
+
+  function highlightLine(s) {
+    // Lightweight single-line highlight for minified output
+    let result = '';
+    let i = 0;
+    while (i < s.length) {
+      // Try to match a quoted string
+      if (s[i] === '"') {
+        let j = i + 1;
+        while (j < s.length && s[j] !== '"') {
+          if (s[j] === '\\') j++;
+          j++;
+        }
+        const str = s.substring(i, j + 1);
+        const prevChar = s.substring(Math.max(0, i - 3), i);
+        // Heuristic: if preceded by colon or at start after { or , -> value; otherwise key
+        const trimmed = prevChar.trimEnd();
+        if (trimmed.endsWith(':')) {
+          result += '<span class="json-string">' + escapeHtml(str) + '</span>';
+        } else {
+          result += '<span class="json-key">' + escapeHtml(str) + '</span>';
+        }
+        i = j + 1;
+      } else if (/[0-9.eE+\-]/.test(s[i]) && result === '' ? /\d/.test(s[i]) : s[i].match(/[0-9\-]/)) {
+        let j = i;
+        if (s[j] === '-') j++;
+        while (j < s.length && /[0-9.eE+\-]/.test(s[j])) j++;
+        result += '<span class="json-number">' + escapeHtml(s.substring(i, j)) + '</span>';
+        i = j;
+      } else if (s.substring(i, i + 4) === 'true' || s.substring(i, i + 5) === 'false') {
+        const len = s[i] === 't' ? 4 : 5;
+        result += '<span class="json-boolean">' + s.substring(i, i + len) + '</span>';
+        i += len;
+      } else if (s.substring(i, i + 4) === 'null') {
+        result += '<span class="json-null">null</span>';
+        i += 4;
+      } else if (s[i] === ':' || s[i] === ',') {
+        result += '<span class="json-colon">' + s[i] + '</span>';
+        i++;
+      } else if (s[i] === '{' || s[i] === '}' || s[i] === '[' || s[i] === ']') {
+        result += '<span class="json-bracket">' + s[i] + '</span>';
+        i++;
+      } else {
+        result += escapeHtml(s[i]);
+        i++;
+      }
+    }
+    return result;
+  }
+
+  function handleError(e) {
+    let msg = e.message;
+    // Extract position info
+    const posMatch = msg.match(/position\s+(\d+)/i);
+    if (posMatch) {
+      const pos = parseInt(posMatch[1]);
+      const before = input.value.substring(0, pos);
+      const lineNum = (before.match(/\n/g) || []).length + 1;
+      const col = pos - before.lastIndexOf('\n');
+      msg += '  (line ' + lineNum + ', column ' + col + ')';
+    }
+    showError(msg);
+    setStatus('err', 'Invalid JSON', msg);
+    output.innerHTML = '<div class="empty-state" style="color:var(--error)"><div class="icon">!</div>JSON syntax error</div>';
+    currentParsed = null;
+    rawFormattedText = '';
+    nodeCountEl.textContent = '';
+  }
+
+  function getTypeInfo(val) {
+    if (Array.isArray(val)) return 'Array[' + val.length + ']';
+    if (val !== null && typeof val === 'object') return 'Object{' + Object.keys(val).length + '}';
+    return typeof val;
+  }
+
+  function updateCharCount() {
+    const len = input.value.length;
+    charCount.textContent = len.toLocaleString() + ' chars';
+  }
+
+  // -- Expand / Collapse ALL --
+  window.expandAll = function() { expandAllIn(output); };
+  window.collapseAll = function() { collapseAllIn(output); };
+
+  // -- Copy --
+  window.copyOutput = function() {
+    const textToCopy = rawFormattedText || input.value.trim();
+    if (!textToCopy) return;
+    navigator.clipboard.writeText(textToCopy).then(function() {
+      showToast();
+    }).catch(function() {
+      // Fallback
+      const ta = document.createElement('textarea');
+      ta.value = textToCopy;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast();
+    });
+  };
+
+  function showToast() {
+    copyToast.classList.add('show');
+    setTimeout(function() { copyToast.classList.remove('show'); }, 1500);
+  }
+
+  // -- Clear --
+  window.clearAll = function() {
+    input.value = '';
+    output.innerHTML = '<div class="empty-state"><div class="icon">{ }</div>Paste JSON on the left and click <strong>Format</strong></div>';
+    hideError();
+    setStatus('idle', 'Ready');
+    currentParsed = null;
+    rawFormattedText = '';
+    updateCharCount();
+    nodeCountEl.textContent = '';
+  };
+
+  // -- Real-time Validation --
+  input.addEventListener('input', function() {
+    updateCharCount();
+    clearTimeout(debounceTimer);
+    const val = input.value.trim();
+    if (!val) {
+      hideError();
+      setStatus('idle', 'Ready');
+      return;
+    }
+    debounceTimer = setTimeout(function() {
+      try {
+        const parsed = JSON.parse(val);
+        hideError();
+        setStatus('ok', 'Valid JSON', getTypeInfo(parsed));
+      } catch (e) {
+        // Only show full error in statusbar; don't overwrite formatted output
+        setStatus('err', 'Invalid JSON', e.message.split('\n')[0].substring(0, 80));
+      }
+    }, 300);
+  });
+
+  // -- Keyboard Shortcut --
+  input.addEventListener('keydown', function(e) {
+    // Ctrl/Cmd + Enter to format
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      formatJSON();
+    }
+    // Tab insertion
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const start = this.selectionStart;
+      const end = this.selectionEnd;
+      const indent = getIndent();
+      this.value = this.value.substring(0, start) + indent + this.value.substring(end);
+      this.selectionStart = this.selectionEnd = start + indent.length;
+    }
+  });
+
+  // -- Drag & Drop File --
+  input.addEventListener('dragover', function(e) { e.preventDefault(); e.stopPropagation(); });
+  input.addEventListener('drop', function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = function(ev) {
+        input.value = ev.target.result;
+        updateCharCount();
+        formatJSON();
+      };
+      reader.readAsText(file);
+    }
+  });
+
+  // -- Resizable Panels --
+  const handle = document.getElementById('resizeHandle');
+  const panelLeft = document.getElementById('panelLeft');
+  const panelRight = document.getElementById('panelRight');
+  let isResizing = false;
+
+  handle.addEventListener('mousedown', function(e) {
+    isResizing = true;
+    handle.classList.add('active');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    e.preventDefault();
+  });
+
+  document.addEventListener('mousemove', function(e) {
+    if (!isResizing) return;
+    const container = document.querySelector('.main');
+    const rect = container.getBoundingClientRect();
+    const pct = ((e.clientX - rect.left) / rect.width) * 100;
+    if (pct > 20 && pct < 80) {
+      panelLeft.style.flex = 'none';
+      panelLeft.style.width = pct + '%';
+      panelRight.style.flex = '1';
+    }
+  });
+
+  document.addEventListener('mouseup', function() {
+    if (isResizing) {
+      isResizing = false;
+      handle.classList.remove('active');
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    }
+  });
+
+})();
+</script>
+</body>
+</html>

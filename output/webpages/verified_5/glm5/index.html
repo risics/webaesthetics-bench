@@ -1,0 +1,1395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>表格转图片工具 - Excel to Chart</title>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --primary-color: #4f46e5;
+            --primary-hover: #4338ca;
+            --secondary-color: #10b981;
+            --bg-color: #f8fafc;
+            --card-bg: #ffffff;
+            --border-color: #e2e8f0;
+            --text-primary: #1e293b;
+            --text-secondary: #64748b;
+            --shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06);
+            --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: var(--bg-color);
+            color: var(--text-primary);
+            min-height: 100vh;
+        }
+
+        /* Header */
+        .header {
+            background: linear-gradient(135deg, var(--primary-color) 0%, #7c3aed 100%);
+            color: white;
+            padding: 1.5rem 2rem;
+            box-shadow: var(--shadow-lg);
+        }
+
+        .header h1 {
+            font-size: 1.75rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .header p {
+            opacity: 0.9;
+            margin-top: 0.5rem;
+            font-size: 0.95rem;
+        }
+
+        /* Main Container */
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 1.5rem;
+        }
+
+        /* Main Layout */
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+        }
+
+        @media (max-width: 1200px) {
+            .main-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Card */
+        .card {
+            background: var(--card-bg);
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            overflow: hidden;
+        }
+
+        .card-header {
+            padding: 1rem 1.25rem;
+            border-bottom: 1px solid var(--border-color);
+            background: #fafbfc;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .card-title {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .card-body {
+            padding: 1.25rem;
+        }
+
+        /* Upload Area */
+        .upload-area {
+            border: 2px dashed var(--border-color);
+            border-radius: 12px;
+            padding: 3rem 2rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            background: #fafbfc;
+        }
+
+        .upload-area:hover, .upload-area.dragover {
+            border-color: var(--primary-color);
+            background: #f0f4ff;
+        }
+
+        .upload-area svg {
+            width: 48px;
+            height: 48px;
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+        }
+
+        .upload-area h3 {
+            font-size: 1.1rem;
+            color: var(--text-primary);
+            margin-bottom: 0.5rem;
+        }
+
+        .upload-area p {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        .upload-area input[type="file"] {
+            display: none;
+        }
+
+        /* Data Table */
+        .table-container {
+            max-height: 400px;
+            overflow: auto;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+        }
+
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.875rem;
+        }
+
+        .data-table th, .data-table td {
+            padding: 0.625rem 0.875rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+            white-space: nowrap;
+        }
+
+        .data-table th {
+            background: #f1f5f9;
+            font-weight: 600;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        .data-table tr:hover {
+            background: #f8fafc;
+        }
+
+        .data-table td {
+            position: relative;
+        }
+
+        .data-table td[contenteditable="true"] {
+            outline: none;
+        }
+
+        .data-table td[contenteditable="true"]:focus {
+            background: #e0f2fe;
+            box-shadow: inset 0 0 0 2px var(--primary-color);
+        }
+
+        .data-table td.selected {
+            background: #dbeafe !important;
+        }
+
+        .data-table td.selecting {
+            background: #bfdbfe !important;
+        }
+
+        /* Sheet Tabs */
+        .sheet-tabs {
+            display: flex;
+            gap: 0.5rem;
+            padding: 0.75rem 1rem;
+            background: #f1f5f9;
+            border-bottom: 1px solid var(--border-color);
+            overflow-x: auto;
+        }
+
+        .sheet-tab {
+            padding: 0.5rem 1rem;
+            background: white;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.875rem;
+            white-space: nowrap;
+            transition: all 0.2s;
+        }
+
+        .sheet-tab:hover {
+            border-color: var(--primary-color);
+        }
+
+        .sheet-tab.active {
+            background: var(--primary-color);
+            color: white;
+            border-color: var(--primary-color);
+        }
+
+        /* Form Controls */
+        .form-group {
+            margin-bottom: 1rem;
+        }
+
+        .form-group:last-child {
+            margin-bottom: 0;
+        }
+
+        .form-label {
+            display: block;
+            font-size: 0.875rem;
+            font-weight: 500;
+            color: var(--text-primary);
+            margin-bottom: 0.5rem;
+        }
+
+        .form-control {
+            width: 100%;
+            padding: 0.625rem 0.875rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 0.875rem;
+            transition: all 0.2s;
+        }
+
+        .form-control:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+        }
+
+        select.form-control {
+            cursor: pointer;
+            background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%236b7280' d='M6 8L1 3h10z'/%3E%3C/svg%3E") no-repeat right 12px center;
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            padding-right: 2.5rem;
+        }
+
+        /* Chart Type Selector */
+        .chart-types {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 0.75rem;
+        }
+
+        .chart-type-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 1rem 0.75rem;
+            border: 2px solid var(--border-color);
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: white;
+        }
+
+        .chart-type-btn:hover {
+            border-color: var(--primary-color);
+            transform: translateY(-2px);
+        }
+
+        .chart-type-btn.active {
+            border-color: var(--primary-color);
+            background: #f0f4ff;
+        }
+
+        .chart-type-btn svg {
+            width: 28px;
+            height: 28px;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+        }
+
+        .chart-type-btn.active svg {
+            color: var(--primary-color);
+        }
+
+        .chart-type-btn span {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        .chart-type-btn.active span {
+            color: var(--primary-color);
+        }
+
+        /* Axis Selection */
+        .axis-config {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+        }
+
+        .column-list {
+            max-height: 200px;
+            overflow-y: auto;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+        }
+
+        .column-item {
+            display: flex;
+            align-items: center;
+            padding: 0.625rem 0.875rem;
+            border-bottom: 1px solid var(--border-color);
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .column-item:last-child {
+            border-bottom: none;
+        }
+
+        .column-item:hover {
+            background: #f8fafc;
+        }
+
+        .column-item.selected {
+            background: #dbeafe;
+        }
+
+        .column-item input[type="checkbox"] {
+            margin-right: 0.625rem;
+            width: 16px;
+            height: 16px;
+            accent-color: var(--primary-color);
+        }
+
+        /* Chart Preview */
+        .chart-preview {
+            position: relative;
+            min-height: 400px;
+            background: white;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .chart-preview canvas {
+            max-width: 100%;
+        }
+
+        .chart-placeholder {
+            text-align: center;
+            color: var(--text-secondary);
+        }
+
+        .chart-placeholder svg {
+            width: 64px;
+            height: 64px;
+            margin-bottom: 1rem;
+            opacity: 0.5;
+        }
+
+        /* Buttons */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            padding: 0.625rem 1.25rem;
+            border-radius: 8px;
+            font-size: 0.875rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: none;
+        }
+
+        .btn-primary {
+            background: var(--primary-color);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: var(--primary-hover);
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary {
+            background: white;
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+        }
+
+        .btn-secondary:hover {
+            background: #f8fafc;
+            border-color: var(--primary-color);
+        }
+
+        .btn-success {
+            background: var(--secondary-color);
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: #059669;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 0.75rem;
+            margin-top: 1rem;
+        }
+
+        /* Range Info */
+        .range-info {
+            background: #f0f9ff;
+            border: 1px solid #bae6fd;
+            border-radius: 8px;
+            padding: 0.75rem 1rem;
+            margin-top: 1rem;
+            font-size: 0.875rem;
+            color: #0369a1;
+        }
+
+        /* Color Options */
+        .color-options {
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            margin-top: 0.5rem;
+        }
+
+        .color-option {
+            width: 24px;
+            height: 24px;
+            border-radius: 4px;
+            cursor: pointer;
+            border: 2px solid transparent;
+            transition: all 0.2s;
+        }
+
+        .color-option:hover, .color-option.active {
+            transform: scale(1.1);
+            border-color: var(--text-primary);
+        }
+
+        /* Settings Grid */
+        .settings-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+        }
+
+        @media (max-width: 768px) {
+            .settings-grid, .axis-config {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Toast Notification */
+        .toast {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            padding: 1rem 1.5rem;
+            background: #1e293b;
+            color: white;
+            border-radius: 8px;
+            box-shadow: var(--shadow-lg);
+            transform: translateY(100px);
+            opacity: 0;
+            transition: all 0.3s ease;
+            z-index: 1000;
+        }
+
+        .toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+
+        .toast.success {
+            background: var(--secondary-color);
+        }
+
+        .toast.error {
+            background: #ef4444;
+        }
+
+        /* Loading Overlay */
+        .loading-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(255, 255, 255, 0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            display: none;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid var(--border-color);
+            border-top-color: var(--primary-color);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            padding: 3rem 2rem;
+            color: var(--text-secondary);
+        }
+
+        .empty-state svg {
+            width: 48px;
+            height: 48px;
+            margin-bottom: 1rem;
+            opacity: 0.5;
+        }
+
+        /* Settings Panel */
+        .settings-panel {
+            border-top: 1px solid var(--border-color);
+            margin-top: 1rem;
+            padding-top: 1rem;
+        }
+
+        .settings-toggle {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            cursor: pointer;
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+        }
+
+        .settings-toggle svg {
+            transition: transform 0.2s;
+        }
+
+        .settings-toggle.open svg {
+            transform: rotate(180deg);
+        }
+
+        .settings-content {
+            display: none;
+            margin-top: 1rem;
+        }
+
+        .settings-content.show {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <h1>
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                <path d="M3 9h18M9 3v18"/>
+            </svg>
+            表格转图片工具
+        </h1>
+        <p>上传Excel文件，快速生成专业图表，支持实时编辑与导出</p>
+    </header>
+
+    <div class="container">
+        <div class="main-grid">
+            <!-- Left Column: Data Input -->
+            <div>
+                <!-- Upload Section -->
+                <div class="card" style="margin-bottom: 1.5rem;">
+                    <div class="card-header">
+                        <span class="card-title">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                <polyline points="17 8 12 3 7 8"/>
+                                <line x1="12" y1="3" x2="12" y2="15"/>
+                            </svg>
+                            上传文件
+                        </span>
+                        <span id="fileName" style="font-size: 0.875rem; color: var(--text-secondary);"></span>
+                    </div>
+                    <div class="card-body">
+                        <div class="upload-area" id="uploadArea">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                <path d="M9 17H7a5 5 0 01-.5-9.97A6 6 0 0118.83 11 4 4 0 0118 19h-1"/>
+                                <path d="M12 13v9M9 19l3-3 3 3"/>
+                            </svg>
+                            <h3>点击或拖拽上传Excel文件</h3>
+                            <p>支持 .xlsx、.xls、.csv 格式</p>
+                            <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Data Table Section -->
+                <div class="card" style="margin-bottom: 1.5rem;">
+                    <div class="card-header">
+                        <span class="card-title">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                                <path d="M3 9h18M3 15h18M9 3v18"/>
+                            </svg>
+                            数据表格
+                        </span>
+                        <div style="display: flex; gap: 0.5rem;">
+                            <button class="btn btn-secondary" id="addRowBtn" style="font-size: 0.75rem; padding: 0.4rem 0.75rem;">+ 行</button>
+                            <button class="btn btn-secondary" id="addColBtn" style="font-size: 0.75rem; padding: 0.4rem 0.75rem;">+ 列</button>
+                        </div>
+                    </div>
+                    <div class="sheet-tabs" id="sheetTabs" style="display: none;"></div>
+                    <div class="card-body">
+                        <div id="tableWrapper" style="display: none;">
+                            <div class="table-container">
+                                <table class="data-table" id="dataTable">
+                                    <thead id="tableHead"></thead>
+                                    <tbody id="tableBody"></tbody>
+                                </table>
+                            </div>
+                            <div class="range-info" id="rangeInfo">
+                                提示：点击表头选择X轴，点击数据列选择Y轴数据
+                            </div>
+                        </div>
+                        <div class="empty-state" id="emptyTable">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                                <path d="M3 9h18M9 3v18"/>
+                            </svg>
+                            <p>请先上传Excel文件或手动添加数据</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Axis Configuration -->
+                <div class="card" id="axisConfigCard" style="display: none;">
+                    <div class="card-header">
+                        <span class="card-title">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M3 3v18h18"/>
+                                <path d="M7 17l4-8 4 4 4-8"/>
+                            </svg>
+                            坐标轴配置
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <div class="axis-config">
+                            <div class="form-group">
+                                <label class="form-label">X轴（标签列）</label>
+                                <div class="column-list" id="xAxisList"></div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Y轴（数据列）</label>
+                                <div class="column-list" id="yAxisList"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Chart Configuration & Preview -->
+            <div>
+                <!-- Chart Type Selection -->
+                <div class="card" style="margin-bottom: 1.5rem;">
+                    <div class="card-header">
+                        <span class="card-title">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                                <circle cx="8.5" cy="8.5" r="1.5"/>
+                                <path d="M21 15l-5-5L5 21"/>
+                            </svg>
+                            图表类型
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-types">
+                            <button class="chart-type-btn active" data-type="bar">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <rect x="3" y="12" width="4" height="9" rx="1"/>
+                                    <rect x="10" y="6" width="4" height="15" rx="1"/>
+                                    <rect x="17" y="3" width="4" height="18" rx="1"/>
+                                </svg>
+                                <span>柱状图</span>
+                            </button>
+                            <button class="chart-type-btn" data-type="line">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M3 3v18h18"/>
+                                    <path d="M7 14l4-4 4 4 5-6"/>
+                                </svg>
+                                <span>折线图</span>
+                            </button>
+                            <button class="chart-type-btn" data-type="pie">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M21.21 15.89A10 10 0 1 1 8 2.83"/>
+                                    <path d="M22 12A10 10 0 0 0 12 2v10z"/>
+                                </svg>
+                                <span>饼图</span>
+                            </button>
+                            <button class="chart-type-btn" data-type="doughnut">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="12" cy="12" r="10"/>
+                                    <circle cx="12" cy="12" r="4"/>
+                                </svg>
+                                <span>环形图</span>
+                            </button>
+                            <button class="chart-type-btn" data-type="radar">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <polygon points="12,2 22,8.5 22,15.5 12,22 2,15.5 2,8.5"/>
+                                    <polygon points="12,6 18,9 18,15 12,18 6,15 6,9"/>
+                                </svg>
+                                <span>雷达图</span>
+                            </button>
+                            <button class="chart-type-btn" data-type="polarArea">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="12" cy="12" r="10"/>
+                                    <path d="M12 2v20M2 12h20M5.5 5.5l13 13M18.5 5.5l-13 13"/>
+                                </svg>
+                                <span>极坐标</span>
+                            </button>
+                            <button class="chart-type-btn" data-type="scatter">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="6" cy="18" r="2"/>
+                                    <circle cx="10" cy="10" r="2"/>
+                                    <circle cx="15" cy="15" r="2"/>
+                                    <circle cx="18" cy="6" r="2"/>
+                                </svg>
+                                <span>散点图</span>
+                            </button>
+                            <button class="chart-type-btn" data-type="area">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M3 3v18h18"/>
+                                    <path d="M3 17l4-6 4 4 5-6 5 4" fill="currentColor" opacity="0.2"/>
+                                    <path d="M3 17l4-6 4 4 5-6 5 4"/>
+                                </svg>
+                                <span>面积图</span>
+                            </button>
+                        </div>
+
+                        <div class="settings-panel">
+                            <div class="settings-toggle" id="settingsToggle">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                                    <polyline points="6 9 12 15 18 9"/>
+                                </svg>
+                                高级设置
+                            </div>
+                            <div class="settings-content" id="settingsContent">
+                                <div class="settings-grid" style="margin-top: 1rem;">
+                                    <div class="form-group">
+                                        <label class="form-label">图表标题</label>
+                                        <input type="text" class="form-control" id="chartTitle" placeholder="输入图表标题">
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label">配色方案</label>
+                                        <select class="form-control" id="colorScheme">
+                                            <option value="default">默认配色</option>
+                                            <option value="pastel">柔和配色</option>
+                                            <option value="vibrant">鲜艳配色</option>
+                                            <option value="cool">冷色调</option>
+                                            <option value="warm">暖色调</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label">背景颜色</label>
+                                        <input type="color" class="form-control" id="bgColor" value="#ffffff" style="height: 38px; cursor: pointer;">
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label">显示图例</label>
+                                        <select class="form-control" id="legendPosition">
+                                            <option value="top">顶部</option>
+                                            <option value="bottom">底部</option>
+                                            <option value="left">左侧</option>
+                                            <option value="right">右侧</option>
+                                            <option value="none">不显示</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Chart Preview -->
+                <div class="card">
+                    <div class="card-header">
+                        <span class="card-title">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                                <circle cx="8.5" cy="8.5" r="1.5"/>
+                                <path d="M21 15l-5-5L5 21"/>
+                            </svg>
+                            图表预览
+                        </span>
+                        <button class="btn btn-primary" id="generateBtn" style="font-size: 0.75rem; padding: 0.4rem 0.75rem;">
+                            生成图表
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-preview" id="chartPreview">
+                            <div class="loading-overlay" id="loadingOverlay">
+                                <div class="spinner"></div>
+                            </div>
+                            <div class="chart-placeholder" id="chartPlaceholder">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                    <rect x="3" y="3" width="18" height="18" rx="2"/>
+                                    <path d="M3 9h18M3 15h18M9 3v18"/>
+                                </svg>
+                                <p>选择数据后点击"生成图表"</p>
+                            </div>
+                            <canvas id="chartCanvas" style="display: none;"></canvas>
+                        </div>
+                        <div class="btn-group">
+                            <button class="btn btn-success" id="downloadPng">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                    <polyline points="7 10 12 15 17 10"/>
+                                    <line x1="12" y1="15" x2="12" y2="3"/>
+                                </svg>
+                                导出PNG
+                            </button>
+                            <button class="btn btn-secondary" id="downloadJpg">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                    <polyline points="7 10 12 15 17 10"/>
+                                    <line x1="12" y1="15" x2="12" y2="3"/>
+                                </svg>
+                                导出JPG
+                            </button>
+                            <button class="btn btn-secondary" id="downloadSvg">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                    <polyline points="7 10 12 15 17 10"/>
+                                    <line x1="12" y1="15" x2="12" y2="3"/>
+                                </svg>
+                                导出SVG
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" id="toast"></div>
+
+    <script>
+        // Global State
+        const state = {
+            workbook: null,
+            currentSheet: 0,
+            sheetNames: [],
+            data: [],
+            headers: [],
+            selectedXAxis: null,
+            selectedYAxis: [],
+            chartType: 'bar',
+            chart: null,
+            colorSchemes: {
+                default: ['#4f46e5', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16'],
+                pastel: ['#a5b4fc', '#86efac', '#fcd34d', '#fca5a5', '#c4b5fd', '#67e8f9', '#f9a8d4', '#bef264'],
+                vibrant: ['#6366f1', '#22c55e', '#eab308', '#dc2626', '#a855f7', '#14b8a6', '#e11d48', '#65a30d'],
+                cool: ['#0ea5e9', '#06b6d4', '#14b8a6', '#10b981', '#6366f1', '#8b5cf6', '#3b82f6', '#0284c7'],
+                warm: ['#ef4444', '#f97316', '#f59e0b', '#eab308', '#ec4899', '#f43f5e', '#dc2626', '#ea580c']
+            }
+        };
+
+        // DOM Elements
+        const elements = {
+            uploadArea: document.getElementById('uploadArea'),
+            fileInput: document.getElementById('fileInput'),
+            fileName: document.getElementById('fileName'),
+            sheetTabs: document.getElementById('sheetTabs'),
+            tableWrapper: document.getElementById('tableWrapper'),
+            emptyTable: document.getElementById('emptyTable'),
+            tableHead: document.getElementById('tableHead'),
+            tableBody: document.getElementById('tableBody'),
+            addRowBtn: document.getElementById('addRowBtn'),
+            addColBtn: document.getElementById('addColBtn'),
+            rangeInfo: document.getElementById('rangeInfo'),
+            axisConfigCard: document.getElementById('axisConfigCard'),
+            xAxisList: document.getElementById('xAxisList'),
+            yAxisList: document.getElementById('yAxisList'),
+            chartPreview: document.getElementById('chartPreview'),
+            chartCanvas: document.getElementById('chartCanvas'),
+            chartPlaceholder: document.getElementById('chartPlaceholder'),
+            loadingOverlay: document.getElementById('loadingOverlay'),
+            generateBtn: document.getElementById('generateBtn'),
+            downloadPng: document.getElementById('downloadPng'),
+            downloadJpg: document.getElementById('downloadJpg'),
+            downloadSvg: document.getElementById('downloadSvg'),
+            chartTitle: document.getElementById('chartTitle'),
+            colorScheme: document.getElementById('colorScheme'),
+            bgColor: document.getElementById('bgColor'),
+            legendPosition: document.getElementById('legendPosition'),
+            settingsToggle: document.getElementById('settingsToggle'),
+            settingsContent: document.getElementById('settingsContent'),
+            toast: document.getElementById('toast')
+        };
+
+        // Initialize
+        function init() {
+            setupEventListeners();
+            initializeEmptyTable();
+        }
+
+        function setupEventListeners() {
+            // File Upload
+            elements.uploadArea.addEventListener('click', () => elements.fileInput.click());
+            elements.fileInput.addEventListener('change', handleFileSelect);
+            elements.uploadArea.addEventListener('dragover', handleDragOver);
+            elements.uploadArea.addEventListener('dragleave', handleDragLeave);
+            elements.uploadArea.addEventListener('drop', handleDrop);
+
+            // Table Operations
+            elements.addRowBtn.addEventListener('click', addRow);
+            elements.addColBtn.addEventListener('click', addColumn);
+
+            // Chart Type Selection
+            document.querySelectorAll('.chart-type-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.chart-type-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    state.chartType = btn.dataset.type;
+                    if (state.chart) generateChart();
+                });
+            });
+
+            // Chart Generation
+            elements.generateBtn.addEventListener('click', generateChart);
+
+            // Downloads
+            elements.downloadPng.addEventListener('click', () => downloadChart('png'));
+            elements.downloadJpg.addEventListener('click', () => downloadChart('jpg'));
+            elements.downloadSvg.addEventListener('click', () => downloadChart('svg'));
+
+            // Settings
+            elements.settingsToggle.addEventListener('click', () => {
+                elements.settingsToggle.classList.toggle('open');
+                elements.settingsContent.classList.toggle('show');
+            });
+
+            // Real-time updates
+            elements.chartTitle.addEventListener('input', () => {
+                if (state.chart) {
+                    state.chart.options.plugins.title.text = elements.chartTitle.value;
+                    state.chart.update();
+                }
+            });
+
+            elements.colorScheme.addEventListener('change', () => {
+                if (state.chart) generateChart();
+            });
+
+            elements.bgColor.addEventListener('input', () => {
+                if (state.chart) {
+                    state.chart.options.backgroundColor = elements.bgColor.value;
+                    state.chart.update();
+                }
+            });
+
+            elements.legendPosition.addEventListener('change', () => {
+                if (state.chart) {
+                    const position = elements.legendPosition.value;
+                    state.chart.options.plugins.legend.display = position !== 'none';
+                    state.chart.options.plugins.legend.position = position === 'none' ? 'top' : position;
+                    state.chart.update();
+                }
+            });
+        }
+
+        // File Handling
+        function handleDragOver(e) {
+            e.preventDefault();
+            elements.uploadArea.classList.add('dragover');
+        }
+
+        function handleDragLeave(e) {
+            e.preventDefault();
+            elements.uploadArea.classList.remove('dragover');
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            elements.uploadArea.classList.remove('dragover');
+            const file = e.dataTransfer.files[0];
+            if (file) processFile(file);
+        }
+
+        function handleFileSelect(e) {
+            const file = e.target.files[0];
+            if (file) processFile(file);
+        }
+
+        function processFile(file) {
+            const validExtensions = ['.xlsx', '.xls', '.csv'];
+            const fileExt = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
+
+            if (!validExtensions.includes(fileExt)) {
+                showToast('请上传有效的Excel文件 (.xlsx, .xls, .csv)', 'error');
+                return;
+            }
+
+            elements.fileName.textContent = file.name;
+            showLoading(true);
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    state.workbook = XLSX.read(data, { type: 'array' });
+                    state.sheetNames = state.workbook.SheetNames;
+
+                    // Render sheet tabs
+                    renderSheetTabs();
+
+                    // Load first sheet
+                    loadSheet(0);
+
+                    showToast('文件加载成功！', 'success');
+                } catch (error) {
+                    showToast('文件解析失败，请检查文件格式', 'error');
+                    console.error(error);
+                }
+                showLoading(false);
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function renderSheetTabs() {
+            elements.sheetTabs.innerHTML = '';
+            elements.sheetTabs.style.display = state.sheetNames.length > 1 ? 'flex' : 'none';
+
+            state.sheetNames.forEach((name, index) => {
+                const tab = document.createElement('div');
+                tab.className = `sheet-tab ${index === state.currentSheet ? 'active' : ''}`;
+                tab.textContent = name;
+                tab.addEventListener('click', () => loadSheet(index));
+                elements.sheetTabs.appendChild(tab);
+            });
+        }
+
+        function loadSheet(sheetIndex) {
+            state.currentSheet = sheetIndex;
+
+            // Update tab styling
+            document.querySelectorAll('.sheet-tab').forEach((tab, i) => {
+                tab.classList.toggle('active', i === sheetIndex);
+            });
+
+            // Parse sheet data
+            const sheet = state.workbook.Sheets[state.sheetNames[sheetIndex]];
+            const jsonData = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+
+            if (jsonData.length > 0) {
+                state.headers = jsonData[0].map((h, i) => h || `列${i + 1}`);
+                state.data = jsonData.slice(1);
+
+                // Ensure all rows have the same number of columns
+                const maxCols = state.headers.length;
+                state.data = state.data.map(row => {
+                    const newRow = [...row];
+                    while (newRow.length < maxCols) newRow.push('');
+                    return newRow;
+                });
+            } else {
+                state.headers = ['列1', '列2', '列3'];
+                state.data = [];
+            }
+
+            renderTable();
+            renderAxisOptions();
+        }
+
+        function initializeEmptyTable() {
+            state.headers = ['列1', '列2', '列3'];
+            state.data = [['', '', ''], ['', '', '']];
+            renderTable();
+            renderAxisOptions();
+        }
+
+        function renderTable() {
+            elements.tableWrapper.style.display = 'block';
+            elements.emptyTable.style.display = 'none';
+
+            // Render header
+            elements.tableHead.innerHTML = `
+                <tr>
+                    <th style="width: 40px;">#</th>
+                    ${state.headers.map((h, i) => `
+                        <th data-col="${i}" class="header-cell" contenteditable="true">${escapeHtml(h)}</th>
+                    `).join('')}
+                </tr>
+            `;
+
+            // Render body
+            elements.tableBody.innerHTML = state.data.map((row, rowIndex) => `
+                <tr>
+                    <td style="background: #f1f5f9; font-weight: 500;">${rowIndex + 1}</td>
+                    ${state.headers.map((_, colIndex) => `
+                        <td data-row="${rowIndex}" data-col="${colIndex}" contenteditable="true">${escapeHtml(row[colIndex] || '')}</td>
+                    `).join('')}
+                </tr>
+            `).join('');
+
+            // Add cell edit listeners
+            document.querySelectorAll('.data-table td[contenteditable="true"]').forEach(cell => {
+                cell.addEventListener('blur', handleCellEdit);
+                cell.addEventListener('keydown', handleCellKeydown);
+            });
+
+            // Add header edit listeners
+            document.querySelectorAll('.header-cell').forEach(cell => {
+                cell.addEventListener('blur', handleHeaderEdit);
+            });
+        }
+
+        function renderAxisOptions() {
+            elements.axisConfigCard.style.display = 'block';
+
+            // X Axis options (single select)
+            elements.xAxisList.innerHTML = state.headers.map((h, i) => `
+                <div class="column-item ${state.selectedXAxis === i ? 'selected' : ''}" data-col="${i}" data-axis="x">
+                    <input type="radio" name="xAxis" ${state.selectedXAxis === i ? 'checked' : ''}>
+                    <span>${escapeHtml(h)}</span>
+                </div>
+            `).join('');
+
+            // Y Axis options (multi select)
+            elements.yAxisList.innerHTML = state.headers.map((h, i) => `
+                <div class="column-item ${state.selectedYAxis.includes(i) ? 'selected' : ''}" data-col="${i}" data-axis="y">
+                    <input type="checkbox" ${state.selectedYAxis.includes(i) ? 'checked' : ''}>
+                    <span>${escapeHtml(h)}</span>
+                </div>
+            `).join('');
+
+            // Add click listeners
+            document.querySelectorAll('.column-item').forEach(item => {
+                item.addEventListener('click', (e) => {
+                    const col = parseInt(item.dataset.col);
+                    const axis = item.dataset.axis;
+
+                    if (axis === 'x') {
+                        state.selectedXAxis = col;
+                        document.querySelectorAll('[data-axis="x"]').forEach(el => el.classList.remove('selected'));
+                        document.querySelectorAll('[data-axis="x"] input').forEach(el => el.checked = false);
+                        item.classList.add('selected');
+                        item.querySelector('input').checked = true;
+                    } else {
+                        const index = state.selectedYAxis.indexOf(col);
+                        if (index > -1) {
+                            state.selectedYAxis.splice(index, 1);
+                            item.classList.remove('selected');
+                            item.querySelector('input').checked = false;
+                        } else {
+                            state.selectedYAxis.push(col);
+                            item.classList.add('selected');
+                            item.querySelector('input').checked = true;
+                        }
+                    }
+
+                    updateRangeInfo();
+
+                    // Auto-generate chart if both axes selected
+                    if (state.selectedXAxis !== null && state.selectedYAxis.length > 0) {
+                        generateChart();
+                    }
+                });
+            });
+        }
+
+        function updateRangeInfo() {
+            const xInfo = state.selectedXAxis !== null ? state.headers[state.selectedXAxis] : '未选择';
+            const yInfo = state.selectedYAxis.length > 0
+                ? state.selectedYAxis.map(i => state.headers[i]).join(', ')
+                : '未选择';
+
+            elements.rangeInfo.innerHTML = `
+                <strong>X轴:</strong> ${escapeHtml(xInfo)} &nbsp;|&nbsp;
+                <strong>Y轴:</strong> ${escapeHtml(yInfo)}
+            `;
+        }
+
+        function handleCellEdit(e) {
+            const row = parseInt(e.target.dataset.row);
+            const col = parseInt(e.target.dataset.col);
+            const value = e.target.textContent.trim();
+
+            state.data[row][col] = value;
+
+            // Update chart in real-time
+            if (state.chart && (state.selectedXAxis === col || state.selectedYAxis.includes(col))) {
+                generateChart();
+            }
+        }
+
+        function handleCellKeydown(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                e.target.blur();
+            }
+        }
+
+        function handleHeaderEdit(e) {
+            const col = parseInt(e.target.dataset.col);
+            state.headers[col] = e.target.textContent.trim() || `列${col + 1}`;
+            renderAxisOptions();
+        }
+
+        function addRow() {
+            const newRow = new Array(state.headers.length).fill('');
+            state.data.push(newRow);
+            renderTable();
+            showToast('已添加新行', 'success');
+        }
+
+        function addColumn() {
+            const colName = `列${state.headers.length + 1}`;
+            state.headers.push(colName);
+            state.data.forEach(row => row.push(''));
+            renderTable();
+            renderAxisOptions();
+            showToast('已添加新列', 'success');
+        }
+
+        // Chart Generation
+        function generateChart() {
+            if (state.selectedXAxis === null) {
+                showToast('请选择X轴数据', 'error');
+                return;
+            }
+
+            if (state.selectedYAxis.length === 0) {
+                showToast('请选择Y轴数据', 'error');
+                return;
+            }
+
+            showLoading(true);
+
+            // Prepare data
+            const labels = state.data.map(row => row[state.selectedXAxis] || '');
+            const datasets = state.selectedYAxis.map((colIndex, i) => {
+                const data = state.data.map(row => parseFloat(row[colIndex]) || 0);
+                const colors = state.colorSchemes[elements.colorScheme.value];
+
+                return {
+                    label: state.headers[colIndex],
+                    data: data,
+                    backgroundColor: state.chartType === 'line' || state.chartType === 'radar' || state.chartType === 'area'
+                        ? colors[i % colors.length] + '33'
+                        : colors,
+                    borderColor: colors[i % colors.length],
+                    borderWidth: 2,
+                    fill: state.chartType === 'area',
+                    tension: 0.3
+                };
+            });
+
+            // Configure chart
+            const chartType = state.chartType === 'area' ? 'line' : state.chartType;
+
+            const config = {
+                type: chartType,
+                data: {
+                    labels: labels,
+                    datasets: datasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    backgroundColor: elements.bgColor.value,
+                    plugins: {
+                        title: {
+                            display: !!elements.chartTitle.value,
+                            text: elements.chartTitle.value,
+                            font: { size: 16, weight: 'bold' }
+                        },
+                        legend: {
+                            display: elements.legendPosition.value !== 'none',
+                            position: elements.legendPosition.value === 'none' ? 'top' : elements.legendPosition.value
+                        }
+                    },
+                    scales: ['pie', 'doughnut', 'polarArea', 'radar'].includes(chartType) ? {} : {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#e2e8f0' }
+                        },
+                        x: {
+                            grid: { color: '#e2e8f0' }
+                        }
+                    }
+                }
+            };
+
+            // Destroy existing chart
+            if (state.chart) {
+                state.chart.destroy();
+            }
+
+            // Create new chart
+            elements.chartCanvas.style.display = 'block';
+            elements.chartPlaceholder.style.display = 'none';
+
+            state.chart = new Chart(elements.chartCanvas, config);
+
+            showLoading(false);
+            showToast('图表已生成！', 'success');
+        }
+
+        // Export Functions
+        function downloadChart(format) {
+            if (!state.chart) {
+                showToast('请先生成图表', 'error');
+                return;
+            }
+
+            const link = document.createElement('a');
+
+            if (format === 'svg') {
+                // SVG export requires additional library, fallback to PNG
+                showToast('SVG导出需要额外库支持，已导出PNG格式', 'error');
+                format = 'png';
+            }
+
+            link.download = `chart_${Date.now()}.${format}`;
+
+            if (format === 'png') {
+                link.href = elements.chartCanvas.toDataURL('image/png');
+            } else if (format === 'jpg') {
+                link.href = elements.chartCanvas.toDataURL('image/jpeg', 0.95);
+            }
+
+            link.click();
+            showToast(`图表已导出为${format.toUpperCase()}格式`, 'success');
+        }
+
+        // Utility Functions
+        function showLoading(show) {
+            elements.loadingOverlay.style.display = show ? 'flex' : 'none';
+        }
+
+        function showToast(message, type = 'info') {
+            elements.toast.textContent = message;
+            elements.toast.className = `toast ${type} show`;
+
+            setTimeout(() => {
+                elements.toast.classList.remove('show');
+            }, 3000);
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Initialize on load
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>

@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kanban Board — Ticket Management</title>
+<style>
+  /* ===== RESET & BASE ===== */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface-2: #222633;
+    --border: #2e3348;
+    --text: #e1e4ed;
+    --text-dim: #8b90a5;
+    --accent: #6c5ce7;
+    --accent-light: #a29bfe;
+    --open: #6c5ce7;
+    --in-progress: #fdcb6e;
+    --in-review: #74b9ff;
+    --closed: #00b894;
+    --blocker: #d63031;
+    --critical: #e17055;
+    --major: #fdcb6e;
+    --minor: #74b9ff;
+    --trivial: #b2bec3;
+    --radius: 10px;
+    --shadow: 0 2px 12px rgba(0,0,0,.35);
+  }
+  html { font-size: 14px; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  button { cursor: pointer; font-family: inherit; border: none; background: none; color: inherit; }
+  input, select, textarea { font-family: inherit; color: var(--text); }
+
+  /* ===== TOP BAR ===== */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 24px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    z-index: 100;
+  }
+  .topbar-title {
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: -.3px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .topbar-title svg { width: 22px; height: 22px; color: var(--accent-light); }
+  .topbar-stats {
+    display: flex;
+    gap: 18px;
+    font-size: .85rem;
+    color: var(--text-dim);
+  }
+  .topbar-stats span strong { color: var(--text); font-weight: 600; }
+
+  /* ===== FILTER BAR ===== */
+  .filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 24px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .filter-group { display: flex; align-items: center; gap: 6px; }
+  .filter-group label { font-size: .8rem; color: var(--text-dim); font-weight: 500; text-transform: uppercase; letter-spacing: .5px; }
+  .filter-bar input,
+  .filter-bar select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: .85rem;
+    outline: none;
+    transition: border-color .2s;
+  }
+  .filter-bar input:focus,
+  .filter-bar select:focus { border-color: var(--accent); }
+  .filter-bar input { width: 200px; }
+  .filter-clear {
+    font-size: .8rem;
+    color: var(--accent-light);
+    padding: 5px 10px;
+    border-radius: 4px;
+    transition: background .2s;
+  }
+  .filter-clear:hover { background: rgba(108,92,231,.15); }
+
+  /* ===== BOARD ===== */
+  .board {
+    flex: 1;
+    display: flex;
+    gap: 16px;
+    padding: 20px 24px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .board::-webkit-scrollbar { height: 6px; }
+  .board::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* ===== COLUMN ===== */
+  .column {
+    min-width: 290px;
+    width: 290px;
+    max-width: 340px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+  }
+  .column-header {
+    padding: 14px 16px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .column-header-left { display: flex; align-items: center; gap: 8px; }
+  .column-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .column-name { font-weight: 700; font-size: .9rem; }
+  .column-count {
+    background: var(--surface-2);
+    color: var(--text-dim);
+    font-size: .75rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 10px;
+  }
+  .column-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .column-body::-webkit-scrollbar { width: 4px; }
+  .column-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* Column drop target */
+  .column.drag-over .column-body { background: rgba(108,92,231,.06); border-radius: 0 0 var(--radius) var(--radius); }
+  .column.drag-over { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+  .empty-column {
+    text-align: center;
+    color: var(--text-dim);
+    font-size: .8rem;
+    padding: 30px 10px;
+    opacity: .6;
+  }
+
+  /* ===== CARD ===== */
+  .card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    cursor: grab;
+    transition: box-shadow .2s, border-color .2s, transform .15s, opacity .2s;
+    user-select: none;
+    position: relative;
+  }
+  .card:hover { border-color: var(--accent); box-shadow: var(--shadow); transform: translateY(-1px); }
+  .card:active { cursor: grabbing; }
+  .card.dragging { opacity: .4; transform: rotate(2deg); }
+
+  .card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .card-id { font-size: .75rem; font-weight: 700; color: var(--accent-light); }
+  .card-priority {
+    font-size: .65rem;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: .4px;
+  }
+  .priority-blocker { background: rgba(214,48,49,.15); color: var(--blocker); }
+  .priority-critical { background: rgba(225,112,85,.15); color: var(--critical); }
+  .priority-major { background: rgba(253,203,110,.15); color: var(--major); }
+  .priority-minor { background: rgba(116,185,255,.15); color: var(--minor); }
+  .priority-trivial { background: rgba(178,190,195,.15); color: var(--trivial); }
+
+  .card-title { font-size: .88rem; font-weight: 600; line-height: 1.35; margin-bottom: 8px; }
+
+  .card-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  .card-tag {
+    font-size: .7rem;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: rgba(108,92,231,.12);
+    color: var(--accent-light);
+    font-weight: 500;
+  }
+
+  .card-footer { display: flex; align-items: center; justify-content: space-between; }
+  .card-type { font-size: .72rem; color: var(--text-dim); display: flex; align-items: center; gap: 4px; }
+  .card-type svg { width: 13px; height: 13px; }
+  .card-assignee {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .65rem;
+    font-weight: 700;
+    color: #fff;
+    flex-shrink: 0;
+  }
+
+  /* ===== DETAIL MODAL ===== */
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.6);
+    backdrop-filter: blur(4px);
+    z-index: 500;
+    align-items: center;
+    justify-content: center;
+    animation: fadeIn .2s;
+  }
+  .modal-overlay.open { display: flex; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    width: 560px;
+    max-width: 94vw;
+    max-height: 85vh;
+    overflow-y: auto;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    animation: slideUp .25s ease-out;
+  }
+  .modal::-webkit-scrollbar { width: 4px; }
+  .modal::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 24px 14px;
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+    z-index: 2;
+    border-radius: 14px 14px 0 0;
+  }
+  .modal-ticket-id { font-size: .85rem; font-weight: 700; color: var(--accent-light); }
+  .modal-close {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background .15s;
+    font-size: 1.2rem;
+    color: var(--text-dim);
+  }
+  .modal-close:hover { background: var(--surface-2); color: var(--text); }
+
+  .modal-body { padding: 20px 24px; }
+  .modal-title { font-size: 1.25rem; font-weight: 700; margin-bottom: 16px; line-height: 1.3; }
+
+  .detail-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px 18px;
+    font-size: .88rem;
+    margin-bottom: 20px;
+  }
+  .detail-label { color: var(--text-dim); font-weight: 500; }
+  .detail-value { font-weight: 600; }
+  .detail-value.status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .detail-value.status-badge::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .detail-section-title {
+    font-size: .8rem;
+    text-transform: uppercase;
+    letter-spacing: .6px;
+    color: var(--text-dim);
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+  .detail-description {
+    background: var(--surface-2);
+    border-radius: 8px;
+    padding: 14px;
+    font-size: .88rem;
+    line-height: 1.6;
+    color: var(--text);
+    margin-bottom: 20px;
+  }
+  .detail-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
+  .detail-tag {
+    font-size: .78rem;
+    padding: 3px 10px;
+    border-radius: 5px;
+    background: rgba(108,92,231,.12);
+    color: var(--accent-light);
+    font-weight: 500;
+  }
+
+  .modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 14px 24px 18px;
+    border-top: 1px solid var(--border);
+  }
+  .btn {
+    padding: 8px 18px;
+    border-radius: 7px;
+    font-size: .85rem;
+    font-weight: 600;
+    transition: all .15s;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: #5b4bd5; }
+  .btn-ghost { background: var(--surface-2); color: var(--text-dim); border: 1px solid var(--border); }
+  .btn-ghost:hover { color: var(--text); border-color: var(--text-dim); }
+
+  /* Drop placeholder */
+  .drop-placeholder {
+    border: 2px dashed var(--accent);
+    border-radius: 8px;
+    background: rgba(108,92,231,.06);
+    min-height: 60px;
+    transition: all .2s;
+  }
+
+  /* Toast */
+  .toast-container {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    z-index: 600;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .toast {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 8px;
+    padding: 12px 18px;
+    font-size: .85rem;
+    box-shadow: var(--shadow);
+    animation: slideIn .25s ease-out;
+    max-width: 340px;
+  }
+  @keyframes slideIn { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: translateX(0); } }
+
+  /* Responsive */
+  @media (max-width: 768px) {
+    .filter-bar { padding: 8px 12px; gap: 8px; }
+    .filter-bar input { width: 140px; }
+    .board { padding: 12px; gap: 12px; }
+    .column { min-width: 260px; width: 260px; }
+    .topbar { padding: 10px 14px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<header class="topbar">
+  <div class="topbar-title">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="18" rx="1"/><rect x="14" y="3" width="7" height="18" rx="1"/></svg>
+    Kanban Board
+  </div>
+  <div class="topbar-stats" id="topStats"></div>
+</header>
+
+<!-- FILTER BAR -->
+<div class="filter-bar">
+  <div class="filter-group">
+    <label>Search</label>
+    <input type="text" id="filterSearch" placeholder="ID, title, description...">
+  </div>
+  <div class="filter-group">
+    <label>Type</label>
+    <select id="filterType">
+      <option value="">All Types</option>
+      <option value="Bug">Bug</option>
+      <option value="Feature">Feature</option>
+      <option value="Task">Task</option>
+      <option value="Improvement">Improvement</option>
+    </select>
+  </div>
+  <div class="filter-group">
+    <label>Priority</label>
+    <select id="filterPriority">
+      <option value="">All Priorities</option>
+      <option value="Blocker">Blocker</option>
+      <option value="Critical">Critical</option>
+      <option value="Major">Major</option>
+      <option value="Minor">Minor</option>
+      <option value="Trivial">Trivial</option>
+    </select>
+  </div>
+  <div class="filter-group">
+    <label>Assignee</label>
+    <select id="filterAssignee">
+      <option value="">All Assignees</option>
+    </select>
+  </div>
+  <button class="filter-clear" id="filterClear">Clear Filters</button>
+</div>
+
+<!-- BOARD -->
+<main class="board" id="board"></main>
+
+<!-- DETAIL MODAL -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal" id="modal">
+    <div class="modal-header">
+      <span class="modal-ticket-id" id="modalId"></span>
+      <button class="modal-close" id="modalClose">&times;</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-footer" id="modalFooter"></div>
+  </div>
+</div>
+
+<!-- TOASTS -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+// ============================================================
+// DATA
+// ============================================================
+const STATUSES = [
+  { key: 'open',        label: 'Open',        color: 'var(--open)' },
+  { key: 'in-progress', label: 'In Progress', color: 'var(--in-progress)' },
+  { key: 'in-review',   label: 'In Review',   color: 'var(--in-review)' },
+  { key: 'closed',      label: 'Closed',      color: 'var(--closed)' },
+];
+
+const ASSIGNEES = ['Alex Chen','Sam Rivera','Jordan Lee','Morgan Wu','Casey Johnson','Riley Patel'];
+
+const AVATAR_COLORS = ['#6c5ce7','#d63031','#00b894','#e17055','#74b9ff','#fdcb6e','#a29bfe','#e84393'];
+
+function avatarColor(name) {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = name.charCodeAt(i) + ((h << 5) - h);
+  return AVATAR_COLORS[Math.abs(h) % AVATAR_COLORS.length];
+}
+
+const TYPE_ICONS = {
+  Bug: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m8 9-2 2"/><path d="m16 9 2 2"/><path d="m9 9a3 3 0 0 1 6 0"/><line x1="9" y1="13" x2="9.01" y2="13"/><line x1="15" y1="13" x2="15.01" y2="13"/></svg>`,
+  Feature: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+  Task: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`,
+  Improvement: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>`,
+};
+
+let tickets = [
+  { id:'TK-101', title:'Login page crashes on mobile Safari',      type:'Bug',         priority:'Blocker',  status:'open',        assignee:'Alex Chen',     tags:['mobile','auth'],         description:'Users report that attempting to log in on mobile Safari causes the page to become unresponsive. The issue appears after entering credentials and tapping the submit button. Reproducible on iOS 17+.'},
+  { id:'TK-102', title:'Add dark mode support',                    type:'Feature',     priority:'Major',    status:'open',        assignee:'Sam Rivera',    tags:['ui','design'],          description:'Implement a system-wide dark mode toggle. Should respect the user\'s OS preference and allow manual override. Include smooth transitions between themes.'},
+  { id:'TK-103', title:'Refactor API client module',               type:'Improvement', priority:'Minor',    status:'open',        assignee:'Jordan Lee',    tags:['backend','tech-debt'],  description:'The current API client has grown unwieldy with 2000+ lines. Break it into smaller, focused modules with proper error boundaries and retry logic.'},
+  { id:'TK-104', title:'Dashboard loading spinner freezes',        type:'Bug',         priority:'Critical', status:'in-progress', assignee:'Morgan Wu',      tags:['ui','performance'],     description:'The loading spinner on the dashboard occasionally freezes, leaving the UI in an indefinite loading state. Likely related to a race condition in the data-fetching layer.'},
+  { id:'TK-105', title:'Implement CSV export for reports',         type:'Feature',     priority:'Major',    status:'in-progress', assignee:'Casey Johnson', tags:['reports','export'],      description:'Allow users to export filtered report data as CSV files. Include options for column selection and date formatting.'},
+  { id:'TK-106', title:'Update dependency packages',               type:'Task',        priority:'Minor',    status:'in-progress', assignee:'Riley Patel',    tags:['maintenance'],         description:'Audit and update all npm dependencies to their latest stable versions. Run full test suite after updates to catch breaking changes.'},
+  { id:'TK-107', title:'Redesign onboarding flow',                 type:'Feature',     priority:'Major',    status:'in-review',   assignee:'Sam Rivera',    tags:['ux','onboarding'],      description:'Create a new multi-step onboarding experience with progress indicators, tooltips, and skip functionality targetted at first-time users.'},
+  { id:'TK-108', title:'Fix pagination offset bug',                type:'Bug',         priority:'Critical', status:'in-review',   assignee:'Alex Chen',     tags:['backend','api'],         description:'Pagination returns duplicate entries when the requested page is near the end of the result set. The offset calculation needs to be corrected.'},
+  { id:'TK-109', title:'Add SSO support for enterprise',           type:'Feature',     priority:'Blocker',  status:'in-review',   assignee:'Jordan Lee',    tags:['auth','enterprise'],    description:'Integrate SAML-based SSO for enterprise customers. Must support multiple IdP providers and handle graceful fallback.'},
+  { id:'TK-110', title:'Setup CI/CD pipeline',                     type:'Task',        priority:'Major',    status:'closed',      assignee:'Morgan Wu',      tags:['devops'],               description:'Configure a full CI/CD pipeline with linting, unit tests, integration tests, staging deploy, and production deploy stages.'},
+  { id:'TK-111', title:'Migrate database to PostgreSQL',           type:'Task',        priority:'Blocker',  status:'closed',      assignee:'Casey Johnson', tags:['backend','database'],    description:'Migrate from MySQL to PostgreSQL. Includes schema migration, data migration scripts, and updated ORM configurations.'},
+  { id:'TK-112', title:'Optimize image loading performance',       type:'Improvement', priority:'Major',    status:'closed',      assignee:'Riley Patel',    tags:['performance','frontend'],description:'Implement lazy loading, WebP format conversion, and responsive srcset for all user-uploaded images. Target 40% reduction in page weight.'},
+  { id:'TK-113', title:'Memory leak in WebSocket handler',         type:'Bug',         priority:'Critical', status:'open',        assignee:'Jordan Lee',    tags:['backend','websocket'],  description:'The WebSocket connection handler does not properly clean up listeners on disconnect, leading to a measurable memory leak over prolonged sessions.'},
+  { id:'TK-114', title:'Add keyboard shortcuts for power users',   type:'Feature',     priority:'Minor',    status:'open',        assignee:'Alex Chen',     tags:['ux','accessibility'],   description:'Implement keyboard shortcuts for common actions (navigate, create ticket, search, filter). Include a discoverable help overlay.'},
+  { id:'TK-115', title:'Standardize API error response format',    type:'Improvement', priority:'Trivial',  status:'in-progress', assignee:'Morgan Wu',      tags:['backend','api'],        description:'Adopt a consistent error response schema across all API endpoints with error codes, human-readable messages, and optional debug details.'},
+  { id:'TK-116', title:'Write E2E tests for checkout flow',        type:'Task',        priority:'Major',    status:'in-review',   assignee:'Sam Rivera',    tags:['testing','checkout'],   description:'Create end-to-end tests covering the full checkout flow: cart review, address entry, payment, confirmation, and order history.'},
+];
+
+// ============================================================
+// STATE
+// ============================================================
+let draggedTicketId = null;
+
+// ============================================================
+// HELPERS
+// ============================================================
+function getInitials(name) {
+  return name.split(' ').map(w => w[0]).join('').toUpperCase();
+}
+
+function showToast(msg) {
+  const c = document.getElementById('toastContainer');
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  c.appendChild(t);
+  setTimeout(() => { t.style.transition = 'opacity .3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 2600);
+}
+
+// ============================================================
+// FILTERING
+// ============================================================
+function getFilteredTickets() {
+  const q       = document.getElementById('filterSearch').value.toLowerCase().trim();
+  const type    = document.getElementById('filterType').value;
+  const pri     = document.getElementById('filterPriority').value;
+  const assign  = document.getElementById('filterAssignee').value;
+
+  return tickets.filter(t => {
+    if (q && !(t.id.toLowerCase().includes(q) || t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q) || t.tags.some(tag => tag.toLowerCase().includes(q)))) return false;
+    if (type && t.type !== type) return false;
+    if (pri  && t.priority !== pri) return false;
+    if (assign && t.assignee !== assign) return false;
+    return true;
+  });
+}
+
+// ============================================================
+// RENDER
+// ============================================================
+function renderBoard() {
+  const board = document.getElementById('board');
+  const filtered = getFilteredTickets();
+
+  // Stats
+  document.getElementById('topStats').innerHTML =
+    `<span>Total: <strong>${tickets.length}</strong></span>` +
+    STATUSES.map(s => {
+      const c = tickets.filter(t => t.status === s.key).length;
+      return `<span style="color:${s.color}">${s.label}: <strong>${c}</strong></span>`;
+    }).join('');
+
+  let html = '';
+  STATUSES.forEach(status => {
+    const colTickets = filtered.filter(t => t.status === status.key);
+    html += `
+      <div class="column" data-status="${status.key}" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)">
+        <div class="column-header">
+          <div class="column-header-left">
+            <span class="column-dot" style="background:${status.color}"></span>
+            <span class="column-name">${status.label}</span>
+            <span class="column-count">${colTickets.length}</span>
+          </div>
+        </div>
+        <div class="column-body" data-status="${status.key}">`;
+
+    if (colTickets.length === 0) {
+      html += `<div class="empty-column">No tickets</div>`;
+    } else {
+      colTickets.forEach(t => {
+        const priClass = 'priority-' + t.priority.toLowerCase();
+        html += `
+          <div class="card" draggable="true" data-id="${t.id}"
+               ondragstart="handleDragStart(event)" ondragend="handleDragEnd(event)"
+               onclick="openDetail('${t.id}')">
+            <div class="card-top">
+              <span class="card-id">${t.id}</span>
+              <span class="card-priority ${priClass}">${t.priority}</span>
+            </div>
+            <div class="card-title">${escHtml(t.title)}</div>
+            <div class="card-tags">${t.tags.map(tag => `<span class="card-tag">${escHtml(tag)}</span>`).join('')}</div>
+            <div class="card-footer">
+              <span class="card-type">${TYPE_ICONS[t.type] || ''} ${t.type}</span>
+              <span class="card-assignee" style="background:${avatarColor(t.assignee)}">${getInitials(t.assignee)}</span>
+            </div>
+          </div>`;
+      });
+    }
+    html += `</div></div>`;
+  });
+  board.innerHTML = html;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ============================================================
+// DRAG & DROP
+// ============================================================
+function handleDragStart(e) {
+  draggedTicketId = e.currentTarget.dataset.id;
+  e.currentTarget.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', draggedTicketId);
+}
+
+function handleDragEnd(e) {
+  e.currentTarget.classList.remove('dragging');
+  draggedTicketId = null;
+  // Remove all drag-over states
+  document.querySelectorAll('.column.drag-over').forEach(c => c.classList.remove('drag-over'));
+  document.querySelectorAll('.drop-placeholder').forEach(p => p.remove());
+}
+
+function handleDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const col = e.currentTarget.closest('.column');
+  if (col) col.classList.add('drag-over');
+}
+
+function handleDragLeave(e) {
+  const col = e.currentTarget.closest('.column');
+  // Only remove if truly leaving the column
+  if (col && !col.contains(e.relatedTarget)) {
+    col.classList.remove('drag-over');
+  }
+}
+
+function handleDrop(e) {
+  e.preventDefault();
+  const col = e.currentTarget.closest('.column');
+  if (col) col.classList.remove('drag-over');
+
+  const ticketId = e.dataTransfer.getData('text/plain');
+  const newStatus = e.currentTarget.closest('.column-body').dataset.status;
+
+  const ticket = tickets.find(t => t.id === ticketId);
+  if (!ticket || ticket.status === newStatus) return;
+
+  const oldLabel = STATUSES.find(s => s.key === ticket.status).label;
+  const newLabel = STATUSES.find(s => s.key === newStatus).label;
+
+  ticket.status = newStatus;
+  renderBoard();
+  showToast(`${ticketId} moved from "${oldLabel}" to "${newLabel}"`);
+
+  // If detail modal is open for this ticket, refresh it
+  if (document.getElementById('modalOverlay').classList.contains('open')) {
+    openDetail(ticketId);
+  }
+}
+
+// ============================================================
+// DETAIL MODAL
+// ============================================================
+function openDetail(ticketId) {
+  // Prevent opening detail when dragging
+  if (draggedTicketId) return;
+
+  const t = tickets.find(tk => tk.id === ticketId);
+  if (!t) return;
+
+  const statusObj = STATUSES.find(s => s.key === t.status);
+  document.getElementById('modalId').textContent = t.id;
+
+  const priClass = 'priority-' + t.priority.toLowerCase();
+
+  document.getElementById('modalBody').innerHTML = `
+    <div class="modal-title">${escHtml(t.title)}</div>
+    <div class="detail-grid">
+      <span class="detail-label">Status</span>
+      <span class="detail-value status-badge" style="--dot:${statusObj.color}">${statusObj.label}</span>
+      <span class="detail-label">Type</span>
+      <span class="detail-value">${TYPE_ICONS[t.type]} ${t.type}</span>
+      <span class="detail-label">Priority</span>
+      <span class="detail-value"><span class="card-priority ${priClass}">${t.priority}</span></span>
+      <span class="detail-label">Assignee</span>
+      <span class="detail-value" style="display:flex;align-items:center;gap:6px;">
+        <span class="card-assignee" style="background:${avatarColor(t.assignee)};width:22px;height:22px;font-size:.6rem;">${getInitials(t.assignee)}</span>
+        ${escHtml(t.assignee)}
+      </span>
+    </div>
+    <div class="detail-section-title">Description</div>
+    <div class="detail-description">${escHtml(t.description)}</div>
+    <div class="detail-section-title">Tags</div>
+    <div class="detail-tags">${t.tags.map(tag => `<span class="detail-tag">${escHtml(tag)}</span>`).join('')}</div>
+  `;
+
+  // Transition buttons — show adjacent statuses
+  const transitions = getTransitions(t.status);
+  let footerHtml = '';
+  if (transitions.backward) {
+    const bs = STATUSES.find(s => s.key === transitions.backward);
+    footerHtml += `<button class="btn btn-ghost" onclick="transitionTicket('${t.id}','${transitions.backward}')">&larr; ${bs.label}</button>`;
+  }
+  if (transitions.forward) {
+    const fs = STATUSES.find(s => s.key === transitions.forward);
+    footerHtml += `<button class="btn btn-primary" onclick="transitionTicket('${t.id}','${transitions.forward}')">${fs.label} &rarr;</button>`;
+  }
+  document.getElementById('modalFooter').innerHTML = footerHtml;
+
+  // Style the status dot
+  document.querySelector('.status-badge').style.setProperty('--dot', statusObj.color);
+  document.querySelector('.status-badge').style.cssText = `
+    display: inline-flex; align-items: center; gap: 6px;
+  `;
+  // Add dot via pseudo-element workaround — just prepend a colored dot
+  const badge = document.querySelector('.status-badge');
+  badge.innerHTML = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${statusObj.color}"></span> ${statusObj.label}`;
+
+  document.getElementById('modalOverlay').classList.add('open');
+}
+
+function closeModal() {
+  document.getElementById('modalOverlay').classList.remove('open');
+}
+
+function getTransitions(currentStatus) {
+  const keys = STATUSES.map(s => s.key);
+  const idx = keys.indexOf(currentStatus);
+  return {
+    forward:  idx < keys.length - 1 ? keys[idx + 1] : null,
+    backward: idx > 0 ? keys[idx - 1] : null,
+  };
+}
+
+function transitionTicket(ticketId, newStatus) {
+  const ticket = tickets.find(t => t.id === ticketId);
+  if (!ticket) return;
+  const oldLabel = STATUSES.find(s => s.key === ticket.status).label;
+  const newLabel = STATUSES.find(s => s.key === newStatus).label;
+  ticket.status = newStatus;
+  renderBoard();
+  openDetail(ticketId);
+  showToast(`${ticketId} moved from "${oldLabel}" to "${newLabel}"`);
+}
+
+// ============================================================
+// INIT
+// ============================================================
+function initFilters() {
+  const sel = document.getElementById('filterAssignee');
+  ASSIGNEES.forEach(a => {
+    const opt = document.createElement('option');
+    opt.value = a;
+    opt.textContent = a;
+    sel.appendChild(opt);
+  });
+  document.getElementById('filterSearch').addEventListener('input', renderBoard);
+  document.getElementById('filterType').addEventListener('change', renderBoard);
+  document.getElementById('filterPriority').addEventListener('change', renderBoard);
+  document.getElementById('filterAssignee').addEventListener('change', renderBoard);
+  document.getElementById('filterClear').addEventListener('click', clearFilters);
+  document.getElementById('modalClose').addEventListener('click', closeModal);
+  document.getElementById('modalOverlay').addEventListener('click', function(e) {
+    if (e.target === this) closeModal();
+  });
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') closeModal();
+  });
+}
+
+function clearFilters() {
+  document.getElementById('filterSearch').value = '';
+  document.getElementById('filterType').value = '';
+  document.getElementById('filterPriority').value = '';
+  document.getElementById('filterAssignee').value = '';
+  renderBoard();
+  showToast('Filters cleared');
+}
+
+initFilters();
+renderBoard();
+</script>
+</body>
+</html>

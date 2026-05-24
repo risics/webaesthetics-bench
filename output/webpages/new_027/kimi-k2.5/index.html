@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Server Alert Management System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+    <link href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        /* Custom Scrollbar for Dark Theme */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        /* Animations */
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .status-critical {
+            animation: pulse-red 2s infinite;
+        }
+        .fade-in {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-200 font-sans h-screen flex flex-col overflow-hidden selection:bg-indigo-500 selection:text-white">
+
+    <!-- Navbar -->
+    <header class="h-16 bg-slate-900 border-b border-slate-800 flex items-center justify-between px-6 shrink-0 z-20">
+        <div class="flex items-center gap-3">
+            <div class="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                <i class="fa-solid fa-server text-white text-sm"></i>
+            </div>
+            <h1 class="font-bold text-lg tracking-wide">OpsMonitor <span class="text-slate-500 font-normal">| Alert Management</span></h1>
+        </div>
+        <div class="flex items-center gap-4">
+            <div class="hidden md:flex items-center gap-2 text-sm text-slate-400 bg-slate-800 px-3 py-1.5 rounded-full border border-slate-700">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                System Online
+            </div>
+            <button class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition-colors relative">
+                <i class="fa-regular fa-bell"></i>
+                <span class="absolute top-0 right-0 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-slate-900"></span>
+            </button>
+            <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-500 to-purple-500 border-2 border-slate-800"></div>
+        </div>
+    </header>
+
+    <!-- Main Layout -->
+    <div class="flex flex-1 overflow-hidden">
+
+        <!-- Sidebar (Collapsible on mobile, icon-only for now to save space) -->
+        <aside class="w-16 bg-slate-900 border-r border-slate-800 hidden md:flex flex-col items-center py-6 gap-6">
+            <button class="w-10 h-10 rounded-xl bg-slate-800 text-indigo-400 flex items-center justify-center shadow-inner"><i class="fa-solid fa-bell"></i></button>
+            <button class="w-10 h-10 rounded-xl text-slate-500 hover:bg-slate-800 hover:text-slate-200 transition-all flex items-center justify-center"><i class="fa-solid fa-chart-line"></i></button>
+            <button class="w-10 h-10 rounded-xl text-slate-500 hover:bg-slate-800 hover:text-slate-200 transition-all flex items-center justify-center"><i class="fa-solid fa-server"></i></button>
+            <button class="w-10 h-10 rounded-xl text-slate-500 hover:bg-slate-800 hover:text-slate-200 transition-all flex items-center justify-center"><i class="fa-solid fa-gear"></i></button>
+        </aside>
+
+        <!-- Content Area -->
+        <main class="flex-1 flex flex-col overflow-hidden relative">
+
+            <!-- Stats Cards -->
+            <div class="p-6 grid grid-cols-1 md:grid-cols-4 gap-4 shrink-0">
+                <!-- Total -->
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-center justify-between relative overflow-hidden group">
+                    <div class="absolute right-0 top-0 w-24 h-24 bg-slate-800 rounded-full -mr-8 -mt-8 opacity-20 group-hover:scale-110 transition-transform"></div>
+                    <div>
+                        <p class="text-slate-400 text-xs font-semibold uppercase tracking-wider">Total Alerts</p>
+                        <h3 class="text-2xl font-bold mt-1" id="stat-total">0</h3>
+                    </div>
+                    <div class="w-10 h-10 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center">
+                        <i class="fa-solid fa-layer-group"></i>
+                    </div>
+                </div>
+                <!-- Critical -->
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-center justify-between relative overflow-hidden group">
+                    <div class="absolute right-0 top-0 w-24 h-24 bg-red-900/20 rounded-full -mr-8 -mt-8 group-hover:scale-110 transition-transform"></div>
+                    <div>
+                        <p class="text-red-400 text-xs font-semibold uppercase tracking-wider">Critical</p>
+                        <h3 class="text-2xl font-bold mt-1 text-red-500" id="stat-critical">0</h3>
+                    </div>
+                    <div class="w-10 h-10 rounded-lg bg-red-900/20 text-red-500 flex items-center justify-center">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                    </div>
+                </div>
+                <!-- Warning -->
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-center justify-between relative overflow-hidden group">
+                    <div class="absolute right-0 top-0 w-24 h-24 bg-amber-900/20 rounded-full -mr-8 -mt-8 group-hover:scale-110 transition-transform"></div>
+                    <div>
+                        <p class="text-amber-400 text-xs font-semibold uppercase tracking-wider">Warnings</p>
+                        <h3 class="text-2xl font-bold mt-1 text-amber-500" id="stat-warning">0</h3>
+                    </div>
+                    <div class="w-10 h-10 rounded-lg bg-amber-900/20 text-amber-500 flex items-center justify-center">
+                        <i class="fa-solid fa-bolt"></i>
+                    </div>
+                </div>
+                <!-- Resolved -->
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-center justify-between relative overflow-hidden group">
+                    <div class="absolute right-0 top-0 w-24 h-24 bg-emerald-900/20 rounded-full -mr-8 -mt-8 group-hover:scale-110 transition-transform"></div>
+                    <div>
+                        <p class="text-emerald-400 text-xs font-semibold uppercase tracking-wider">Resolved (24h)</p>
+                        <h3 class="text-2xl font-bold mt-1 text-emerald-500" id="stat-resolved">0</h3>
+                    </div>
+                    <div class="w-10 h-10 rounded-lg bg-emerald-900/20 text-emerald-500 flex items-center justify-center">
+                        <i class="fa-solid fa-check"></i>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Toolbar -->
+            <div class="px-6 pb-4 flex flex-col md:flex-row justify-between gap-4 shrink-0">
+                <div class="flex flex-wrap gap-3 items-center">
+                    <div class="relative">
+                        <i class="fa-solid fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-500 text-sm"></i>
+                        <input type="text" id="search-input" placeholder="Search ID, Server..." class="bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block pl-9 p-2 w-64 placeholder-slate-600">
+                    </div>
+
+                    <select id="filter-severity" class="bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block p-2">
+                        <option value="all">All Severities</option>
+                        <option value="Critical">Critical</option>
+                        <option value="Warning">Warning</option>
+                        <option value="Info">Info</option>
+                    </select>
+
+                    <select id="filter-status" class="bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block p-2">
+                        <option value="all">All Statuses</option>
+                        <option value="Active">Active</option>
+                        <option value="Acknowledged">Acknowledged</option>
+                        <option value="Resolved">Resolved</option>
+                    </select>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button onclick="handleBulkAction('acknowledge')" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 px-4 rounded-lg border border-slate-700 transition-colors disabled:opacity-50" id="btn-bulk-ack">
+                        <i class="fa-regular fa-eye mr-1"></i> Acknowledge
+                    </button>
+                    <button onclick="handleBulkAction('resolve')" class="text-xs bg-indigo-600 hover:bg-indigo-500 text-white py-2 px-4 rounded-lg shadow-lg shadow-indigo-500/20 transition-colors disabled:opacity-50" id="btn-bulk-resolve">
+                        <i class="fa-solid fa-check mr-1"></i> Resolve
+                    </button>
+                </div>
+            </div>
+
+            <!-- Data Grid Area -->
+            <div class="flex-1 px-6 pb-6 overflow-hidden flex gap-6">
+
+                <!-- Table Container -->
+                <div class="flex-1 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col shadow-xl">
+                    <div class="overflow-auto flex-1 custom-scrollbar">
+                        <table class="w-full text-left border-collapse">
+                            <thead class="bg-slate-800 text-slate-400 text-xs uppercase sticky top-0 z-10">
+                                <tr>
+                                    <th class="p-4 w-10">
+                                        <input type="checkbox" id="select-all" class="rounded bg-slate-700 border-slate-600 text-indigo-600 focus:ring-0 focus:ring-offset-0 cursor-pointer">
+                                    </th>
+                                    <th class="p-4 font-semibold">Status</th>
+                                    <th class="p-4 font-semibold">Server / ID</th>
+                                    <th class="p-4 font-semibold">Severity</th>
+                                    <th class="p-4 font-semibold">Description</th>
+                                    <th class="p-4 font-semibold">Time</th>
+                                    <th class="p-4 font-semibold text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="alerts-table-body" class="text-sm divide-y divide-slate-800">
+                                <!-- Rows generated by JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                    <!-- Pagination (Visual Only) -->
+                    <div class="p-3 border-t border-slate-800 flex justify-between items-center text-xs text-slate-500">
+                        <span id="showing-text">Showing 0 alerts</span>
+                        <div class="flex gap-1">
+                            <button class="px-2 py-1 rounded hover:bg-slate-800 disabled:opacity-30"><</button>
+                            <button class="px-2 py-1 rounded bg-slate-800 text-indigo-400">1</button>
+                            <button class="px-2 py-1 rounded hover:bg-slate-800">2</button>
+                            <button class="px-2 py-1 rounded hover:bg-slate-800">3</button>
+                            <button class="px-2 py-1 rounded hover:bg-slate-800">></button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Detail Panel (Right Side) -->
+                <div id="detail-panel" class="hidden lg:flex w-[400px] bg-slate-900 border border-slate-800 rounded-xl flex-col shadow-xl transition-all duration-300">
+                    <div class="p-4 border-b border-slate-800 flex justify-between items-center bg-slate-800/50">
+                        <h3 class="font-bold text-white"><i class="fa-solid fa-microchip mr-2 text-indigo-400"></i>Alert Details</h3>
+                        <button onclick="closeDetails()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-times"></i></button>
+                    </div>
+
+                    <div class="flex-1 overflow-y-auto p-6 space-y-6">
+                        <!-- Header Info -->
+                        <div class="flex items-start justify-between">
+                            <div>
+                                <span id="detail-id" class="text-xs font-mono text-slate-500">#AL-2938</span>
+                                <h2 id="detail-server" class="text-xl font-bold text-white mt-1">Server Name</h2>
+                                <div id="detail-ip" class="text-sm text-slate-400">192.168.1.105</div>
+                            </div>
+                            <span id="detail-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-red-500/10 text-red-500 border border-red-500/20">CRITICAL</span>
+                        </div>
+
+                        <p id="detail-message" class="text-slate-300 text-sm leading-relaxed bg-slate-800/50 p-3 rounded-lg border border-slate-700/50">
+                            CPU usage has exceeded 95% for more than 5 minutes. Automatic scaling failed.
+                        </p>
+
+                        <!-- Metrics Grid -->
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="bg-slate-800/30 p-3 rounded-lg border border-slate-700/30">
+                                <div class="text-xs text-slate-500 mb-1">Current CPU</div>
+                                <div class="text-xl font-bold text-red-400">98%</div>
+                            </div>
+                            <div class="bg-slate-800/30 p-3 rounded-lg border border-slate-700/30">
+                                <div class="text-xs text-slate-500 mb-1">Memory</div>
+                                <div class="text-xl font-bold text-indigo-400">4.2 GB</div>
+                            </div>
+                        </div>
+
+                        <!-- Chart Area -->
+                        <div>
+                            <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Performance History (10m)</h4>
+                            <div class="h-48 bg-slate-800/30 rounded-lg border border-slate-700/30 p-2 relative">
+                                <canvas id="performanceChart"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Timeline -->
+                        <div class="space-y-4 relative before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-800">
+                            <div class="relative pl-6">
+                                <div class="absolute left-0 top-1.5 w-4 h-4 rounded-full bg-slate-900 border-2 border-indigo-500"></div>
+                                <p class="text-xs text-slate-500">Triggered</p>
+                                <p class="text-sm text-slate-300">10:42 AM</p>
+                            </div>
+                            <div class="relative pl-6">
+                                <div class="absolute left-0 top-1.5 w-4 h-4 rounded-full bg-slate-900 border-2 border-slate-600"></div>
+                                <p class="text-xs text-slate-500">Last Check</p>
+                                <p class="text-sm text-slate-300">10:45 AM</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="p-4 border-t border-slate-800 flex gap-3">
+                        <button class="flex-1 bg-slate-800 hover:bg-slate-700 text-white py-2 rounded-lg text-sm font-medium transition-colors">Acknowledge</button>
+                        <button class="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white py-2 rounded-lg text-sm font-medium shadow-lg shadow-indigo-500/20 transition-colors">Resolve</button>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- Mobile Modal for Details (Hidden on Desktop usually, but here for completeness) -->
+    <div id="mobile-modal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 w-full max-w-lg rounded-xl border border-slate-700 shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="p-4 border-b border-slate-800 flex justify-between items-center">
+                <span class="font-bold">Alert Details</span>
+                <button onclick="document.getElementById('mobile-modal').classList.add('hidden')" class="text-slate-400"><i class="fa-solid fa-times"></i></button>
+            </div>
+            <div class="p-4 overflow-y-auto">
+                <p class="text-slate-400 text-center">Please view on desktop for full detail panel or select an item.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Mock Data ---
+        const generateData = () => {
+            const servers = ['prod-api-01', 'prod-db-master', 'us-east-cdn-04', 'cache-node-12', 'auth-service-02'];
+            const severities = ['Critical', 'Warning', 'Info'];
+            const statuses = ['Active', 'Acknowledged', 'Resolved'];
+            const messages = [
+                'CPU usage exceeded 95% threshold',
+                'Memory leak detected in process node-worker',
+                'Disk I/O latency above 200ms',
+                '500 Errors spiking on endpoint /api/v1/users',
+                'Network interface eth0 packet loss 15%',
+                'SSL certificate expiring in 7 days',
+                'Disk space below 10% on volume /var/log'
+            ];
+
+            let data = [];
+            for (let i = 1; i <= 25; i++) {
+                const sev = severities[Math.floor(Math.random() * severities.length)];
+                const stat = statuses[Math.floor(Math.random() * statuses.length)];
+
+                data.push({
+                    id: `AL-${2000 + i}`,
+                    server: servers[Math.floor(Math.random() * servers.length)],
+                    ip: `10.0.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}`,
+                    severity: sev,
+                    status: stat,
+                    message: messages[Math.floor(Math.random() * messages.length)],
+                    timestamp: new Date(Date.now() - Math.floor(Math.random() * 10000000)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    cpuHistory: Array.from({length: 10}, () => Math.floor(Math.random() * 40) + (sev === 'Critical' ? 50 : 20))
+                });
+            }
+            return data.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+        };
+
+        let allAlerts = generateData();
+        let filteredAlerts = [...allAlerts];
+        let selectedIds = new Set();
+        let currentChart = null;
+
+        // --- DOM Elements ---
+        const tableBody = document.getElementById('alerts-table-body');
+        const searchInput = document.getElementById('search-input');
+        const filterSeverity = document.getElementById('filter-severity');
+        const filterStatus = document.getElementById('filter-status');
+        const selectAllCheckbox = document.getElementById('select-all');
+        const statTotal = document.getElementById('stat-total');
+        const statCritical = document.getElementById('stat-critical');
+        const statWarning = document.getElementById('stat-warning');
+        const statResolved = document.getElementById('stat-resolved');
+        const showingText = document.getElementById('showing-text');
+        const detailPanel = document.getElementById('detail-panel');
+
+        // --- Rendering ---
+        function getSeverityColor(severity) {
+            switch(severity) {
+                case 'Critical': return 'text-red-500 bg-red-500/10 border-red-500/20';
+                case 'Warning': return 'text-amber-500 bg-amber-500/10 border-amber-500/20';
+                case 'Info': return 'text-blue-500 bg-blue-500/10 border-blue-500/20';
+                default: return 'text-slate-500';
+            }
+        }
+
+        function getStatusDot(status) {
+            switch(status) {
+                case 'Active': return 'w-2.5 h-2.5 rounded-full bg-red-500 status-critical';
+                case 'Acknowledged': return 'w-2.5 h-2.5 rounded-full bg-amber-500';
+                case 'Resolved': return 'w-2.5 h-2.5 rounded-full bg-emerald-500';
+            }
+        }
+
+        function renderStats() {
+            statTotal.innerText = allAlerts.length;
+            statCritical.innerText = allAlerts.filter(a => a.severity === 'Critical' && a.status !== 'Resolved').length;
+            statWarning.innerText = allAlerts.filter(a => a.severity === 'Warning' && a.status !== 'Resolved').length;
+            statResolved.innerText = allAlerts.filter(a => a.status === 'Resolved').length;
+        }
+
+        function renderTable() {
+            tableBody.innerHTML = '';
+
+            if (filteredAlerts.length === 0) {
+                tableBody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-500">No alerts found matching criteria.</td></tr>`;
+                return;
+            }
+
+            filteredAlerts.forEach(alert => {
+                const isSelected = selectedIds.has(alert.id);
+                const row = document.createElement('tr');
+                row.className = `hover:bg-slate-800/50 transition-colors cursor-pointer border-l-4 ${alert.severity === 'Critical' && alert.status !== 'Resolved' ? 'border-red-500' : 'border-transparent'}`;
+                row.onclick = (e) => {
+                    // Prevent triggering when clicking checkbox directly
+                    if(e.target.type !== 'checkbox') {
+                        showDetails(alert);
+                    }
+                };
+
+                row.innerHTML = `
+                    <td class="p-4" onclick="event.stopPropagation()">
+                        <input type="checkbox" class="row-checkbox rounded bg-slate-700 border-slate-600 text-indigo-600 focus:ring-0"
+                            data-id="${alert.id}" ${isSelected ? 'checked' : ''}>
+                    </td>
+                    <td class="p-4">
+                        <div class="flex items-center gap-2">
+                            <div class="${getStatusDot(alert.status)}"></div>
+                            <span class="text-slate-300">${alert.status}</span>
+                        </div>
+                    </td>
+                    <td class="p-4">
+                        <div class="font-medium text-white">${alert.server}</div>
+                        <div class="text-xs text-slate-500 font-mono">${alert.id}</div>
+                    </td>
+                    <td class="p-4">
+                        <span class="px-2 py-1 rounded text-xs font-semibold border ${getSeverityColor(alert.severity)}">
+                            ${alert.severity}
+                        </span>
+                    </td>
+                    <td class="p-4 text-slate-400 truncate max-w-xs" title="${alert.message}">${alert.message}</td>
+                    <td class="p-4 text-slate-400 text-xs">${alert.timestamp}</td>
+                    <td class="p-4 text-right">
+                        <button class="text-slate-500 hover:text-indigo-400 transition-colors"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+                    </td>
+                `;
+                tableBody.appendChild(row);
+            });
+
+            // Re-attach checkbox listeners
+            document.querySelectorAll('.row-checkbox').forEach(cb => {
+                cb.addEventListener('change', (e) => {
+                    const id = e.target.dataset.id;
+                    if (e.target.checked) selectedIds.add(id);
+                    else selectedIds.delete(id);
+                    updateSelectAllState();
+                });
+            });
+
+            showingText.innerText = `Showing ${filteredAlerts.length} alerts`;
+        }
+
+        // --- Filtering Logic ---
+        function applyFilters() {
+            const search = searchInput.value.toLowerCase();
+            const sev = filterSeverity.value;
+            const stat = filterStatus.value;
+
+            filteredAlerts = allAlerts.filter(alert => {
+                const matchesSearch = alert.server.toLowerCase().includes(search) || alert.id.toLowerCase().includes(search);
+                const matchesSev = sev === 'all' || alert.severity === sev;
+                const matchesStat = stat === 'all' || alert.status === stat;
+                return matchesSearch && matchesSev && matchesStat;
+            });
+
+            renderTable();
+        }
+
+        // --- Selection Logic ---
+        function updateSelectAllState() {
+            const visibleIds = filteredAlerts.map(a => a.id);
+            const allVisibleSelected = visibleIds.every(id => selectedIds.has(id));
+            selectAllCheckbox.checked = allVisibleSelected && visibleIds.length > 0;
+        }
+
+        selectAllCheckbox.addEventListener('change', (e) => {
+            if (e.target.checked) {
+                filteredAlerts.forEach(a => selectedIds.add(a.id));
+            } else {
+                filteredAlerts.forEach(a => selectedIds.delete(a.id));
+            }
+            renderTable();
+        });
+
+        // --- Detail View Logic ---
+        function showDetails(alert) {
+            detailPanel.classList.remove('hidden');
+            detailPanel.classList.add('fade-in');
+
+            document.getElementById('detail-id').innerText = alert.id;
+            document.getElementById('detail-server').innerText = alert.server;
+            document.getElementById('detail-ip').innerText = alert.ip;
+            document.getElementById('detail-message').innerText = alert.message;
+
+            const badge = document.getElementById('detail-badge');
+            badge.className = `px-3 py-1 rounded-full text-xs font-bold border ${getSeverityColor(alert.severity)}`;
+            badge.innerText = alert.severity.toUpperCase();
+
+            renderChart(alert);
+        }
+
+        function closeDetails() {
+            detailPanel.classList.add('hidden');
+        }
+
+        // --- Chart.js Integration ---
+        function renderChart(alert) {
+            const ctx = document.getElementById('performanceChart').getContext('2d');
+
+            if (currentChart) {
+                currentChart.destroy();
+            }
+
+            // Gradient
+            const gradient = ctx.createLinearGradient(0, 0, 0, 200);
+            gradient.addColorStop(0, 'rgba(99, 102, 241, 0.5)'); // Indigo
+            gradient.addColorStop(1, 'rgba(99, 102, 241, 0)');
+
+            currentChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: ['-9m', '-8m', '-7m', '-6m', '-5m', '-4m', '-3m', '-2m', '-1m', 'Now'],
+                    datasets: [{
+                        label: 'CPU Load (%)',
+                        data: alert.cpuHistory,
+                        borderColor: '#6366f1',
+                        backgroundColor: gradient,
+                        borderWidth: 2,
+                        pointBackgroundColor: '#818cf8',
+                        pointBorderColor: '#fff',
+                        fill: true,
+                        tension: 0.4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100,
+                            grid: { color: '#334155' },
+                            ticks: { color: '#94a3b8', font: { size: 10 } }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: '#94a3b8', font: { size: 10 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        // --- Bulk Actions ---
+        function handleBulkAction(action) {
+            if (selectedIds.size === 0) return;
+
+            if (confirm(`Are you sure you want to ${action} ${selectedIds.size} alerts?`)) {
+                allAlerts = allAlerts.map(alert => {
+                    if (selectedIds.has(alert.id)) {
+                        if (action === 'resolve') return { ...alert, status: 'Resolved' };
+                        if (action === 'acknowledge') return { ...alert, status: 'Acknowledged' };
+                    }
+                    return alert;
+                });
+
+                selectedIds.clear();
+                selectAllCheckbox.checked = false;
+                applyFilters(); // Re-render
+                renderStats();
+            }
+        }
+
+        // --- Event Listeners ---
+        searchInput.addEventListener('input', applyFilters);
+        filterSeverity.addEventListener('change', applyFilters);
+        filterStatus.addEventListener('change', applyFilters);
+
+        // --- Init ---
+        renderStats();
+        renderTable();
+        // Select first item by default to show chart
+        if(allAlerts.length > 0) showDetails(allAlerts[0]);
+
+    </script>
+</body>
+</html>

@@ -1,0 +1,1236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Table to Chart — Converter</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #22263a;
+      --border: #2e3350;
+      --accent: #5b6ef5;
+      --accent2: #7c8ff7;
+      --accent-glow: rgba(91,110,245,0.25);
+      --text: #e8eaf6;
+      --text-muted: #8b90b0;
+      --success: #4caf7d;
+      --warn: #f5a623;
+      --danger: #f05252;
+      --radius: 10px;
+      --radius-sm: 6px;
+      --font: 'Segoe UI', system-ui, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 14px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── HEADER ── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 28px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .logo-icon {
+      width: 36px; height: 36px;
+      background: linear-gradient(135deg, var(--accent), #9b6ef5);
+      border-radius: 8px;
+      display: grid; place-items: center;
+      font-size: 18px;
+    }
+    header h1 { font-size: 17px; font-weight: 700; letter-spacing: -.3px; }
+    header .badge {
+      margin-left: 6px;
+      background: var(--accent-glow);
+      color: var(--accent2);
+      border: 1px solid var(--accent);
+      border-radius: 20px;
+      font-size: 10px;
+      padding: 2px 8px;
+      font-weight: 600;
+      letter-spacing: .5px;
+    }
+    header .spacer { flex: 1; }
+    .btn-sm {
+      padding: 6px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 12px;
+      transition: all .18s;
+    }
+    .btn-sm:hover { border-color: var(--accent); color: var(--accent2); }
+
+    /* ── LAYOUT ── */
+    .app {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      grid-template-rows: 1fr;
+      flex: 1;
+      height: calc(100vh - 65px);
+      overflow: hidden;
+    }
+
+    /* ── SIDEBAR ── */
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 20px 16px;
+      gap: 20px;
+    }
+    .panel {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .panel-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .8px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .panel-title .dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 6px var(--accent);
+    }
+
+    /* Upload area */
+    .upload-zone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 28px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: all .2s;
+      position: relative;
+    }
+    .upload-zone:hover, .upload-zone.drag-over {
+      border-color: var(--accent);
+      background: var(--accent-glow);
+    }
+    .upload-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+    .upload-zone .upload-icon { font-size: 32px; margin-bottom: 8px; }
+    .upload-zone p { color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+    .upload-zone strong { color: var(--accent2); }
+
+    /* Sheet tabs */
+    .sheet-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .sheet-tab {
+      padding: 4px 11px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .sheet-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    /* Form controls */
+    label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 5px; }
+    select, input[type="number"], input[type="text"] {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      padding: 7px 10px;
+      font-size: 13px;
+      outline: none;
+      transition: border-color .15s;
+      appearance: none;
+    }
+    select:focus, input:focus { border-color: var(--accent); }
+
+    .form-row { margin-bottom: 12px; }
+    .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+
+    /* Axis multi-select */
+    .axis-select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      max-height: 120px;
+      overflow-y: auto;
+      padding: 4px;
+    }
+    .axis-option {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 7px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: background .12s;
+      user-select: none;
+    }
+    .axis-option:hover { background: var(--surface2); }
+    .axis-option input[type="checkbox"] {
+      width: 14px; height: 14px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* Chart type grid */
+    .chart-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+    }
+    .chart-type-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 5px;
+      padding: 10px 4px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 10px;
+      transition: all .15s;
+    }
+    .chart-type-btn:hover { border-color: var(--accent); color: var(--accent2); }
+    .chart-type-btn.active { border-color: var(--accent); background: var(--accent-glow); color: var(--accent2); }
+    .chart-type-btn span { font-size: 20px; }
+
+    /* Generate button */
+    .btn-generate {
+      width: 100%;
+      padding: 11px;
+      border-radius: var(--radius);
+      border: none;
+      background: linear-gradient(135deg, var(--accent), #7c50f5);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity .18s, transform .1s;
+      box-shadow: 0 4px 20px var(--accent-glow);
+    }
+    .btn-generate:hover { opacity: .9; transform: translateY(-1px); }
+    .btn-generate:active { transform: translateY(0); }
+    .btn-generate:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+
+    /* ── MAIN ── */
+    .main {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Tab bar */
+    .tab-bar {
+      display: flex;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 20px;
+    }
+    .tab {
+      padding: 13px 18px;
+      font-size: 13px;
+      color: var(--text-muted);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all .15s;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tab:hover { color: var(--text); }
+    .tab.active { color: var(--accent2); border-bottom-color: var(--accent); }
+
+    .tab-content { flex: 1; overflow: hidden; position: relative; }
+    .tab-pane { display: none; height: 100%; overflow: auto; }
+    .tab-pane.active { display: flex; flex-direction: column; }
+
+    /* ── DATA TABLE ── */
+    #pane-data { padding: 20px; }
+    .table-toolbar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .table-toolbar input[type="text"] {
+      width: 200px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    .table-info { color: var(--text-muted); font-size: 12px; margin-left: auto; }
+
+    .table-wrapper {
+      overflow: auto;
+      flex: 1;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    table { border-collapse: collapse; width: 100%; min-width: 600px; }
+    thead th {
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .4px;
+      padding: 10px 12px;
+      border-bottom: 2px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+    }
+    thead th:hover { color: var(--accent2); }
+    thead th.sort-asc::after { content: ' ▲'; font-size: 9px; }
+    thead th.sort-desc::after { content: ' ▼'; font-size: 9px; }
+    tbody tr { border-bottom: 1px solid var(--border); transition: background .1s; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: var(--surface2); }
+    tbody td {
+      padding: 8px 12px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    tbody td.editable {
+      cursor: text;
+      position: relative;
+    }
+    tbody td.editable:hover::after {
+      content: '';
+      position: absolute;
+      inset: 2px;
+      border: 1px solid var(--accent);
+      border-radius: 3px;
+      pointer-events: none;
+    }
+    tbody td[contenteditable="true"] {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+      background: var(--surface2);
+    }
+    .row-num {
+      color: var(--text-muted);
+      font-size: 11px;
+      width: 40px;
+      text-align: center;
+      background: var(--surface);
+    }
+
+    /* Range highlight */
+    thead th.in-range { background: rgba(91,110,245,.15); color: var(--accent2); }
+    tbody td.in-range { background: rgba(91,110,245,.05); }
+
+    /* ── CHART PANE ── */
+    #pane-chart {
+      flex-direction: column;
+      padding: 20px;
+      gap: 16px;
+    }
+    .chart-toolbar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .chart-container {
+      flex: 1;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      position: relative;
+      min-height: 300px;
+    }
+    .chart-container canvas {
+      max-height: 100% !important;
+    }
+    .chart-empty {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+      gap: 12px;
+    }
+    .chart-empty .empty-icon { font-size: 56px; opacity: .4; }
+
+    /* Chart options row */
+    .chart-opts {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .chart-opts label { margin: 0; }
+    .toggle-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .toggle {
+      width: 34px; height: 18px;
+      background: var(--border);
+      border-radius: 9px;
+      position: relative;
+      cursor: pointer;
+      transition: background .2s;
+    }
+    .toggle.on { background: var(--accent); }
+    .toggle::after {
+      content: '';
+      position: absolute;
+      top: 2px; left: 2px;
+      width: 14px; height: 14px;
+      background: #fff;
+      border-radius: 50%;
+      transition: transform .2s;
+    }
+    .toggle.on::after { transform: translateX(16px); }
+
+    /* Download btn */
+    .btn-outline {
+      padding: 7px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--accent);
+      background: transparent;
+      color: var(--accent2);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .btn-outline:hover { background: var(--accent-glow); }
+
+    /* ── TOASTS ── */
+    .toast-container {
+      position: fixed;
+      bottom: 24px; right: 24px;
+      display: flex; flex-direction: column; gap: 10px;
+      z-index: 9999;
+    }
+    .toast {
+      padding: 11px 18px;
+      border-radius: var(--radius);
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      box-shadow: 0 4px 20px rgba(0,0,0,.4);
+      animation: slideIn .25s ease;
+      max-width: 320px;
+    }
+    .toast.success { border-color: var(--success); color: var(--success); }
+    .toast.error { border-color: var(--danger); color: var(--danger); }
+    .toast.info { border-color: var(--accent); color: var(--accent2); }
+    @keyframes slideIn { from { transform: translateX(40px); opacity:0; } to { transform: translateX(0); opacity:1; } }
+
+    /* ── WELCOME ── */
+    .welcome {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      flex: 1; gap: 16px; color: var(--text-muted); text-align: center; padding: 40px;
+    }
+    .welcome-icon { font-size: 72px; opacity: .25; }
+    .welcome h2 { font-size: 20px; color: var(--text); font-weight: 600; }
+    .welcome p { font-size: 13px; line-height: 1.7; max-width: 360px; }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 720px) {
+      .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+      .sidebar { max-height: 280px; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo-icon">📊</div>
+  <h1>TableChart <span class="badge">PRO</span></h1>
+  <div class="spacer"></div>
+  <button class="btn-sm" onclick="resetAll()">↺ Reset</button>
+</header>
+
+<div class="app">
+  <!-- ═══════════════ SIDEBAR ═══════════════ -->
+  <aside class="sidebar">
+
+    <!-- Upload -->
+    <div class="panel">
+      <div class="panel-title"><span class="dot"></span>Data Source</div>
+      <div class="upload-zone" id="uploadZone">
+        <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" />
+        <div class="upload-icon">📁</div>
+        <p><strong>Click or drag &amp; drop</strong><br>Excel (.xlsx, .xls) or CSV</p>
+      </div>
+      <div id="sheetArea" style="margin-top:12px; display:none;">
+        <label>Sheet</label>
+        <div class="sheet-tabs" id="sheetTabs"></div>
+      </div>
+    </div>
+
+    <!-- Data Range -->
+    <div class="panel">
+      <div class="panel-title"><span class="dot"></span>Data Range</div>
+      <div class="form-row">
+        <label>Header Row</label>
+        <select id="headerRow">
+          <option value="0">Row 1</option>
+          <option value="1">Row 2</option>
+          <option value="2">Row 3</option>
+        </select>
+      </div>
+      <div class="form-row-2">
+        <div>
+          <label>Start Col</label>
+          <input type="number" id="startCol" min="1" value="1" />
+        </div>
+        <div>
+          <label>End Col</label>
+          <input type="number" id="endCol" min="1" value="10" placeholder="All" />
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div>
+          <label>Start Row</label>
+          <input type="number" id="startRow" min="1" value="1" />
+        </div>
+        <div>
+          <label>End Row</label>
+          <input type="number" id="endRow" min="1" placeholder="All" />
+        </div>
+      </div>
+      <button class="btn-sm" style="width:100%" onclick="applyRange()">Apply Range</button>
+    </div>
+
+    <!-- Axis -->
+    <div class="panel">
+      <div class="panel-title"><span class="dot"></span>Axis Setup</div>
+      <div class="form-row">
+        <label>X Axis (Labels)</label>
+        <select id="xAxisCol">
+          <option value="">— select column —</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Y Axis (Values) — multi-select</label>
+        <div class="axis-select" id="yAxisCols"></div>
+      </div>
+    </div>
+
+    <!-- Chart Type -->
+    <div class="panel">
+      <div class="panel-title"><span class="dot"></span>Chart Type</div>
+      <div class="chart-grid" id="chartTypeGrid">
+        <button class="chart-type-btn active" data-type="bar"><span>📊</span>Bar</button>
+        <button class="chart-type-btn" data-type="line"><span>📈</span>Line</button>
+        <button class="chart-type-btn" data-type="pie"><span>🥧</span>Pie</button>
+        <button class="chart-type-btn" data-type="doughnut"><span>🍩</span>Donut</button>
+        <button class="chart-type-btn" data-type="radar"><span>🕸️</span>Radar</button>
+        <button class="chart-type-btn" data-type="polarArea"><span>🌀</span>Polar</button>
+        <button class="chart-type-btn" data-type="scatter"><span>✦</span>Scatter</button>
+        <button class="chart-type-btn" data-type="bubble"><span>🫧</span>Bubble</button>
+        <button class="chart-type-btn" data-type="horizontalBar"><span>📉</span>H-Bar</button>
+      </div>
+    </div>
+
+    <!-- Generate -->
+    <button class="btn-generate" id="generateBtn" onclick="generateChart()" disabled>
+      ✦ Generate Chart
+    </button>
+
+  </aside>
+
+  <!-- ═══════════════ MAIN ═══════════════ -->
+  <div class="main">
+    <div class="tab-bar">
+      <div class="tab active" data-tab="data">🗂 Data Table</div>
+      <div class="tab" data-tab="chart">📊 Chart View</div>
+    </div>
+
+    <div class="tab-content">
+      <!-- DATA PANE -->
+      <div class="tab-pane active" id="pane-data">
+        <div id="welcomeMsg" class="welcome">
+          <div class="welcome-icon">📂</div>
+          <h2>Import your data</h2>
+          <p>Upload an Excel or CSV file using the panel on the left. Your data will appear here as an editable table.</p>
+        </div>
+        <div id="tableArea" style="display:none; flex-direction:column; flex:1; overflow:hidden;">
+          <div class="table-toolbar">
+            <input type="text" id="searchInput" placeholder="🔍 Search…" oninput="filterTable()" />
+            <button class="btn-sm" onclick="addRow()">+ Row</button>
+            <button class="btn-sm" onclick="addCol()">+ Col</button>
+            <button class="btn-sm" onclick="deleteSelectedRows()" style="color:var(--danger)">🗑 Delete</button>
+            <span class="table-info" id="tableInfo"></span>
+          </div>
+          <div class="table-wrapper" id="tableWrapper">
+            <table id="dataTable">
+              <thead id="tableHead"></thead>
+              <tbody id="tableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- CHART PANE -->
+      <div class="tab-pane" id="pane-chart">
+        <div class="chart-toolbar">
+          <div class="chart-opts">
+            <div class="toggle-wrap">
+              <div class="toggle on" id="toggleLegend" onclick="toggleOption('legend')"></div>
+              <span>Legend</span>
+            </div>
+            <div class="toggle-wrap">
+              <div class="toggle on" id="toggleGrid" onclick="toggleOption('grid')"></div>
+              <span>Grid</span>
+            </div>
+            <div class="toggle-wrap">
+              <div class="toggle" id="toggleFill" onclick="toggleOption('fill')"></div>
+              <span>Fill</span>
+            </div>
+            <div class="toggle-wrap">
+              <div class="toggle on" id="toggleAnimation" onclick="toggleOption('animation')"></div>
+              <span>Animate</span>
+            </div>
+          </div>
+          <div style="flex:1"></div>
+          <div class="form-row" style="margin:0; display:flex; align-items:center; gap:8px;">
+            <label style="margin:0; font-size:12px;">Title:</label>
+            <input type="text" id="chartTitle" placeholder="Chart title…" style="width:180px; padding:6px 10px; font-size:12px;" oninput="updateChartTitle()" />
+          </div>
+          <button class="btn-outline" onclick="downloadChart()">⬇ PNG</button>
+          <button class="btn-outline" onclick="downloadCSV()">⬇ CSV</button>
+        </div>
+        <div class="chart-container" id="chartContainer">
+          <div class="chart-empty" id="chartEmpty">
+            <div class="empty-icon">📊</div>
+            <p>Configure your data and click <strong>Generate Chart</strong></p>
+          </div>
+          <canvas id="myChart" style="display:none;"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+/* ═══════════════════════════════════════════
+   STATE
+═══════════════════════════════════════════ */
+const state = {
+  workbook: null,
+  sheetName: null,
+  rawData: [],      // 2D array from sheet (strings/numbers)
+  headers: [],
+  rows: [],         // filtered / ranged rows (arrays)
+  displayRows: [],  // after search filter
+  chartInst: null,
+  selectedType: 'bar',
+  sortCol: -1,
+  sortDir: 1,
+  opts: { legend: true, grid: true, fill: false, animation: true },
+  selectedRows: new Set(),
+};
+
+const PALETTE = [
+  'rgba(91,110,245,0.82)',  'rgba(124,143,247,0.82)', 'rgba(76,175,125,0.82)',
+  'rgba(245,166,35,0.82)',  'rgba(240,82,82,0.82)',   'rgba(155,110,245,0.82)',
+  'rgba(44,200,195,0.82)',  'rgba(245,120,155,0.82)', 'rgba(200,220,80,0.82)',
+  'rgba(80,160,220,0.82)',
+];
+const PALETTE_SOLID = PALETTE.map(c => c.replace('0.82','1'));
+
+/* ═══════════════════════════════════════════
+   TABS
+═══════════════════════════════════════════ */
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('pane-' + tab.dataset.tab).classList.add('active');
+    if (tab.dataset.tab === 'chart' && state.chartInst) {
+      setTimeout(() => state.chartInst.resize(), 50);
+    }
+  });
+});
+
+/* ═══════════════════════════════════════════
+   FILE UPLOAD
+═══════════════════════════════════════════ */
+const uploadZone = document.getElementById('uploadZone');
+const fileInput  = document.getElementById('fileInput');
+
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) processFile(file);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) processFile(fileInput.files[0]); });
+
+function processFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      if (ext === 'csv') {
+        const wb = XLSX.read(e.target.result, { type: 'string', raw: false });
+        state.workbook = wb;
+      } else {
+        const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+        state.workbook = wb;
+      }
+      renderSheetTabs();
+      loadSheet(state.workbook.SheetNames[0]);
+      toast('File loaded: ' + file.name, 'success');
+    } catch(err) {
+      toast('Error reading file: ' + err.message, 'error');
+    }
+  };
+  if (ext === 'csv') reader.readAsText(file);
+  else reader.readAsArrayBuffer(file);
+}
+
+function renderSheetTabs() {
+  const wb = state.workbook;
+  const area = document.getElementById('sheetArea');
+  const tabs = document.getElementById('sheetTabs');
+  area.style.display = 'block';
+  tabs.innerHTML = '';
+  wb.SheetNames.forEach(name => {
+    const btn = document.createElement('button');
+    btn.className = 'sheet-tab';
+    btn.textContent = name;
+    btn.onclick = () => loadSheet(name);
+    tabs.appendChild(btn);
+  });
+}
+
+function loadSheet(name) {
+  state.sheetName = name;
+  document.querySelectorAll('.sheet-tab').forEach(b => {
+    b.classList.toggle('active', b.textContent === name);
+  });
+  const ws = state.workbook.Sheets[name];
+  const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  state.rawData = raw;
+  applyRange();
+}
+
+/* ═══════════════════════════════════════════
+   RANGE + TABLE RENDER
+═══════════════════════════════════════════ */
+function applyRange() {
+  if (!state.rawData.length) return;
+  const headerRow = parseInt(document.getElementById('headerRow').value) || 0;
+  let startCol = (parseInt(document.getElementById('startCol').value) || 1) - 1;
+  let startRow = (parseInt(document.getElementById('startRow').value) || 1) - 1;
+  const endColVal = document.getElementById('endCol').value;
+  const endRowVal = document.getElementById('endRow').value;
+
+  const maxCols = Math.max(...state.rawData.map(r => r.length));
+  const maxRows = state.rawData.length;
+
+  let endCol = endColVal ? Math.min(parseInt(endColVal), maxCols) - 1 : maxCols - 1;
+  let endRow = endRowVal ? Math.min(parseInt(endRowVal), maxRows) - 1 : maxRows - 1;
+
+  startCol = Math.max(0, startCol);
+  startRow = Math.max(0, startRow);
+  if (endCol < startCol) endCol = maxCols - 1;
+  if (endRow < startRow) endRow = maxRows - 1;
+
+  // headers
+  const headerRowData = state.rawData[headerRow] || [];
+  state.headers = [];
+  for (let c = startCol; c <= endCol; c++) {
+    state.headers.push(String(headerRowData[c] !== undefined ? headerRowData[c] : `Col ${c+1}`));
+  }
+
+  // data rows
+  state.rows = [];
+  for (let r = startRow; r <= endRow; r++) {
+    if (r === headerRow) continue;
+    const row = state.rawData[r] || [];
+    const slice = [];
+    for (let c = startCol; c <= endCol; c++) {
+      slice.push(row[c] !== undefined ? row[c] : '');
+    }
+    state.rows.push(slice);
+  }
+
+  state.sortCol = -1;
+  state.sortDir = 1;
+  state.selectedRows.clear();
+  renderAxisOptions();
+  renderTable();
+}
+
+/* ═══════════════════════════════════════════
+   AXIS OPTIONS
+═══════════════════════════════════════════ */
+function renderAxisOptions() {
+  const xSel = document.getElementById('xAxisCol');
+  const ySel = document.getElementById('yAxisCols');
+
+  const prev_x = xSel.value;
+  xSel.innerHTML = '<option value="">— select column —</option>';
+  state.headers.forEach((h, i) => {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = h;
+    xSel.appendChild(o);
+  });
+  if (prev_x !== '' && parseInt(prev_x) < state.headers.length) xSel.value = prev_x;
+  else xSel.value = '0';
+
+  ySel.innerHTML = '';
+  state.headers.forEach((h, i) => {
+    const label = document.createElement('label');
+    label.className = 'axis-option';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = i;
+    // auto-check numeric-looking columns (skip x axis default)
+    if (i > 0) {
+      const hasNum = state.rows.some(r => r[i] !== '' && !isNaN(parseFloat(r[i])));
+      if (hasNum) cb.checked = true;
+    }
+    label.appendChild(cb);
+    label.appendChild(document.createTextNode(h));
+    ySel.appendChild(label);
+  });
+
+  document.getElementById('generateBtn').disabled = false;
+}
+
+/* ═══════════════════════════════════════════
+   TABLE RENDER
+═══════════════════════════════════════════ */
+function renderTable(rows) {
+  const data = rows || state.rows;
+  state.displayRows = data;
+  const thead = document.getElementById('tableHead');
+  const tbody = document.getElementById('tableBody');
+  const info  = document.getElementById('tableInfo');
+
+  // head
+  thead.innerHTML = '';
+  const tr = document.createElement('tr');
+  // row num
+  const th0 = document.createElement('th');
+  th0.className = 'row-num'; th0.textContent = '#'; tr.appendChild(th0);
+  // select all
+  const thSel = document.createElement('th');
+  thSel.innerHTML = '<input type="checkbox" style="width:14px;height:14px;accent-color:var(--accent)" id="selectAll" />';
+  thSel.style.width='32px';
+  tr.appendChild(thSel);
+
+  state.headers.forEach((h, i) => {
+    const th = document.createElement('th');
+    th.textContent = h;
+    th.dataset.col = i;
+    if (i === state.sortCol) th.classList.add(state.sortDir === 1 ? 'sort-asc' : 'sort-desc');
+    th.onclick = () => sortBy(i);
+    tr.appendChild(th);
+  });
+  thead.appendChild(tr);
+
+  document.getElementById('selectAll').addEventListener('change', function() {
+    document.querySelectorAll('.row-cb').forEach(cb => {
+      cb.checked = this.checked;
+      const idx = parseInt(cb.dataset.idx);
+      if (this.checked) state.selectedRows.add(idx);
+      else state.selectedRows.delete(idx);
+    });
+  });
+
+  // body
+  tbody.innerHTML = '';
+  data.forEach((row, ri) => {
+    const tr = document.createElement('tr');
+    const tdNum = document.createElement('td');
+    tdNum.className = 'row-num'; tdNum.textContent = ri + 1; tr.appendChild(tdNum);
+    // checkbox
+    const tdCb = document.createElement('td');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.className = 'row-cb'; cb.dataset.idx = ri;
+    cb.style = 'width:14px;height:14px;accent-color:var(--accent)';
+    if (state.selectedRows.has(ri)) cb.checked = true;
+    cb.addEventListener('change', () => {
+      if (cb.checked) state.selectedRows.add(ri); else state.selectedRows.delete(ri);
+    });
+    tdCb.appendChild(cb); tr.appendChild(tdCb);
+
+    row.forEach((cell, ci) => {
+      const td = document.createElement('td');
+      td.className = 'editable';
+      td.textContent = cell;
+      td.setAttribute('contenteditable', 'true');
+      td.dataset.row = ri; td.dataset.col = ci;
+      td.addEventListener('blur', onCellEdit);
+      td.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); td.blur(); }
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const next = tbody.querySelector(`[data-row="${ri}"][data-col="${ci+1}"]`);
+          if (next) next.focus();
+        }
+      });
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+
+  info.textContent = `${data.length} rows × ${state.headers.length} cols`;
+  document.getElementById('welcomeMsg').style.display = 'none';
+  document.getElementById('tableArea').style.display = 'flex';
+}
+
+function onCellEdit(e) {
+  const td = e.target;
+  const ri = parseInt(td.dataset.row);
+  const ci = parseInt(td.dataset.col);
+  const val = td.textContent.trim();
+  state.rows[ri][ci] = isNaN(val) || val === '' ? val : parseFloat(val);
+  // live chart update
+  if (state.chartInst) generateChart(true);
+}
+
+/* ═══════════════════════════════════════════
+   SORT
+═══════════════════════════════════════════ */
+function sortBy(col) {
+  if (state.sortCol === col) state.sortDir *= -1;
+  else { state.sortCol = col; state.sortDir = 1; }
+  const sorted = [...state.rows].sort((a, b) => {
+    let va = a[col], vb = b[col];
+    const na = parseFloat(va), nb = parseFloat(vb);
+    if (!isNaN(na) && !isNaN(nb)) return (na - nb) * state.sortDir;
+    return String(va).localeCompare(String(vb)) * state.sortDir;
+  });
+  renderTable(sorted);
+}
+
+/* ═══════════════════════════════════════════
+   SEARCH / FILTER
+═══════════════════════════════════════════ */
+function filterTable() {
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  if (!q) { renderTable(); return; }
+  const filtered = state.rows.filter(row => row.some(c => String(c).toLowerCase().includes(q)));
+  renderTable(filtered);
+}
+
+/* ═══════════════════════════════════════════
+   ADD ROW / COL
+═══════════════════════════════════════════ */
+function addRow() {
+  state.rows.push(new Array(state.headers.length).fill(''));
+  renderTable();
+  if (state.chartInst) generateChart(true);
+  toast('Row added', 'info');
+}
+
+function addCol() {
+  const name = prompt('Column name:', `Col ${state.headers.length + 1}`);
+  if (name === null) return;
+  state.headers.push(name);
+  state.rows.forEach(r => r.push(''));
+  renderAxisOptions();
+  renderTable();
+  toast(`Column "${name}" added`, 'info');
+}
+
+function deleteSelectedRows() {
+  if (!state.selectedRows.size) { toast('Select rows to delete', 'info'); return; }
+  state.rows = state.rows.filter((_, i) => !state.selectedRows.has(i));
+  state.selectedRows.clear();
+  renderTable();
+  if (state.chartInst) generateChart(true);
+  toast('Rows deleted', 'success');
+}
+
+/* ═══════════════════════════════════════════
+   CHART TYPE BUTTONS
+═══════════════════════════════════════════ */
+document.getElementById('chartTypeGrid').addEventListener('click', e => {
+  const btn = e.target.closest('.chart-type-btn');
+  if (!btn) return;
+  document.querySelectorAll('.chart-type-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  state.selectedType = btn.dataset.type;
+  if (state.chartInst) generateChart(true);
+});
+
+/* ═══════════════════════════════════════════
+   GENERATE CHART
+═══════════════════════════════════════════ */
+function generateChart(silent = false) {
+  const xColIdx = parseInt(document.getElementById('xAxisCol').value);
+  const yCols = [...document.querySelectorAll('#yAxisCols input:checked')].map(c => parseInt(c.value));
+
+  if (yCols.length === 0) { if (!silent) toast('Select at least one Y-axis column', 'error'); return; }
+  if (isNaN(xColIdx) && state.selectedType !== 'scatter') { if (!silent) toast('Select an X-axis column', 'error'); return; }
+
+  const labels = state.rows.map(r => String(r[xColIdx] !== undefined ? r[xColIdx] : ''));
+  const type = state.selectedType === 'horizontalBar' ? 'bar' : state.selectedType;
+  const isHBar = state.selectedType === 'horizontalBar';
+  const isPie  = ['pie','doughnut','polarArea'].includes(type);
+  const isXY   = ['scatter','bubble'].includes(type);
+
+  let datasets;
+  if (isXY) {
+    datasets = yCols.map((ci, di) => {
+      const data = state.rows.map((r, ri) => {
+        const x = parseFloat(r[xColIdx]) || ri;
+        const y = parseFloat(r[ci]) || 0;
+        return state.selectedType === 'bubble'
+          ? { x, y, r: Math.abs(y / 5) + 3 }
+          : { x, y };
+      });
+      return { label: state.headers[ci], data, backgroundColor: PALETTE[di % PALETTE.length],
+               borderColor: PALETTE_SOLID[di % PALETTE.length], borderWidth: 1 };
+    });
+  } else {
+    datasets = yCols.map((ci, di) => {
+      const values = state.rows.map(r => parseFloat(r[ci]) || 0);
+      const bgColors = isPie
+        ? PALETTE.slice(0, values.length)
+        : PALETTE[di % PALETTE.length];
+      const bdColors = isPie
+        ? PALETTE_SOLID.slice(0, values.length)
+        : PALETTE_SOLID[di % PALETTE.length];
+      return {
+        label: state.headers[ci],
+        data: values,
+        backgroundColor: state.opts.fill && !isPie
+          ? (typeof bgColors === 'string' ? bgColors.replace('0.82','0.22') : bgColors)
+          : bgColors,
+        borderColor: bdColors,
+        borderWidth: isPie ? 1 : 2,
+        fill: state.opts.fill,
+        tension: 0.35,
+        pointRadius: type === 'line' ? 4 : undefined,
+      };
+    });
+  }
+
+  const titleText = document.getElementById('chartTitle').value || '';
+  const config = {
+    type,
+    data: { labels: isXY ? undefined : labels, datasets },
+    options: {
+      indexAxis: isHBar ? 'y' : 'x',
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: state.opts.animation ? { duration: 600 } : false,
+      plugins: {
+        legend: { display: state.opts.legend, labels: { color: '#8b90b0', font: { size: 12 } } },
+        title: {
+          display: !!titleText,
+          text: titleText,
+          color: '#e8eaf6',
+          font: { size: 15, weight: '600' },
+          padding: { bottom: 16 },
+        },
+        tooltip: {
+          backgroundColor: '#1a1d27',
+          borderColor: '#2e3350',
+          borderWidth: 1,
+          titleColor: '#e8eaf6',
+          bodyColor: '#8b90b0',
+        },
+      },
+      scales: isPie || isXY && false ? {} : {
+        x: {
+          grid: { color: state.opts.grid ? '#2e3350' : 'transparent' },
+          ticks: { color: '#8b90b0', font: { size: 11 } },
+          border: { color: '#2e3350' },
+        },
+        y: {
+          grid: { color: state.opts.grid ? '#2e3350' : 'transparent' },
+          ticks: { color: '#8b90b0', font: { size: 11 } },
+          border: { color: '#2e3350' },
+        },
+      },
+    },
+  };
+
+  // Remove scales for polar/pie/doughnut
+  if (isPie) delete config.options.scales;
+  if (isXY) {
+    config.options.scales = {
+      x: { type: 'linear', grid: { color: '#2e3350' }, ticks: { color: '#8b90b0' } },
+      y: { grid: { color: '#2e3350' }, ticks: { color: '#8b90b0' } },
+    };
+  }
+
+  const canvas = document.getElementById('myChart');
+  const empty  = document.getElementById('chartEmpty');
+
+  if (state.chartInst) { state.chartInst.destroy(); state.chartInst = null; }
+  canvas.style.display = 'block';
+  empty.style.display = 'none';
+  state.chartInst = new Chart(canvas, config);
+
+  // Switch to chart tab if not silent
+  if (!silent) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+    document.querySelector('[data-tab="chart"]').classList.add('active');
+    document.getElementById('pane-chart').classList.add('active');
+    setTimeout(() => state.chartInst.resize(), 60);
+    toast('Chart generated!', 'success');
+  }
+}
+
+/* ═══════════════════════════════════════════
+   CHART OPTIONS
+═══════════════════════════════════════════ */
+function toggleOption(key) {
+  state.opts[key] = !state.opts[key];
+  document.getElementById('toggle' + key.charAt(0).toUpperCase() + key.slice(1))
+    .classList.toggle('on', state.opts[key]);
+  if (state.chartInst) generateChart(true);
+}
+
+function updateChartTitle() {
+  if (state.chartInst) generateChart(true);
+}
+
+/* ═══════════════════════════════════════════
+   DOWNLOAD
+═══════════════════════════════════════════ */
+function downloadChart() {
+  if (!state.chartInst) { toast('Generate a chart first', 'error'); return; }
+  const a = document.createElement('a');
+  a.href = document.getElementById('myChart').toDataURL('image/png');
+  a.download = 'chart.png';
+  a.click();
+  toast('Chart downloaded', 'success');
+}
+
+function downloadCSV() {
+  if (!state.headers.length) { toast('No data to export', 'error'); return; }
+  let csv = state.headers.join(',') + '\n';
+  state.rows.forEach(r => {
+    csv += r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(',') + '\n';
+  });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'data.csv';
+  a.click();
+  toast('CSV downloaded', 'success');
+}
+
+/* ═══════════════════════════════════════════
+   RESET
+═══════════════════════════════════════════ */
+function resetAll() {
+  if (!confirm('Reset everything?')) return;
+  state.workbook = null; state.sheetName = null;
+  state.rawData = []; state.headers = []; state.rows = [];
+  state.sortCol = -1; state.selectedRows.clear();
+  if (state.chartInst) { state.chartInst.destroy(); state.chartInst = null; }
+  document.getElementById('fileInput').value = '';
+  document.getElementById('sheetArea').style.display = 'none';
+  document.getElementById('tableArea').style.display = 'none';
+  document.getElementById('welcomeMsg').style.display = 'flex';
+  document.getElementById('xAxisCol').innerHTML = '<option>— select column —</option>';
+  document.getElementById('yAxisCols').innerHTML = '';
+  document.getElementById('generateBtn').disabled = true;
+  document.getElementById('myChart').style.display = 'none';
+  document.getElementById('chartEmpty').style.display = 'flex';
+  document.querySelector('[data-tab="data"]').click();
+  toast('Reset complete', 'info');
+}
+
+/* ═══════════════════════════════════════════
+   TOAST
+═══════════════════════════════════════════ */
+function toast(msg, type = 'info') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  document.getElementById('toastContainer').appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+/* ═══════════════════════════════════════════
+   SAMPLE DATA (demo)
+═══════════════════════════════════════════ */
+function loadSampleData() {
+  const sample = [
+    ['Month','Sales','Expenses','Profit','Users'],
+    ['Jan',  42000, 28000, 14000, 1200],
+    ['Feb',  38500, 25000, 13500, 1050],
+    ['Mar',  51000, 31000, 20000, 1450],
+    ['Apr',  47000, 29500, 17500, 1380],
+    ['May',  63000, 35000, 28000, 1820],
+    ['Jun',  58000, 33000, 25000, 1700],
+    ['Jul',  72000, 40000, 32000, 2100],
+    ['Aug',  69000, 38000, 31000, 1980],
+    ['Sep',  55000, 32000, 23000, 1600],
+    ['Oct',  61000, 36000, 25000, 1750],
+    ['Nov',  78000, 44000, 34000, 2300],
+    ['Dec',  95000, 52000, 43000, 2800],
+  ];
+  state.rawData = sample;
+  state.headers = ['Month','Sales','Expenses','Profit','Users'];
+  state.rows = sample.slice(1).map(r => [...r]);
+  renderAxisOptions();
+  renderTable();
+  toast('Sample data loaded — click Generate Chart!', 'success');
+}
+
+// Auto-load sample on start
+loadSampleData();
+</script>
+</body>
+</html>

@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>销售分析系统 · 营收趋势仪表盘</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d2e;
+      --surface2: #22263a;
+      --border: #2e3354;
+      --accent1: #6c63ff;
+      --accent2: #00d4aa;
+      --accent3: #ff6b6b;
+      --accent4: #ffd93d;
+      --text: #e8eaf6;
+      --text-muted: #8892b0;
+      --positive: #00d4aa;
+      --negative: #ff6b6b;
+      --radius: 12px;
+      --shadow: 0 4px 24px rgba(0,0,0,.45);
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 32px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: .5px;
+    }
+    .logo svg { color: var(--accent1); }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .badge {
+      background: var(--accent1);
+      color: #fff;
+      font-size: .7rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 20px;
+      letter-spacing: .6px;
+    }
+    #lastUpdated {
+      font-size: .8rem;
+      color: var(--text-muted);
+    }
+
+    /* ── Layout ── */
+    .container { max-width: 1440px; margin: 0 auto; padding: 28px 32px; }
+
+    /* ── KPI strip ── */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      position: relative;
+      overflow: hidden;
+      transition: transform .2s, box-shadow .2s;
+    }
+    .kpi-card:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
+    .kpi-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      background: var(--card-color, var(--accent1));
+    }
+    .kpi-label { font-size: .78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: .8px; margin-bottom: 8px; }
+    .kpi-value { font-size: 1.9rem; font-weight: 800; line-height: 1; margin-bottom: 6px; }
+    .kpi-sub { font-size: .8rem; }
+    .kpi-sub.up { color: var(--positive); }
+    .kpi-sub.down { color: var(--negative); }
+    .kpi-icon {
+      position: absolute;
+      right: 20px; top: 50%;
+      transform: translateY(-50%);
+      opacity: .12;
+      font-size: 3.2rem;
+    }
+
+    /* ── Charts row ── */
+    .charts-row {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+    .card-title {
+      font-size: .95rem;
+      font-weight: 700;
+      letter-spacing: .3px;
+    }
+    .card-subtitle { font-size: .78rem; color: var(--text-muted); margin-top: 2px; }
+
+    /* legend pills */
+    .legend {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: .75rem;
+      color: var(--text-muted);
+    }
+    .legend-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+    }
+
+    /* chart canvas wrappers */
+    .chart-wrap { position: relative; }
+    #lineChartWrap { height: 320px; }
+    #barChartWrap { height: 320px; }
+    #pieChartWrap { height: 260px; }
+
+    /* ── Bottom row ── */
+    .bottom-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+
+    /* ── Controls ── */
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--text);
+      font-size: .8rem;
+      cursor: pointer;
+      transition: background .15s, border-color .15s;
+      font-family: inherit;
+    }
+    .btn:hover { background: var(--border); }
+    .btn.primary { background: var(--accent1); border-color: var(--accent1); color: #fff; }
+    .btn.primary:hover { background: #7c74ff; }
+    .year-toggle {
+      display: flex;
+      gap: 4px;
+    }
+    .year-btn {
+      padding: 5px 11px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--text-muted);
+      font-size: .78rem;
+      cursor: pointer;
+      transition: all .15s;
+      font-family: inherit;
+    }
+    .year-btn.active { background: var(--accent1); border-color: var(--accent1); color: #fff; }
+
+    /* ── Table ── */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: .82rem;
+    }
+    thead th {
+      padding: 10px 14px;
+      text-align: left;
+      color: var(--text-muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      font-size: .72rem;
+      letter-spacing: .7px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    tbody td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+      white-space: nowrap;
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: var(--surface2); }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .chip {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 20px;
+      font-size: .72rem;
+      font-weight: 700;
+    }
+    .chip.up { background: rgba(0,212,170,.15); color: var(--positive); }
+    .chip.down { background: rgba(255,107,107,.15); color: var(--negative); }
+
+    /* ── Sparkline inside table ── */
+    .spark { display: inline-flex; align-items: flex-end; gap: 2px; height: 20px; vertical-align: middle; }
+    .spark-bar { width: 4px; border-radius: 2px; background: var(--accent1); }
+
+    /* ── Footer ── */
+    footer {
+      text-align: center;
+      padding: 16px;
+      font-size: .75rem;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+    }
+
+    /* ── Tooltip override ── */
+    .chartjs-tooltip {
+      background: var(--surface2) !important;
+      border: 1px solid var(--border) !important;
+    }
+
+    /* ── Responsive ── */
+    @media (max-width: 1024px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .charts-row { grid-template-columns: 1fr; }
+      .bottom-row { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      .container { padding: 16px; }
+      header { padding: 14px 16px; }
+      .kpi-grid { grid-template-columns: 1fr 1fr; }
+      .kpi-value { font-size: 1.4rem; }
+    }
+
+    /* ── Toast ── */
+    .toast {
+      position: fixed;
+      bottom: 28px; right: 28px;
+      background: var(--surface2);
+      border: 1px solid var(--accent2);
+      color: var(--accent2);
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: .85rem;
+      font-weight: 600;
+      opacity: 0;
+      transform: translateY(10px);
+      transition: all .3s;
+      z-index: 999;
+      pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* Loading shimmer */
+    @keyframes shimmer {
+      0% { background-position: -400px 0; }
+      100% { background-position: 400px 0; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ── -->
+<header>
+  <div class="logo">
+    <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+    </svg>
+    销售分析系统 · 营收趋势仪表盘
+  </div>
+  <div class="header-right">
+    <span id="lastUpdated"></span>
+    <span class="badge">LIVE</span>
+  </div>
+</header>
+
+<div class="container">
+
+  <!-- ── KPI Cards ── -->
+  <div class="kpi-grid" id="kpiGrid"></div>
+
+  <!-- ── Line Chart + Pie ── -->
+  <div class="charts-row">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <div class="card-title">年度营收对比</div>
+          <div class="card-subtitle">月度营收（百万元）· 多年同期折线图</div>
+        </div>
+        <div style="display:flex;gap:12px;align-items:center;">
+          <div class="legend" id="lineLegend"></div>
+          <div class="year-toggle" id="yearToggle"></div>
+        </div>
+      </div>
+      <div class="chart-wrap" id="lineChartWrap">
+        <canvas id="lineChart"></canvas>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <div class="card-title">年度营收占比</div>
+          <div class="card-subtitle">各年度营收份额分布</div>
+        </div>
+      </div>
+      <div class="chart-wrap" id="pieChartWrap">
+        <canvas id="pieChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Bar Chart ── -->
+  <div class="card" style="margin-bottom:24px;">
+    <div class="card-header">
+      <div>
+        <div class="card-title">同比增长率</div>
+        <div class="card-subtitle">月度同比增长率（%）· 正值增长 / 负值下滑</div>
+      </div>
+      <div class="controls">
+        <select id="yoyYear" class="btn" style="cursor:pointer;"></select>
+      </div>
+    </div>
+    <div class="chart-wrap" id="barChartWrap">
+      <canvas id="barChart"></canvas>
+    </div>
+  </div>
+
+  <!-- ── Table + Category ── -->
+  <div class="bottom-row">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <div class="card-title">月度数据明细</div>
+          <div class="card-subtitle">营收 / 成本 / 毛利 / 增长率</div>
+        </div>
+        <div class="controls">
+          <select id="tableYear" class="btn" style="cursor:pointer;"></select>
+          <button class="btn primary" id="exportCSV">
+            <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            导出 CSV
+          </button>
+          <button class="btn" id="exportJSON">
+            <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            导出 JSON
+          </button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="detailTable">
+          <thead>
+            <tr>
+              <th>月份</th>
+              <th class="num">营收 (万元)</th>
+              <th class="num">成本 (万元)</th>
+              <th class="num">毛利 (万元)</th>
+              <th class="num">毛利率</th>
+              <th class="num">同比增长</th>
+              <th>趋势</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <div class="card-title">品类营收分布</div>
+          <div class="card-subtitle">各产品线年度贡献占比</div>
+        </div>
+        <select id="catYear" class="btn" style="cursor:pointer;"></select>
+      </div>
+      <div class="chart-wrap" style="height:300px;">
+        <canvas id="catChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<footer>数据仅供演示，© 2026 销售分析系统</footer>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ─────────────────────────────────────────────
+//  DATA GENERATION
+// ─────────────────────────────────────────────
+const YEARS = [2022, 2023, 2024, 2025];
+const MONTHS = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+const CATEGORIES = ['智能硬件','软件服务','解决方案','售后维保','配件耗材'];
+
+// Base monthly index (seasonal pattern)
+const BASE = [72,65,88,95,102,110,118,122,130,125,115,145];
+
+// Simulated revenue data per year (万元)
+const REVENUE = {};
+const COST = {};
+YEARS.forEach((yr, yi) => {
+  const growthFactor = 1 + yi * 0.18 + (yr === 2025 ? 0.06 : 0); // accelerating growth
+  REVENUE[yr] = BASE.map((b, mi) => {
+    const noise = (Math.sin(yr * 7 + mi * 3.1) * 0.08 + 1);
+    return Math.round(b * growthFactor * noise * 100) / 100;
+  });
+  COST[yr] = REVENUE[yr].map(r => Math.round(r * (0.52 + Math.sin(yr + 1) * 0.04) * 100) / 100);
+});
+
+// Category breakdown (%)
+const CAT_SHARE = {
+  2022: [34, 22, 18, 14, 12],
+  2023: [31, 26, 19, 13, 11],
+  2024: [28, 30, 21, 12, 9],
+  2025: [25, 34, 23, 11, 7],
+};
+
+// ─────────────────────────────────────────────
+//  COLORS
+// ─────────────────────────────────────────────
+const YEAR_COLORS = ['#6c63ff','#00d4aa','#ffd93d','#ff6b6b'];
+const YEAR_COLORS_ALPHA = ['rgba(108,99,255,.15)','rgba(0,212,170,.15)','rgba(255,217,61,.15)','rgba(255,107,107,.15)'];
+const CAT_COLORS = ['#6c63ff','#00d4aa','#ffd93d','#ff6b6b','#a8ff78'];
+
+// ─────────────────────────────────────────────
+//  HELPERS
+// ─────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2});
+const fmtPct = n => (n >= 0 ? '+' : '') + n.toFixed(1) + '%';
+const totalRev = yr => REVENUE[yr].reduce((a,b)=>a+b,0);
+
+function yoyRate(yr, mi) {
+  const prevYr = yr - 1;
+  if (!REVENUE[prevYr]) return null;
+  const prev = REVENUE[prevYr][mi];
+  return prev ? (REVENUE[yr][mi] - prev) / prev * 100 : null;
+}
+
+function showToast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// ─────────────────────────────────────────────
+//  KPI CARDS
+// ─────────────────────────────────────────────
+function buildKPI() {
+  const latestYr = 2025, prevYr = 2024;
+  const latestTotal = totalRev(latestYr);
+  const prevTotal = totalRev(prevYr);
+  const growth = (latestTotal - prevTotal) / prevTotal * 100;
+  const avgGrossMargin = YEARS.map(yr => {
+    const rev = totalRev(yr);
+    const cost = COST[yr].reduce((a,b)=>a+b,0);
+    return (rev - cost) / rev * 100;
+  });
+  const latestGM = avgGrossMargin[3];
+  const prevGM = avgGrossMargin[2];
+
+  // Best month 2025
+  const bestMi = REVENUE[2025].indexOf(Math.max(...REVENUE[2025]));
+
+  const kpis = [
+    {
+      label: '2025 年度总营收',
+      value: `¥${(latestTotal/10000).toFixed(2)}亿`,
+      sub: `${fmtPct(growth)} 较 2024 年`,
+      up: growth >= 0,
+      icon: '💰',
+      color: '#6c63ff',
+    },
+    {
+      label: '年度同比增长',
+      value: fmtPct(growth),
+      sub: `2024 基准: ¥${(prevTotal/10000).toFixed(2)}亿`,
+      up: growth >= 0,
+      icon: '📈',
+      color: '#00d4aa',
+    },
+    {
+      label: '2025 年毛利率',
+      value: latestGM.toFixed(1) + '%',
+      sub: `较去年 ${fmtPct(latestGM - prevGM)}`,
+      up: latestGM >= prevGM,
+      icon: '📊',
+      color: '#ffd93d',
+    },
+    {
+      label: '最佳月份',
+      value: MONTHS[bestMi],
+      sub: `¥${fmt(REVENUE[2025][bestMi])} 万元`,
+      up: true,
+      icon: '🏆',
+      color: '#ff6b6b',
+    },
+  ];
+
+  const grid = $('kpiGrid');
+  kpis.forEach(k => {
+    const div = document.createElement('div');
+    div.className = 'kpi-card';
+    div.style.setProperty('--card-color', k.color);
+    div.innerHTML = `
+      <div class="kpi-label">${k.label}</div>
+      <div class="kpi-value">${k.value}</div>
+      <div class="kpi-sub ${k.up ? 'up' : 'down'}">${k.up ? '▲' : '▼'} ${k.sub}</div>
+      <div class="kpi-icon">${k.icon}</div>
+    `;
+    grid.appendChild(div);
+  });
+}
+
+// ─────────────────────────────────────────────
+//  LINE CHART (multi-series)
+// ─────────────────────────────────────────────
+let lineChart, visibleYears = [...YEARS];
+
+function buildLineChart() {
+  const ctx = $('lineChart').getContext('2d');
+
+  const datasets = YEARS.map((yr, i) => ({
+    label: `${yr} 年`,
+    data: REVENUE[yr],
+    borderColor: YEAR_COLORS[i],
+    backgroundColor: YEAR_COLORS_ALPHA[i],
+    borderWidth: 2.5,
+    pointRadius: 3,
+    pointHoverRadius: 6,
+    tension: 0.4,
+    fill: false,
+    hidden: !visibleYears.includes(yr),
+  }));
+
+  lineChart = new Chart(ctx, {
+    type: 'line',
+    data: { labels: MONTHS, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#22263a',
+          borderColor: '#2e3354',
+          borderWidth: 1,
+          titleColor: '#e8eaf6',
+          bodyColor: '#8892b0',
+          callbacks: {
+            label: ctx => ` ${ctx.dataset.label}: ¥${fmt(ctx.parsed.y)} 万元`,
+          }
+        },
+      },
+      scales: {
+        x: {
+          grid: { color: '#2e3354' },
+          ticks: { color: '#8892b0', font: { size: 11 } },
+        },
+        y: {
+          grid: { color: '#2e3354' },
+          ticks: {
+            color: '#8892b0',
+            font: { size: 11 },
+            callback: v => `¥${v}万`,
+          },
+        },
+      },
+    }
+  });
+
+  // Legend
+  const legendEl = $('lineLegend');
+  YEARS.forEach((yr, i) => {
+    const item = document.createElement('div');
+    item.className = 'legend-item';
+    item.innerHTML = `<span class="legend-dot" style="background:${YEAR_COLORS[i]}"></span>${yr}年`;
+    legendEl.appendChild(item);
+  });
+
+  // Year toggle buttons
+  const toggleEl = $('yearToggle');
+  YEARS.forEach((yr, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'year-btn active';
+    btn.textContent = yr;
+    btn.dataset.yr = yr;
+    btn.addEventListener('click', () => {
+      const meta = lineChart.getDatasetMeta(i);
+      const isHidden = meta.hidden;
+      meta.hidden = !isHidden;
+      btn.classList.toggle('active', isHidden);
+      lineChart.update();
+    });
+    toggleEl.appendChild(btn);
+  });
+}
+
+// ─────────────────────────────────────────────
+//  BAR CHART (YoY growth rate)
+// ─────────────────────────────────────────────
+let barChart;
+
+function buildBarChart(yr) {
+  const rates = MONTHS.map((_, mi) => {
+    const r = yoyRate(yr, mi);
+    return r !== null ? parseFloat(r.toFixed(2)) : 0;
+  });
+
+  const colors = rates.map(r => r >= 0 ? 'rgba(0,212,170,.8)' : 'rgba(255,107,107,.8)');
+  const borderColors = rates.map(r => r >= 0 ? '#00d4aa' : '#ff6b6b');
+
+  if (barChart) {
+    barChart.data.datasets[0].data = rates;
+    barChart.data.datasets[0].backgroundColor = colors;
+    barChart.data.datasets[0].borderColor = borderColors;
+    barChart.update();
+    return;
+  }
+
+  const ctx = $('barChart').getContext('2d');
+  barChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: MONTHS,
+      datasets: [{
+        label: '同比增长率',
+        data: rates,
+        backgroundColor: colors,
+        borderColor: borderColors,
+        borderWidth: 1.5,
+        borderRadius: 5,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#22263a',
+          borderColor: '#2e3354',
+          borderWidth: 1,
+          titleColor: '#e8eaf6',
+          bodyColor: '#8892b0',
+          callbacks: {
+            label: ctx => ` 同比: ${fmtPct(ctx.parsed.y)}`,
+          }
+        },
+        annotation: {},
+      },
+      scales: {
+        x: {
+          grid: { color: '#2e3354' },
+          ticks: { color: '#8892b0', font: { size: 11 } },
+        },
+        y: {
+          grid: { color: '#2e3354' },
+          ticks: {
+            color: '#8892b0',
+            font: { size: 11 },
+            callback: v => v + '%',
+          },
+        },
+      },
+    }
+  });
+}
+
+// Populate YoY year selector
+function buildYoySelect() {
+  const sel = $('yoyYear');
+  YEARS.filter(y => y > YEARS[0]).forEach(yr => {
+    const opt = document.createElement('option');
+    opt.value = yr; opt.textContent = `${yr} vs ${yr-1}`;
+    sel.appendChild(opt);
+  });
+  sel.value = 2025;
+  sel.addEventListener('change', () => buildBarChart(+sel.value));
+}
+
+// ─────────────────────────────────────────────
+//  PIE CHART
+// ─────────────────────────────────────────────
+let pieChart;
+function buildPieChart() {
+  const totals = YEARS.map(yr => Math.round(totalRev(yr)));
+  const ctx = $('pieChart').getContext('2d');
+  pieChart = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: YEARS.map(y => y + '年'),
+      datasets: [{
+        data: totals,
+        backgroundColor: YEAR_COLORS.map(c => c + 'cc'),
+        borderColor: YEAR_COLORS,
+        borderWidth: 2,
+        hoverOffset: 8,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '62%',
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: {
+            color: '#8892b0',
+            font: { size: 11 },
+            padding: 12,
+            boxWidth: 10,
+          }
+        },
+        tooltip: {
+          backgroundColor: '#22263a',
+          borderColor: '#2e3354',
+          borderWidth: 1,
+          callbacks: {
+            label: ctx => ` ¥${fmt(ctx.parsed)} 万元 (${(ctx.parsed/totals.reduce((a,b)=>a+b,0)*100).toFixed(1)}%)`,
+          }
+        },
+      }
+    }
+  });
+}
+
+// ─────────────────────────────────────────────
+//  CATEGORY CHART
+// ─────────────────────────────────────────────
+let catChart;
+function buildCatChart(yr) {
+  const shares = CAT_SHARE[yr];
+  const total = totalRev(yr);
+  const values = shares.map(s => Math.round(total * s / 100));
+
+  if (catChart) {
+    catChart.data.datasets[0].data = values;
+    catChart.update();
+    return;
+  }
+
+  const ctx = $('catChart').getContext('2d');
+  catChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: CATEGORIES,
+      datasets: [{
+        label: '营收',
+        data: values,
+        backgroundColor: CAT_COLORS.map(c => c + 'bb'),
+        borderColor: CAT_COLORS,
+        borderWidth: 1.5,
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#22263a',
+          borderColor: '#2e3354',
+          borderWidth: 1,
+          callbacks: {
+            label: ctx => ` ¥${fmt(ctx.parsed.x)} 万元`,
+          }
+        }
+      },
+      scales: {
+        x: {
+          grid: { color: '#2e3354' },
+          ticks: { color: '#8892b0', font: { size: 11 }, callback: v => `¥${v}万` },
+        },
+        y: {
+          grid: { display: false },
+          ticks: { color: '#e8eaf6', font: { size: 12 } },
+        }
+      }
+    }
+  });
+}
+
+function buildCatSelect() {
+  ['catYear', 'tableYear'].forEach(id => {
+    const sel = $(id);
+    YEARS.forEach(yr => {
+      const opt = document.createElement('option');
+      opt.value = yr; opt.textContent = `${yr} 年`;
+      sel.appendChild(opt);
+    });
+    sel.value = 2025;
+  });
+  $('catYear').addEventListener('change', () => buildCatChart(+$('catYear').value));
+  $('tableYear').addEventListener('change', () => buildTable(+$('tableYear').value));
+}
+
+// ─────────────────────────────────────────────
+//  TABLE
+// ─────────────────────────────────────────────
+function sparkHTML(yr, mi) {
+  // mini bar showing last 3 months context relative to this month
+  const window = [Math.max(0,mi-2), Math.max(0,mi-1), mi];
+  const vals = window.map(i => REVENUE[yr][i]);
+  const mx = Math.max(...vals);
+  return `<span class="spark">${vals.map(v => {
+    const h = Math.round(v / mx * 18) || 2;
+    return `<span class="spark-bar" style="height:${h}px"></span>`;
+  }).join('')}</span>`;
+}
+
+function buildTable(yr) {
+  const tbody = $('tableBody');
+  tbody.innerHTML = '';
+  MONTHS.forEach((m, mi) => {
+    const rev = REVENUE[yr][mi];
+    const cost = COST[yr][mi];
+    const profit = rev - cost;
+    const gm = profit / rev * 100;
+    const yoy = yoyRate(yr, mi);
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${m}</strong></td>
+      <td class="num">¥${fmt(rev)}</td>
+      <td class="num">¥${fmt(cost)}</td>
+      <td class="num" style="color:#00d4aa">¥${fmt(profit)}</td>
+      <td class="num">${gm.toFixed(1)}%</td>
+      <td class="num">${yoy !== null
+        ? `<span class="chip ${yoy>=0?'up':'down'}">${fmtPct(yoy)}</span>`
+        : '<span style="color:#555">N/A</span>'}</td>
+      <td>${sparkHTML(yr, mi)}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+// ─────────────────────────────────────────────
+//  EXPORT
+// ─────────────────────────────────────────────
+function exportCSV() {
+  const yr = +$('tableYear').value;
+  const rows = [['月份','营收(万元)','成本(万元)','毛利(万元)','毛利率(%)','同比增长(%)']];
+  MONTHS.forEach((m, mi) => {
+    const rev = REVENUE[yr][mi];
+    const cost = COST[yr][mi];
+    const profit = rev - cost;
+    const gm = (profit/rev*100).toFixed(2);
+    const yoy = yoyRate(yr, mi);
+    rows.push([m, rev, cost, profit.toFixed(2), gm, yoy ? yoy.toFixed(2) : '']);
+  });
+  const csv = rows.map(r => r.join(',')).join('\n');
+  const bom = '\uFEFF'; // UTF-8 BOM for Excel
+  const blob = new Blob([bom + csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `营收数据_${yr}.csv`; a.click();
+  URL.revokeObjectURL(url);
+  showToast(`✓ CSV 文件已导出 (${yr}年)`);
+}
+
+function exportJSON() {
+  const yr = +$('tableYear').value;
+  const data = {
+    year: yr,
+    generatedAt: new Date().toISOString(),
+    months: MONTHS.map((m, mi) => {
+      const rev = REVENUE[yr][mi];
+      const cost = COST[yr][mi];
+      const profit = rev - cost;
+      return {
+        month: m,
+        revenue: rev,
+        cost,
+        grossProfit: +profit.toFixed(2),
+        grossMarginPct: +(profit/rev*100).toFixed(2),
+        yoyGrowthPct: yoyRate(yr, mi) !== null ? +yoyRate(yr, mi).toFixed(2) : null,
+      };
+    }),
+    summary: {
+      totalRevenue: +totalRev(yr).toFixed(2),
+      totalCost: +COST[yr].reduce((a,b)=>a+b,0).toFixed(2),
+    }
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `营收数据_${yr}.json`; a.click();
+  URL.revokeObjectURL(url);
+  showToast(`✓ JSON 文件已导出 (${yr}年)`);
+}
+
+// ─────────────────────────────────────────────
+//  INIT
+// ─────────────────────────────────────────────
+function init() {
+  $('lastUpdated').textContent = '更新于 ' + new Date().toLocaleString('zh-CN', {
+    year:'numeric', month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit',
+  });
+
+  buildKPI();
+  buildLineChart();
+  buildYoySelect();
+  buildBarChart(2025);
+  buildPieChart();
+  buildCatSelect();
+  buildCatChart(2025);
+  buildTable(2025);
+
+  $('exportCSV').addEventListener('click', exportCSV);
+  $('exportJSON').addEventListener('click', exportJSON);
+}
+
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>

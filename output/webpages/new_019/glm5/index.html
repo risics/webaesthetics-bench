@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>项目管理 - 甘特图里程碑管理</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* 甘特图时间轴 */
+        .gantt-timeline {
+            position: relative;
+            min-width: 100%;
+        }
+
+        .gantt-bar {
+            position: absolute;
+            height: 32px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            padding: 0 12px;
+            font-size: 12px;
+            font-weight: 500;
+            color: white;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+
+        .gantt-bar:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+
+        /* 状态颜色 */
+        .status-pending {
+            background: linear-gradient(135deg, #94a3b8 0%, #64748b 100%);
+        }
+        .status-in-progress {
+            background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+        }
+        .status-completed {
+            background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+        }
+        .status-delayed {
+            background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+        }
+
+        /* 进度条动画 */
+        .progress-fill {
+            transition: width 0.5s ease-out;
+        }
+
+        /* 模态框动画 */
+        .modal-overlay {
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+        }
+        .modal-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+        .modal-content {
+            transform: scale(0.9) translateY(-20px);
+            transition: all 0.3s ease;
+        }
+        .modal-overlay.active .modal-content {
+            transform: scale(1) translateY(0);
+        }
+
+        /* 里程碑卡片动画 */
+        .milestone-card {
+            transition: all 0.2s ease;
+        }
+        .milestone-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.1);
+        }
+
+        /* 时间线网格 */
+        .grid-line {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 1px;
+            background: #e2e8f0;
+        }
+
+        .today-line {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: #ef4444;
+            z-index: 10;
+        }
+
+        .today-line::before {
+            content: '今天';
+            position: absolute;
+            top: -24px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #ef4444;
+            color: white;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 10px;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div id="app" class="flex flex-col h-screen">
+        <!-- 顶部导航 -->
+        <header class="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between shadow-sm">
+            <div class="flex items-center gap-4">
+                <div class="flex items-center gap-2">
+                    <svg class="w-8 h-8 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                    </svg>
+                    <h1 class="text-xl font-bold text-gray-800">项目管理系统</h1>
+                </div>
+                <span class="text-gray-300">|</span>
+                <span class="text-gray-600">里程碑管理</span>
+            </div>
+            <div class="flex items-center gap-4">
+                <button onclick="openModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition-colors shadow-sm">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                    </svg>
+                    新增里程碑
+                </button>
+            </div>
+        </header>
+
+        <!-- 主内容区 -->
+        <main class="flex-1 overflow-hidden flex flex-col">
+            <!-- 统计卡片 -->
+            <div class="bg-white border-b border-gray-200 px-6 py-4">
+                <div class="grid grid-cols-4 gap-4">
+                    <div class="bg-gradient-to-r from-blue-500 to-blue-600 rounded-xl p-4 text-white">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-blue-100 text-sm">总里程碑</p>
+                                <p id="stat-total" class="text-2xl font-bold mt-1">0</p>
+                            </div>
+                            <div class="bg-white/20 rounded-full p-3">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
+                                </svg>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-gradient-to-r from-amber-500 to-amber-600 rounded-xl p-4 text-white">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-amber-100 text-sm">进行中</p>
+                                <p id="stat-progress" class="text-2xl font-bold mt-1">0</p>
+                            </div>
+                            <div class="bg-white/20 rounded-full p-3">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                </svg>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-gradient-to-r from-green-500 to-green-600 rounded-xl p-4 text-white">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-green-100 text-sm">已完成</p>
+                                <p id="stat-completed" class="text-2xl font-bold mt-1">0</p>
+                            </div>
+                            <div class="bg-white/20 rounded-full p-3">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                                </svg>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-gradient-to-r from-red-500 to-red-600 rounded-xl p-4 text-white">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-red-100 text-sm">已延期</p>
+                                <p id="stat-delayed" class="text-2xl font-bold mt-1">0</p>
+                            </div>
+                            <div class="bg-white/20 rounded-full p-3">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                                </svg>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 筛选栏 -->
+            <div class="bg-white border-b border-gray-200 px-6 py-3 flex items-center gap-4">
+                <span class="text-gray-500 text-sm">状态筛选:</span>
+                <div class="flex gap-2">
+                    <button onclick="filterByStatus('all')" data-filter="all" class="filter-btn active px-3 py-1.5 rounded-lg text-sm font-medium bg-gray-800 text-white transition-all">
+                        全部
+                    </button>
+                    <button onclick="filterByStatus('pending')" data-filter="pending" class="filter-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-all">
+                        未开始
+                    </button>
+                    <button onclick="filterByStatus('in-progress')" data-filter="in-progress" class="filter-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-all">
+                        进行中
+                    </button>
+                    <button onclick="filterByStatus('completed')" data-filter="completed" class="filter-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-all">
+                        已完成
+                    </button>
+                    <button onclick="filterByStatus('delayed')" data-filter="delayed" class="filter-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-all">
+                        已延期
+                    </button>
+                </div>
+            </div>
+
+            <!-- 甘特图区域 -->
+            <div class="flex-1 overflow-auto p-6">
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                    <!-- 时间轴头部 -->
+                    <div class="border-b border-gray-200 bg-gray-50">
+                        <div class="flex">
+                            <div class="w-64 flex-shrink-0 px-4 py-3 border-r border-gray-200 font-medium text-gray-700">
+                                里程碑名称
+                            </div>
+                            <div id="timeline-header" class="flex-1 overflow-hidden">
+                                <!-- 动态生成月份头部 -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 甘特图内容 -->
+                    <div id="gantt-body" class="relative" style="min-height: 400px;">
+                        <!-- 动态生成 -->
+                    </div>
+                </div>
+
+                <!-- 里程碑列表 -->
+                <div class="mt-6">
+                    <h2 class="text-lg font-semibold text-gray-800 mb-4">里程碑列表</h2>
+                    <div id="milestone-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        <!-- 动态生成 -->
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- 新增/编辑里程碑模态框 -->
+    <div id="modal" class="modal-overlay fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div class="modal-content bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <div class="p-6 border-b border-gray-200 flex items-center justify-between">
+                <h3 id="modal-title" class="text-lg font-semibold text-gray-800">新增里程碑</h3>
+                <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600 transition-colors">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+            <form id="milestone-form" class="p-6 space-y-4">
+                <input type="hidden" id="milestone-id">
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">里程碑名称 <span class="text-red-500">*</span></label>
+                    <input type="text" id="milestone-name" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all" placeholder="请输入里程碑名称">
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">描述</label>
+                    <textarea id="milestone-desc" rows="3" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all resize-none" placeholder="请输入里程碑描述"></textarea>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">开始日期 <span class="text-red-500">*</span></label>
+                        <input type="date" id="milestone-start" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">结束日期 <span class="text-red-500">*</span></label>
+                        <input type="date" id="milestone-end" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">负责人</label>
+                        <input type="text" id="milestone-owner" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all" placeholder="请输入负责人姓名">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">状态</label>
+                        <select id="milestone-status" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all bg-white">
+                            <option value="pending">未开始</option>
+                            <option value="in-progress">进行中</option>
+                            <option value="completed">已完成</option>
+                            <option value="delayed">已延期</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">进度: <span id="progress-value">0</span>%</label>
+                    <input type="range" id="milestone-progress" min="0" max="100" value="0" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600" oninput="document.getElementById('progress-value').textContent = this.value">
+                </div>
+
+                <div class="flex gap-3 pt-4">
+                    <button type="button" onclick="closeModal()" class="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors">
+                        取消
+                    </button>
+                    <button type="submit" class="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
+                        保存
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 删除确认模态框 -->
+    <div id="delete-modal" class="modal-overlay fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div class="modal-content bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+            <div class="p-6 text-center">
+                <div class="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <svg class="w-8 h-8 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                    </svg>
+                </div>
+                <h3 class="text-lg font-semibold text-gray-800 mb-2">确认删除</h3>
+                <p class="text-gray-500 mb-6">确定要删除这个里程碑吗？此操作不可撤销。</p>
+                <div class="flex gap-3">
+                    <button onclick="closeDeleteModal()" class="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors">
+                        取消
+                    </button>
+                    <button onclick="confirmDelete()" class="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors">
+                        删除
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 数据存储
+        let milestones = [
+            {
+                id: 1,
+                name: '项目启动',
+                description: '完成项目需求分析和团队组建',
+                startDate: '2026-01-01',
+                endDate: '2026-01-15',
+                status: 'completed',
+                progress: 100,
+                owner: '张三'
+            },
+            {
+                id: 2,
+                name: 'UI/UX设计',
+                description: '完成产品界面设计和用户体验优化',
+                startDate: '2026-01-16',
+                endDate: '2026-02-15',
+                status: 'completed',
+                progress: 100,
+                owner: '李四'
+            },
+            {
+                id: 3,
+                name: '后端开发',
+                description: 'API接口开发和数据库设计',
+                startDate: '2026-02-01',
+                endDate: '2026-03-31',
+                status: 'in-progress',
+                progress: 65,
+                owner: '王五'
+            },
+            {
+                id: 4,
+                name: '前端开发',
+                description: '前端页面开发和交互实现',
+                startDate: '2026-02-15',
+                endDate: '2026-04-15',
+                status: 'in-progress',
+                progress: 40,
+                owner: '赵六'
+            },
+            {
+                id: 5,
+                name: '测试阶段',
+                description: '系统测试和Bug修复',
+                startDate: '2026-04-01',
+                endDate: '2026-04-30',
+                status: 'pending',
+                progress: 0,
+                owner: '孙七'
+            },
+            {
+                id: 6,
+                name: '用户培训',
+                description: '用户操作培训和文档编写',
+                startDate: '2026-03-01',
+                endDate: '2026-03-15',
+                status: 'delayed',
+                progress: 20,
+                owner: '周八'
+            },
+            {
+                id: 7,
+                name: '上线部署',
+                description: '系统部署和正式上线',
+                startDate: '2026-05-01',
+                endDate: '2026-05-15',
+                status: 'pending',
+                progress: 0,
+                owner: '吴九'
+            }
+        ];
+
+        let currentFilter = 'all';
+        let deleteId = null;
+        let editingId = null;
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            renderAll();
+
+            // 表单提交
+            document.getElementById('milestone-form').addEventListener('submit', handleSubmit);
+        });
+
+        // 渲染所有内容
+        function renderAll() {
+            updateStats();
+            renderGantt();
+            renderMilestoneList();
+        }
+
+        // 更新统计数据
+        function updateStats() {
+            const total = milestones.length;
+            const progress = milestones.filter(m => m.status === 'in-progress').length;
+            const completed = milestones.filter(m => m.status === 'completed').length;
+            const delayed = milestones.filter(m => m.status === 'delayed').length;
+
+            document.getElementById('stat-total').textContent = total;
+            document.getElementById('stat-progress').textContent = progress;
+            document.getElementById('stat-completed').textContent = completed;
+            document.getElementById('stat-delayed').textContent = delayed;
+        }
+
+        // 渲染甘特图
+        function renderGantt() {
+            const filtered = currentFilter === 'all'
+                ? milestones
+                : milestones.filter(m => m.status === currentFilter);
+
+            if (filtered.length === 0) {
+                document.getElementById('gantt-body').innerHTML = `
+                    <div class="flex items-center justify-center py-20 text-gray-400">
+                        <p>暂无数据</p>
+                    </div>
+                `;
+                document.getElementById('timeline-header').innerHTML = '';
+                return;
+            }
+
+            // 计算时间范围
+            const allDates = filtered.flatMap(m => [new Date(m.startDate), new Date(m.endDate)]);
+            const minDate = new Date(Math.min(...allDates));
+            const maxDate = new Date(Math.max(...allDates));
+
+            // 扩展范围
+            minDate.setDate(minDate.getDate() - 7);
+            maxDate.setDate(maxDate.getDate() + 7);
+
+            // 计算月份
+            const months = [];
+            let current = new Date(minDate.getFullYear(), minDate.getMonth(), 1);
+            while (current <= maxDate) {
+                months.push(new Date(current));
+                current.setMonth(current.getMonth() + 1);
+            }
+
+            const totalDays = Math.ceil((maxDate - minDate) / (1000 * 60 * 60 * 24));
+            const dayWidth = Math.max(40, 800 / totalDays);
+
+            // 渲染时间轴头部
+            const headerHtml = months.map(month => {
+                const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
+                const monthEnd = new Date(month.getFullYear(), month.getMonth() + 1, 0);
+                const daysInMonth = Math.ceil((monthEnd - monthStart) / (1000 * 60 * 60 * 24)) + 1;
+                const width = daysInMonth * dayWidth;
+                const monthNames = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
+                return `
+                    <div class="flex-shrink-0 text-center text-sm font-medium text-gray-600 py-2 border-r border-gray-200" style="width: ${width}px">
+                        ${month.getFullYear()}年${monthNames[month.getMonth()]}
+                    </div>
+                `;
+            }).join('');
+            document.getElementById('timeline-header').innerHTML = `<div class="flex">${headerHtml}</div>`;
+
+            // 渲染甘特图行
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
+            let ganttHtml = '';
+            filtered.forEach((milestone, index) => {
+                const start = new Date(milestone.startDate);
+                const end = new Date(milestone.endDate);
+                const startOffset = Math.ceil((start - minDate) / (1000 * 60 * 60 * 24));
+                const duration = Math.ceil((end - start) / (1000 * 60 * 60 * 24)) + 1;
+
+                const left = startOffset * dayWidth;
+                const width = duration * dayWidth;
+
+                const statusClass = `status-${milestone.status}`;
+                const statusText = {
+                    'pending': '未开始',
+                    'in-progress': '进行中',
+                    'completed': '已完成',
+                    'delayed': '已延期'
+                }[milestone.status];
+
+                ganttHtml += `
+                    <div class="flex border-b border-gray-100 hover:bg-gray-50 transition-colors" style="height: 50px;">
+                        <div class="w-64 flex-shrink-0 px-4 py-3 border-r border-gray-200 flex items-center">
+                            <span class="font-medium text-gray-700 truncate">${milestone.name}</span>
+                        </div>
+                        <div class="flex-1 relative" style="min-width: ${totalDays * dayWidth}px; height: 50px;">
+                            <div class="gantt-bar ${statusClass}"
+                                 style="left: ${left}px; width: ${width}px; top: 9px;"
+                                 onclick="editMilestone(${milestone.id})"
+                                 title="${milestone.name} (${statusText})">
+                                ${milestone.name}
+                            </div>
+                            ${renderGridLines(months, minDate, dayWidth)}
+                        </div>
+                    </div>
+                `;
+            });
+
+            // 添加今日线
+            const todayOffset = Math.ceil((today - minDate) / (1000 * 60 * 60 * 24));
+            if (todayOffset >= 0 && todayOffset <= totalDays) {
+                ganttHtml = ganttHtml.replace('</div></div></div>', `
+                    <div class="today-line" style="left: ${todayOffset * dayWidth}px;"></div>
+                    </div></div></div>
+                `);
+            }
+
+            document.getElementById('gantt-body').innerHTML = ganttHtml;
+        }
+
+        // 渲染网格线
+        function renderGridLines(months, minDate, dayWidth) {
+            let lines = '';
+            months.forEach(month => {
+                const monthStart = new Date(month.getFullYear(), month.getMonth(), 1);
+                const offset = Math.ceil((monthStart - minDate) / (1000 * 60 * 60 * 24));
+                if (offset > 0) {
+                    lines += `<div class="grid-line" style="left: ${offset * dayWidth}px;"></div>`;
+                }
+            });
+            return lines;
+        }
+
+        // 渲染里程碑列表
+        function renderMilestoneList() {
+            const filtered = currentFilter === 'all'
+                ? milestones
+                : milestones.filter(m => m.status === currentFilter);
+
+            if (filtered.length === 0) {
+                document.getElementById('milestone-list').innerHTML = `
+                    <div class="col-span-full text-center py-10 text-gray-400">
+                        <svg class="w-12 h-12 mx-auto mb-3 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
+                        </svg>
+                        <p>暂无里程碑数据</p>
+                    </div>
+                `;
+                return;
+            }
+
+            const html = filtered.map(milestone => {
+                const statusColors = {
+                    'pending': 'bg-gray-100 text-gray-600',
+                    'in-progress': 'bg-blue-100 text-blue-600',
+                    'completed': 'bg-green-100 text-green-600',
+                    'delayed': 'bg-orange-100 text-orange-600'
+                };
+                const statusText = {
+                    'pending': '未开始',
+                    'in-progress': '进行中',
+                    'completed': '已完成',
+                    'delayed': '已延期'
+                };
+                const progressColor = milestone.progress === 100 ? 'bg-green-500' :
+                                      milestone.progress >= 50 ? 'bg-blue-500' : 'bg-amber-500';
+
+                return `
+                    <div class="milestone-card bg-white rounded-xl border border-gray-200 p-5 cursor-pointer" onclick="editMilestone(${milestone.id})">
+                        <div class="flex items-start justify-between mb-3">
+                            <h4 class="font-semibold text-gray-800 truncate flex-1">${milestone.name}</h4>
+                            <span class="px-2 py-1 rounded-full text-xs font-medium ${statusColors[milestone.status]} flex-shrink-0 ml-2">
+                                ${statusText[milestone.status]}
+                            </span>
+                        </div>
+                        <p class="text-sm text-gray-500 mb-3 line-clamp-2">${milestone.description || '暂无描述'}</p>
+                        <div class="flex items-center gap-2 text-xs text-gray-400 mb-3">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                            </svg>
+                            <span>${formatDate(milestone.startDate)} - ${formatDate(milestone.endDate)}</span>
+                        </div>
+                        <div class="flex items-center gap-2 text-xs text-gray-400 mb-3">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+                            </svg>
+                            <span>${milestone.owner || '未指定'}</span>
+                        </div>
+                        <div class="mt-3">
+                            <div class="flex items-center justify-between text-xs mb-1">
+                                <span class="text-gray-500">进度</span>
+                                <span class="font-medium text-gray-700">${milestone.progress}%</span>
+                            </div>
+                            <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+                                <div class="progress-fill h-full ${progressColor} rounded-full" style="width: ${milestone.progress}%"></div>
+                            </div>
+                        </div>
+                        <div class="flex gap-2 mt-4 pt-4 border-t border-gray-100">
+                            <button onclick="event.stopPropagation(); editMilestone(${milestone.id})" class="flex-1 py-1.5 text-sm text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
+                                编辑
+                            </button>
+                            <button onclick="event.stopPropagation(); deleteMilestone(${milestone.id})" class="flex-1 py-1.5 text-sm text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                                删除
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            document.getElementById('milestone-list').innerHTML = html;
+        }
+
+        // 格式化日期
+        function formatDate(dateStr) {
+            const date = new Date(dateStr);
+            return `${date.getMonth() + 1}月${date.getDate()}日`;
+        }
+
+        // 筛选
+        function filterByStatus(status) {
+            currentFilter = status;
+
+            // 更新按钮状态
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                if (btn.dataset.filter === status) {
+                    btn.classList.remove('bg-gray-100', 'text-gray-600', 'hover:bg-gray-200');
+                    btn.classList.add('bg-gray-800', 'text-white');
+                } else {
+                    btn.classList.remove('bg-gray-800', 'text-white');
+                    btn.classList.add('bg-gray-100', 'text-gray-600', 'hover:bg-gray-200');
+                }
+            });
+
+            renderAll();
+        }
+
+        // 打开模态框
+        function openModal() {
+            editingId = null;
+            document.getElementById('modal-title').textContent = '新增里程碑';
+            document.getElementById('milestone-form').reset();
+            document.getElementById('progress-value').textContent = '0';
+            document.getElementById('modal').classList.add('active');
+        }
+
+        // 关闭模态框
+        function closeModal() {
+            document.getElementById('modal').classList.remove('active');
+            editingId = null;
+        }
+
+        // 编辑里程碑
+        function editMilestone(id) {
+            const milestone = milestones.find(m => m.id === id);
+            if (!milestone) return;
+
+            editingId = id;
+            document.getElementById('modal-title').textContent = '编辑里程碑';
+            document.getElementById('milestone-id').value = id;
+            document.getElementById('milestone-name').value = milestone.name;
+            document.getElementById('milestone-desc').value = milestone.description || '';
+            document.getElementById('milestone-start').value = milestone.startDate;
+            document.getElementById('milestone-end').value = milestone.endDate;
+            document.getElementById('milestone-owner').value = milestone.owner || '';
+            document.getElementById('milestone-status').value = milestone.status;
+            document.getElementById('milestone-progress').value = milestone.progress;
+            document.getElementById('progress-value').textContent = milestone.progress;
+
+            document.getElementById('modal').classList.add('active');
+        }
+
+        // 删除里程碑
+        function deleteMilestone(id) {
+            deleteId = id;
+            document.getElementById('delete-modal').classList.add('active');
+        }
+
+        function closeDeleteModal() {
+            document.getElementById('delete-modal').classList.remove('active');
+            deleteId = null;
+        }
+
+        function confirmDelete() {
+            if (deleteId) {
+                milestones = milestones.filter(m => m.id !== deleteId);
+                renderAll();
+            }
+            closeDeleteModal();
+        }
+
+        // 表单提交
+        function handleSubmit(e) {
+            e.preventDefault();
+
+            const name = document.getElementById('milestone-name').value.trim();
+            const description = document.getElementById('milestone-desc').value.trim();
+            const startDate = document.getElementById('milestone-start').value;
+            const endDate = document.getElementById('milestone-end').value;
+            const owner = document.getElementById('milestone-owner').value.trim();
+            const status = document.getElementById('milestone-status').value;
+            const progress = parseInt(document.getElementById('milestone-progress').value);
+
+            if (!name || !startDate || !endDate) {
+                alert('请填写必填项');
+                return;
+            }
+
+            if (new Date(startDate) > new Date(endDate)) {
+                alert('开始日期不能晚于结束日期');
+                return;
+            }
+
+            if (editingId) {
+                // 编辑
+                const index = milestones.findIndex(m => m.id === editingId);
+                if (index !== -1) {
+                    milestones[index] = {
+                        ...milestones[index],
+                        name,
+                        description,
+                        startDate,
+                        endDate,
+                        owner,
+                        status,
+                        progress
+                    };
+                }
+            } else {
+                // 新增
+                const newId = Math.max(...milestones.map(m => m.id), 0) + 1;
+                milestones.push({
+                    id: newId,
+                    name,
+                    description,
+                    startDate,
+                    endDate,
+                    owner,
+                    status,
+                    progress
+                });
+            }
+
+            closeModal();
+            renderAll();
+        }
+
+        // 点击模态框外部关闭
+        document.getElementById('modal').addEventListener('click', (e) => {
+            if (e.target === document.getElementById('modal')) {
+                closeModal();
+            }
+        });
+
+        document.getElementById('delete-modal').addEventListener('click', (e) => {
+            if (e.target === document.getElementById('delete-modal')) {
+                closeDeleteModal();
+            }
+        });
+    </script>
+</body>
+</html>

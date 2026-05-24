@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>服务器监控大屏</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-deep:    #060d1a;
+      --bg-card:    #0b1628;
+      --bg-card2:   #0e1c35;
+      --border:     #1a3560;
+      --accent:     #00d4ff;
+      --accent2:    #00ff9d;
+      --warn:       #ffc200;
+      --danger:     #ff4757;
+      --text:       #c8d8f0;
+      --text-dim:   #5a7ba0;
+      --glow:       0 0 18px rgba(0,212,255,.35);
+      --glow-g:     0 0 18px rgba(0,255,157,.3);
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      background: var(--bg-deep);
+      color: var(--text);
+      font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      font-size: 13px;
+      overflow: hidden;
+    }
+
+    /* ── Scan-line overlay ── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px, transparent 2px,
+        rgba(0,0,0,.06) 2px, rgba(0,0,0,.06) 4px
+      );
+    }
+
+    /* ── Header ── */
+    #header {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 56px; padding: 0 24px;
+      background: linear-gradient(90deg, #060d1a 0%, #0b1a36 50%, #060d1a 100%);
+      border-bottom: 1px solid var(--border);
+      position: relative;
+    }
+    #header::after {
+      content: '';
+      position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+      width: 60%; height: 1px;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    }
+    .hdr-title {
+      font-size: 22px; font-weight: 700; letter-spacing: 4px;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      text-shadow: none;
+    }
+    .hdr-meta { display: flex; gap: 28px; align-items: center; }
+    .hdr-meta span { font-size: 12px; color: var(--text-dim); }
+    .hdr-meta b { color: var(--accent); }
+    #clock { font-size: 18px; font-weight: 600; color: var(--accent2); letter-spacing: 2px; }
+    .status-pill {
+      display: flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border-radius: 20px;
+      border: 1px solid var(--accent2); font-size: 11px; color: var(--accent2);
+    }
+    .pulse { width:7px; height:7px; border-radius:50%; background:var(--accent2); animation: pulse 1.4s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(1.4)} }
+
+    /* ── Main grid ── */
+    #main {
+      display: grid;
+      grid-template-columns: 260px 1fr 260px;
+      grid-template-rows: 170px 1fr 200px;
+      gap: 10px;
+      padding: 10px;
+      height: calc(100vh - 56px);
+    }
+
+    /* ── Card base ── */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex; flex-direction: column;
+      position: relative;
+    }
+    .card::before {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent);
+      opacity: .6;
+    }
+    .card-title {
+      font-size: 11px; font-weight: 600; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--accent);
+      padding: 8px 12px 4px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 6px;
+    }
+    .card-title .icon { font-size: 13px; }
+    .card-body { flex: 1; overflow: hidden; padding: 8px 10px; }
+
+    /* ── Server status cards row ── */
+    #server-row {
+      grid-column: 1 / 4;
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 10px;
+    }
+    .srv-card {
+      background: var(--bg-card2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex; flex-direction: column;
+      gap: 6px;
+      position: relative;
+      overflow: hidden;
+      cursor: default;
+      transition: border-color .2s;
+    }
+    .srv-card::after {
+      content: '';
+      position: absolute; inset: 0;
+      background: radial-gradient(ellipse at 50% 0%, rgba(0,212,255,.06) 0%, transparent 70%);
+    }
+    .srv-card:hover { border-color: var(--accent); }
+    .srv-card.ok  { --sc: var(--accent2); }
+    .srv-card.warn{ --sc: var(--warn); }
+    .srv-card.crit{ --sc: var(--danger); }
+    .srv-card.ok::before  { content:''; position:absolute;top:0;left:0;right:0;height:2px;background:var(--accent2); }
+    .srv-card.warn::before{ content:''; position:absolute;top:0;left:0;right:0;height:2px;background:var(--warn); }
+    .srv-card.crit::before{ content:''; position:absolute;top:0;left:0;right:0;height:2px;background:var(--danger); animation: blink .8s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.2} }
+    .srv-name { font-size: 13px; font-weight: 700; color: var(--text); }
+    .srv-ip   { font-size: 10px; color: var(--text-dim); }
+    .srv-status {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 10px; font-weight: 700; letter-spacing: 1px;
+      color: var(--sc); text-transform: uppercase;
+    }
+    .srv-status::before { content:'●'; font-size:9px; animation: pulse 1.4s infinite; }
+    .srv-card.ok  .srv-status::before { color: var(--accent2); }
+    .srv-card.warn .srv-status::before { color: var(--warn); animation: pulse .7s infinite; }
+    .srv-card.crit .srv-status::before { color: var(--danger); animation: blink .5s infinite; }
+    .srv-bars { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+    .bar-row { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--text-dim); }
+    .bar-row span:first-child { width: 30px; }
+    .bar-track { flex: 1; height: 4px; background: rgba(255,255,255,.07); border-radius: 2px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 2px; transition: width .6s ease; }
+    .bar-val { width: 28px; text-align: right; color: var(--text); }
+
+    /* ── Middle column ── */
+    #mid-left  { grid-column: 1; grid-row: 2; }
+    #mid-center{ grid-column: 2; grid-row: 2; }
+    #mid-right { grid-column: 3; grid-row: 2; }
+    #bot-left  { grid-column: 1; grid-row: 3; }
+    #bot-center{ grid-column: 2; grid-row: 3; }
+    #bot-right { grid-column: 3; grid-row: 3; }
+
+    /* ── Gauge row ── */
+    #gauge-row {
+      display: flex; gap: 10px; height: 100%;
+    }
+    .gauge-wrap { flex: 1; }
+
+    /* ── Alert list ── */
+    #alert-list { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; height: 100%; }
+    #alert-list::-webkit-scrollbar { width: 4px; }
+    #alert-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+    .alert-item {
+      display: flex; align-items: flex-start; gap: 8px;
+      padding: 6px 8px; border-radius: 4px;
+      border-left: 3px solid transparent;
+      background: rgba(255,255,255,.025);
+      animation: fadeIn .4s ease;
+    }
+    @keyframes fadeIn { from{opacity:0;transform:translateX(-6px)} to{opacity:1;transform:translateX(0)} }
+    .alert-item.crit { border-color: var(--danger); background: rgba(255,71,87,.07); }
+    .alert-item.warn { border-color: var(--warn);   background: rgba(255,194,0,.06); }
+    .alert-item.info { border-color: var(--accent);  background: rgba(0,212,255,.04); }
+    .alert-item.ok   { border-color: var(--accent2); background: rgba(0,255,157,.04); }
+    .alert-lvl { font-size: 9px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; min-width: 30px; margin-top:1px; }
+    .alert-item.crit .alert-lvl { color: var(--danger); }
+    .alert-item.warn .alert-lvl { color: var(--warn); }
+    .alert-item.info .alert-lvl { color: var(--accent); }
+    .alert-item.ok   .alert-lvl { color: var(--accent2); }
+    .alert-msg { flex: 1; font-size: 11px; color: var(--text); line-height: 1.4; }
+    .alert-time { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
+
+    /* ── KPI tiles ── */
+    .kpi-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; height: 100%;
+    }
+    .kpi-tile {
+      background: var(--bg-card2); border: 1px solid var(--border); border-radius: 6px;
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      text-align: center; padding: 8px;
+    }
+    .kpi-val  { font-size: 26px; font-weight: 700; line-height: 1; }
+    .kpi-label{ font-size: 10px; color: var(--text-dim); margin-top: 4px; letter-spacing: 1px; }
+    .kpi-sub  { font-size: 10px; margin-top: 3px; }
+
+    /* ── Network sparkline ── */
+    #net-chart { width: 100%; height: 100%; }
+
+    /* color helpers */
+    .c-ok   { color: var(--accent2); }
+    .c-warn { color: var(--warn); }
+    .c-crit { color: var(--danger); }
+    .c-blue { color: var(--accent); }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ── -->
+<div id="header">
+  <div class="hdr-title">&#9776;&nbsp; 服务器监控大屏</div>
+  <div class="hdr-meta">
+    <span>数据中心 <b>DC-BJ-01</b></span>
+    <span>集群 <b>PROD-K8S</b></span>
+    <span>节点总数 <b id="hdr-total">6</b></span>
+    <div class="status-pill"><div class="pulse"></div>实时监控中</div>
+  </div>
+  <div id="clock">--:--:--</div>
+</div>
+
+<!-- ── Main grid ── -->
+<div id="main">
+
+  <!-- Row 1: server status cards -->
+  <div id="server-row"></div>
+
+  <!-- Row 2 left: gauges -->
+  <div class="card" id="mid-left">
+    <div class="card-title"><span class="icon">◎</span>系统资源概览</div>
+    <div class="card-body" id="gauge-container">
+      <div id="gauge-row">
+        <div class="gauge-wrap"><div id="gauge-cpu" style="width:100%;height:100%"></div></div>
+        <div class="gauge-wrap"><div id="gauge-mem" style="width:100%;height:100%"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 2 center: CPU + Memory line chart -->
+  <div class="card" id="mid-center">
+    <div class="card-title"><span class="icon">▶</span>CPU &amp; 内存使用率趋势（近5分钟）</div>
+    <div class="card-body" style="padding:4px 8px;">
+      <div id="line-chart" style="width:100%;height:100%"></div>
+    </div>
+  </div>
+
+  <!-- Row 2 right: alert list -->
+  <div class="card" id="mid-right">
+    <div class="card-title"><span class="icon">⚠</span>告警信息 <span id="alert-badge" style="margin-left:auto;font-size:11px;background:var(--danger);color:#fff;padding:1px 7px;border-radius:10px;"></span></div>
+    <div class="card-body" style="padding:6px 8px;">
+      <div id="alert-list"></div>
+    </div>
+  </div>
+
+  <!-- Row 3 left: KPIs -->
+  <div class="card" id="bot-left">
+    <div class="card-title"><span class="icon">✦</span>关键指标</div>
+    <div class="card-body">
+      <div class="kpi-grid">
+        <div class="kpi-tile">
+          <div class="kpi-val c-ok" id="kpi-uptime">99.97%</div>
+          <div class="kpi-label">系统可用性</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kpi-val c-blue" id="kpi-req">—</div>
+          <div class="kpi-label">请求/秒</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kpi-val c-warn" id="kpi-err">—</div>
+          <div class="kpi-label">错误率</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kpi-val c-crit" id="kpi-p99">—</div>
+          <div class="kpi-label">P99 响应(ms)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 3 center: heatmap -->
+  <div class="card" id="bot-center">
+    <div class="card-title"><span class="icon">▦</span>响应时间热力图（24h × 服务器）</div>
+    <div class="card-body" style="padding:4px 8px;">
+      <div id="heat-chart" style="width:100%;height:100%"></div>
+    </div>
+  </div>
+
+  <!-- Row 3 right: network -->
+  <div class="card" id="bot-right">
+    <div class="card-title"><span class="icon">↕</span>网络吞吐量（Mbps）</div>
+    <div class="card-body" style="padding:4px 8px;">
+      <div id="net-chart" style="width:100%;height:100%"></div>
+    </div>
+  </div>
+
+</div><!-- /main -->
+
+<script>
+/* ============================================================
+   DATA MODEL
+   ============================================================ */
+const SERVERS = [
+  { id:'SRV-01', ip:'10.0.1.11', role:'Web',    status:'ok',   cpu:42, mem:61, disk:55 },
+  { id:'SRV-02', ip:'10.0.1.12', role:'Web',    status:'warn', cpu:78, mem:74, disk:60 },
+  { id:'SRV-03', ip:'10.0.1.21', role:'App',    status:'ok',   cpu:35, mem:48, disk:42 },
+  { id:'SRV-04', ip:'10.0.1.22', role:'App',    status:'crit', cpu:95, mem:91, disk:88 },
+  { id:'SRV-05', ip:'10.0.1.31', role:'DB',     status:'ok',   cpu:28, mem:55, disk:70 },
+  { id:'SRV-06', ip:'10.0.1.41', role:'Cache',  status:'warn', cpu:62, mem:80, disk:36 },
+];
+
+const STATUS_LABEL = { ok:'运行正常', warn:'警告', crit:'严重' };
+
+/* rolling history */
+const HIST_LEN = 60;
+let cpuHistory = Array.from({length:HIST_LEN}, () => rand(30,55));
+let memHistory = Array.from({length:HIST_LEN}, () => rand(55,70));
+
+/* heatmap data: 6 servers × 24 hours */
+let heatData = [];
+function buildHeatData() {
+  heatData = [];
+  for (let s = 0; s < 6; s++) {
+    for (let h = 0; h < 24; h++) {
+      const base = (s === 3) ? rand(200,600) : (h>=9&&h<=18) ? rand(60,300) : rand(20,100);
+      heatData.push([h, s, base]);
+    }
+  }
+}
+buildHeatData();
+
+/* alerts pool */
+const ALERT_POOL = [
+  { lvl:'crit', msg:'SRV-04 CPU 超过 95% 阈值，持续 3 分钟' },
+  { lvl:'crit', msg:'SRV-04 内存使用率 91%，OOM 风险' },
+  { lvl:'warn', msg:'SRV-02 CPU 使用率达到 78%' },
+  { lvl:'warn', msg:'SRV-06 内存使用率 80%，接近警戒线' },
+  { lvl:'warn', msg:'SRV-05 磁盘 I/O 等待偏高' },
+  { lvl:'info', msg:'SRV-01 完成例行健康检查' },
+  { lvl:'info', msg:'负载均衡器已重新分配流量' },
+  { lvl:'ok',   msg:'SRV-03 服务恢复正常' },
+  { lvl:'crit', msg:'SRV-04 网络丢包率 12%' },
+  { lvl:'warn', msg:'SRV-02 磁盘剩余空间低于 20%' },
+];
+let alerts = [...ALERT_POOL.slice(0,6)].map((a,i)=>({...a, ts: now(-i*40)}));
+
+/* network history */
+let netIn  = Array.from({length:30}, () => rand(80,300));
+let netOut = Array.from({length:30}, () => rand(40,180));
+
+/* ============================================================
+   UTILITIES
+   ============================================================ */
+function rand(lo, hi) { return Math.floor(Math.random()*(hi-lo+1))+lo; }
+function now(offsetSec=0) {
+  const d = new Date(Date.now()+offsetSec*1000);
+  return d.toLocaleTimeString('zh-CN',{hour12:false});
+}
+function barColor(v) {
+  if (v >= 85) return 'var(--danger)';
+  if (v >= 65) return 'var(--warn)';
+  return 'var(--accent2)';
+}
+
+/* ============================================================
+   CLOCK
+   ============================================================ */
+function tickClock() {
+  document.getElementById('clock').textContent =
+    new Date().toLocaleTimeString('zh-CN',{hour12:false});
+}
+tickClock(); setInterval(tickClock, 1000);
+
+/* ============================================================
+   SERVER CARDS
+   ============================================================ */
+function renderServerCards() {
+  const row = document.getElementById('server-row');
+  row.innerHTML = '';
+  SERVERS.forEach(s => {
+    const card = document.createElement('div');
+    card.className = `srv-card ${s.status}`;
+    card.id = `sc-${s.id}`;
+    card.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start">
+        <div>
+          <div class="srv-name">${s.id}</div>
+          <div class="srv-ip">${s.ip} · ${s.role}</div>
+        </div>
+        <div class="srv-status">${STATUS_LABEL[s.status]}</div>
+      </div>
+      <div class="srv-bars">
+        ${['cpu','mem','disk'].map(k=>`
+        <div class="bar-row">
+          <span>${k.toUpperCase()}</span>
+          <div class="bar-track">
+            <div class="bar-fill" style="width:${s[k]}%;background:${barColor(s[k])}"></div>
+          </div>
+          <span class="bar-val">${s[k]}%</span>
+        </div>`).join('')}
+      </div>`;
+    row.appendChild(card);
+  });
+}
+renderServerCards();
+
+function updateServerCards() {
+  SERVERS.forEach(s => {
+    s.cpu  = Math.min(100, Math.max(1,  s.cpu  + rand(-4,4)));
+    s.mem  = Math.min(100, Math.max(10, s.mem  + rand(-2,2)));
+    s.disk = Math.min(100, Math.max(5,  s.disk + rand(-1,1)));
+    // SRV-04 stays critical
+    if (s.id==='SRV-04') { s.cpu = Math.min(100,Math.max(88,s.cpu)); s.mem = Math.min(100,Math.max(85,s.mem)); }
+    const card = document.getElementById(`sc-${s.id}`);
+    if (!card) return;
+    const fills = card.querySelectorAll('.bar-fill');
+    const vals  = card.querySelectorAll('.bar-val');
+    [s.cpu,s.mem,s.disk].forEach((v,i)=>{
+      fills[i].style.width = v+'%';
+      fills[i].style.background = barColor(v);
+      vals[i].textContent = v+'%';
+    });
+  });
+}
+
+/* ============================================================
+   ECHARTS INSTANCES
+   ============================================================ */
+const gaugeCPU = echarts.init(document.getElementById('gauge-cpu'));
+const gaugeMEM = echarts.init(document.getElementById('gauge-mem'));
+const lineChart = echarts.init(document.getElementById('line-chart'));
+const heatChart = echarts.init(document.getElementById('heat-chart'));
+const netChart  = echarts.init(document.getElementById('net-chart'));
+
+/* ── Gauge ── */
+function gaugeOpt(title, val, color) {
+  return {
+    backgroundColor: 'transparent',
+    series:[{
+      type:'gauge',
+      startAngle:210, endAngle:-30,
+      min:0, max:100,
+      radius:'88%',
+      center:['50%','58%'],
+      progress:{ show:true, width:8, itemStyle:{color} },
+      axisLine:{ lineStyle:{ width:8, color:[[1,'rgba(255,255,255,.07)']] } },
+      axisTick:{ show:false },
+      splitLine:{ show:false },
+      axisLabel:{ show:false },
+      pointer:{ show:false },
+      detail:{
+        valueAnimation:true,
+        offsetCenter:[0,'10%'],
+        fontSize:22, fontWeight:'700', color,
+        formatter: '{value}%'
+      },
+      title:{ offsetCenter:[0,'40%'], fontSize:10, color:'#5a7ba0', fontWeight:'600' },
+      data:[{ value:val, name:title }]
+    }]
+  };
+}
+
+function renderGauges() {
+  const avgCPU = Math.round(SERVERS.reduce((s,x)=>s+x.cpu,0)/SERVERS.length);
+  const avgMEM = Math.round(SERVERS.reduce((s,x)=>s+x.mem,0)/SERVERS.length);
+  gaugeCPU.setOption(gaugeOpt('CPU 均值', avgCPU,
+    avgCPU>=85?'#ff4757':avgCPU>=65?'#ffc200':'#00d4ff'), true);
+  gaugeMEM.setOption(gaugeOpt('内存均值', avgMEM,
+    avgMEM>=85?'#ff4757':avgMEM>=65?'#ffc200':'#00ff9d'), true);
+}
+renderGauges();
+
+/* ── Line chart ── */
+const timeLabels = Array.from({length:HIST_LEN}, (_,i) => {
+  const d = new Date(Date.now() - (HIST_LEN-1-i)*5000);
+  return d.toLocaleTimeString('zh-CN',{hour12:false});
+});
+
+function lineOpt() {
+  return {
+    backgroundColor:'transparent',
+    grid:{ top:28, bottom:22, left:38, right:16, containLabel:false },
+    tooltip:{ trigger:'axis', backgroundColor:'rgba(6,13,26,.9)', borderColor:'#1a3560',
+      textStyle:{color:'#c8d8f0',fontSize:11} },
+    legend:{ top:2, right:8, textStyle:{color:'#5a7ba0',fontSize:10},
+      data:[{name:'CPU',icon:'circle'},{name:'内存',icon:'circle'}] },
+    xAxis:{ type:'category', data:timeLabels,
+      axisLabel:{color:'#5a7ba0',fontSize:9,interval:11},
+      axisLine:{lineStyle:{color:'#1a3560'}}, splitLine:{show:false} },
+    yAxis:{ type:'value', min:0, max:100,
+      axisLabel:{color:'#5a7ba0',fontSize:9,formatter:'{value}%'},
+      splitLine:{lineStyle:{color:'rgba(26,53,96,.4)'}},
+      axisLine:{show:false} },
+    series:[
+      { name:'CPU', type:'line', data:[...cpuHistory], smooth:true,
+        symbol:'none', lineStyle:{width:2, color:'#00d4ff'},
+        areaStyle:{color:{type:'linear',x:0,y:0,x2:0,y2:1,
+          colorStops:[{offset:0,color:'rgba(0,212,255,.25)'},{offset:1,color:'rgba(0,212,255,.02)'}]}} },
+      { name:'内存', type:'line', data:[...memHistory], smooth:true,
+        symbol:'none', lineStyle:{width:2, color:'#00ff9d'},
+        areaStyle:{color:{type:'linear',x:0,y:0,x2:0,y2:1,
+          colorStops:[{offset:0,color:'rgba(0,255,157,.2)'},{offset:1,color:'rgba(0,255,157,.02)'}]}} },
+    ]
+  };
+}
+lineChart.setOption(lineOpt());
+
+/* ── Heatmap ── */
+const srvNames = SERVERS.map(s=>s.id);
+const hours    = Array.from({length:24},(_,i)=>i+'h');
+
+function heatOpt() {
+  return {
+    backgroundColor:'transparent',
+    grid:{ top:4, bottom:30, left:52, right:60, containLabel:false },
+    tooltip:{ formatter: p => `${srvNames[p.value[1]]}  ${p.value[0]}:00  <b>${p.value[2]} ms</b>`,
+      backgroundColor:'rgba(6,13,26,.9)', borderColor:'#1a3560', textStyle:{color:'#c8d8f0',fontSize:11} },
+    xAxis:{ type:'category', data:hours,
+      axisLabel:{color:'#5a7ba0',fontSize:9}, axisLine:{lineStyle:{color:'#1a3560'}}, splitLine:{show:false} },
+    yAxis:{ type:'category', data:srvNames,
+      axisLabel:{color:'#5a7ba0',fontSize:9}, axisLine:{lineStyle:{color:'#1a3560'}}, splitLine:{show:false} },
+    visualMap:{ min:0, max:600, calculable:true, orient:'vertical', right:4, top:'center',
+      itemWidth:10, itemHeight:60,
+      text:['600ms','0ms'], textStyle:{color:'#5a7ba0',fontSize:9},
+      inRange:{ color:['#0e1c35','#00d4ff','#ffc200','#ff4757'] } },
+    series:[{
+      type:'heatmap',
+      data: heatData,
+      label:{ show:false },
+      emphasis:{ itemStyle:{ shadowBlur:6, shadowColor:'rgba(0,212,255,.4)' } }
+    }]
+  };
+}
+heatChart.setOption(heatOpt());
+
+/* ── Network chart ── */
+const netLabels = Array.from({length:30},()=>'');
+function netOpt() {
+  return {
+    backgroundColor:'transparent',
+    grid:{ top:22, bottom:18, left:38, right:16 },
+    tooltip:{ trigger:'axis', backgroundColor:'rgba(6,13,26,.9)', borderColor:'#1a3560',
+      textStyle:{color:'#c8d8f0',fontSize:11},
+      formatter: p => `入 ${p[0].value} Mbps<br/>出 ${p[1].value} Mbps` },
+    legend:{ top:2, right:8, textStyle:{color:'#5a7ba0',fontSize:10},
+      data:[{name:'入流量',icon:'circle'},{name:'出流量',icon:'circle'}] },
+    xAxis:{ type:'category', data:netLabels, show:false },
+    yAxis:{ type:'value', axisLabel:{color:'#5a7ba0',fontSize:9},
+      splitLine:{lineStyle:{color:'rgba(26,53,96,.4)'}}, axisLine:{show:false} },
+    series:[
+      { name:'入流量', type:'line', data:[...netIn], smooth:true,
+        symbol:'none', lineStyle:{width:2,color:'#00d4ff'},
+        areaStyle:{color:{type:'linear',x:0,y:0,x2:0,y2:1,
+          colorStops:[{offset:0,color:'rgba(0,212,255,.3)'},{offset:1,color:'rgba(0,212,255,.02)'}]}} },
+      { name:'出流量', type:'line', data:[...netOut], smooth:true,
+        symbol:'none', lineStyle:{width:2,color:'#a78bfa'},
+        areaStyle:{color:{type:'linear',x:0,y:0,x2:0,y2:1,
+          colorStops:[{offset:0,color:'rgba(167,139,250,.25)'},{offset:1,color:'rgba(167,139,250,.02)'}]}} },
+    ]
+  };
+}
+netChart.setOption(netOpt());
+
+/* ============================================================
+   ALERT LIST
+   ============================================================ */
+function renderAlerts() {
+  const list = document.getElementById('alert-list');
+  list.innerHTML = '';
+  alerts.forEach(a => {
+    const el = document.createElement('div');
+    el.className = `alert-item ${a.lvl}`;
+    el.innerHTML = `
+      <div class="alert-lvl">${a.lvl.toUpperCase()}</div>
+      <div class="alert-msg">${a.msg}</div>
+      <div class="alert-time">${a.ts}</div>`;
+    list.appendChild(el);
+  });
+  const critCount = alerts.filter(a=>a.lvl==='crit').length;
+  document.getElementById('alert-badge').textContent = critCount;
+}
+renderAlerts();
+
+function pushAlert() {
+  const pool = ALERT_POOL.filter(a=>a.lvl==='warn'||a.lvl==='crit'||a.lvl==='info'||a.lvl==='ok');
+  const pick = pool[rand(0,pool.length-1)];
+  alerts.unshift({...pick, ts: now()});
+  if (alerts.length > 12) alerts.pop();
+  renderAlerts();
+}
+
+/* ============================================================
+   KPI
+   ============================================================ */
+function updateKPI() {
+  const req  = rand(1200,2800);
+  const err  = (Math.random()*2.5).toFixed(2);
+  const p99  = rand(85,320);
+  document.getElementById('kpi-req').textContent  = req.toLocaleString();
+  document.getElementById('kpi-err').textContent  = err+'%';
+  document.getElementById('kpi-p99').textContent  = p99;
+  document.getElementById('kpi-err').className    = 'kpi-val '+(err>1.5?'c-crit':'c-warn');
+  document.getElementById('kpi-p99').className    = 'kpi-val '+(p99>250?'c-crit':p99>150?'c-warn':'c-ok');
+}
+updateKPI();
+
+/* ============================================================
+   MAIN TICK  (every 2 s)
+   ============================================================ */
+let tickCount = 0;
+
+function tick() {
+  tickCount++;
+
+  /* update server data */
+  updateServerCards();
+
+  /* push new data points */
+  const avgCPU = Math.round(SERVERS.reduce((s,x)=>s+x.cpu,0)/SERVERS.length);
+  const avgMEM = Math.round(SERVERS.reduce((s,x)=>s+x.mem,0)/SERVERS.length);
+  cpuHistory.push(avgCPU); if (cpuHistory.length>HIST_LEN) cpuHistory.shift();
+  memHistory.push(avgMEM); if (memHistory.length>HIST_LEN) memHistory.shift();
+  timeLabels.push(now()); if (timeLabels.length>HIST_LEN) timeLabels.shift();
+
+  netIn.push(rand(60,320));  if (netIn.length>30)  netIn.shift();
+  netOut.push(rand(30,200)); if (netOut.length>30) netOut.shift();
+
+  /* re-render gauges */
+  renderGauges();
+
+  /* update line chart incrementally */
+  lineChart.setOption({
+    xAxis:{ data: timeLabels },
+    series:[{ data:[...cpuHistory] },{ data:[...memHistory] }]
+  });
+
+  /* update network chart */
+  netChart.setOption({ series:[{ data:[...netIn] },{ data:[...netOut] }] });
+
+  /* update heatmap every 10 ticks */
+  if (tickCount % 10 === 0) {
+    buildHeatData();
+    heatChart.setOption({ series:[{ data: heatData }] });
+  }
+
+  /* random alert every ~14 ticks */
+  if (tickCount % 14 === 0) pushAlert();
+
+  /* KPI every 5 ticks */
+  if (tickCount % 5 === 0) updateKPI();
+}
+
+setInterval(tick, 2000);
+
+/* ============================================================
+   RESIZE
+   ============================================================ */
+window.addEventListener('resize', () => {
+  [gaugeCPU, gaugeMEM, lineChart, heatChart, netChart].forEach(c=>c.resize());
+});
+</script>
+</body>
+</html>

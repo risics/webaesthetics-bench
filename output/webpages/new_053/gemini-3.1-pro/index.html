@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>问卷调查生成器</title>
+
+  <!-- Vue 3 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome -->
+  <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- SortableJS -->
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+
+  <style>
+    body {
+      background-color: #f3f4f6;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    }
+    /* 拖拽时的样式 */
+    .sortable-ghost {
+      opacity: 0.4;
+      background-color: #e5e7eb;
+    }
+    .sortable-drag {
+      cursor: grabbing !important;
+    }
+    .drag-handle {
+      cursor: grab;
+    }
+    .drag-handle:active {
+      cursor: grabbing;
+    }
+    /* 评分组件样式 */
+    .star-rating .fa-star {
+      cursor: pointer;
+      color: #d1d5db;
+      transition: color 0.2s;
+    }
+    .star-rating .fa-star.active {
+      color: #fbbf24;
+    }
+    [v-cloak] {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" v-cloak class="min-h-screen flex flex-col">
+    <!-- 顶部导航栏 -->
+    <header class="bg-white shadow-sm sticky top-0 z-10">
+      <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+        <div class="flex items-center gap-4">
+          <i class="fas fa-clipboard-list text-blue-600 text-2xl"></i>
+          <h1 class="text-xl font-bold text-gray-800">问卷生成器</h1>
+        </div>
+
+        <!-- 模式切换 -->
+        <div class="flex bg-gray-100 p-1 rounded-lg">
+          <button @click="activeTab = 'edit'"
+                  :class="['px-4 py-1.5 rounded-md text-sm font-medium transition-colors', activeTab === 'edit' ? 'bg-white shadow text-blue-600' : 'text-gray-500 hover:text-gray-700']">
+            <i class="fas fa-edit mr-1"></i> 编辑问卷
+          </button>
+          <button @click="activeTab = 'preview'"
+                  :class="['px-4 py-1.5 rounded-md text-sm font-medium transition-colors', activeTab === 'preview' ? 'bg-white shadow text-blue-600' : 'text-gray-500 hover:text-gray-700']">
+            <i class="fas fa-eye mr-1"></i> 预览视图
+          </button>
+        </div>
+
+        <button @click="publishSurvey" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg font-medium transition-colors shadow-sm flex items-center gap-2">
+          <i class="fas fa-paper-plane"></i> 发布问卷
+        </button>
+      </div>
+    </header>
+
+    <!-- 主体内容 -->
+    <main class="flex-grow flex max-w-6xl w-full mx-auto p-4 gap-6">
+
+      <!-- 编辑模式：左侧题型面板 -->
+      <aside v-show="activeTab === 'edit'" class="w-64 flex-shrink-0 flex flex-col gap-3">
+        <div class="bg-white rounded-xl shadow-sm p-4 sticky top-24">
+          <h2 class="text-sm font-bold text-gray-500 mb-4 uppercase tracking-wider">添加题目</h2>
+          <div class="grid grid-cols-1 gap-2">
+            <button @click="addQuestion('single')" class="flex items-center gap-3 p-3 rounded-lg border border-gray-200 hover:border-blue-500 hover:bg-blue-50 transition-colors text-left text-gray-700">
+              <i class="far fa-dot-circle text-blue-500 w-5 text-center"></i>
+              <span class="font-medium">单选题</span>
+            </button>
+            <button @click="addQuestion('multiple')" class="flex items-center gap-3 p-3 rounded-lg border border-gray-200 hover:border-blue-500 hover:bg-blue-50 transition-colors text-left text-gray-700">
+              <i class="far fa-check-square text-green-500 w-5 text-center"></i>
+              <span class="font-medium">多选题</span>
+            </button>
+            <button @click="addQuestion('text')" class="flex items-center gap-3 p-3 rounded-lg border border-gray-200 hover:border-blue-500 hover:bg-blue-50 transition-colors text-left text-gray-700">
+              <i class="fas fa-align-left text-purple-500 w-5 text-center"></i>
+              <span class="font-medium">填空题</span>
+            </button>
+            <button @click="addQuestion('rating')" class="flex items-center gap-3 p-3 rounded-lg border border-gray-200 hover:border-blue-500 hover:bg-blue-50 transition-colors text-left text-gray-700">
+              <i class="far fa-star text-yellow-500 w-5 text-center"></i>
+              <span class="font-medium">评分题</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 编辑区/预览区 -->
+      <section class="flex-grow w-full max-w-3xl">
+        <div class="bg-white rounded-xl shadow-sm border-t-4 border-blue-600 mb-6 relative">
+          <div class="p-8">
+            <input v-if="activeTab === 'edit'" v-model="surveyTitle" type="text" class="w-full text-3xl font-bold text-gray-900 border-b-2 border-transparent hover:border-gray-200 focus:border-blue-500 focus:outline-none pb-2 transition-colors mb-4 placeholder-gray-300" placeholder="问卷标题">
+            <h1 v-else class="text-3xl font-bold text-gray-900 mb-4">{{ surveyTitle || '未命名问卷' }}</h1>
+
+            <textarea v-if="activeTab === 'edit'" v-model="surveyDescription" rows="2" class="w-full text-gray-600 border border-transparent hover:border-gray-200 focus:border-blue-500 focus:outline-none p-2 rounded transition-colors resize-none placeholder-gray-300" placeholder="添加问卷说明..."></textarea>
+            <p v-else class="text-gray-600 whitespace-pre-wrap">{{ surveyDescription }}</p>
+          </div>
+        </div>
+
+        <!-- 题目列表为空的占位 -->
+        <div v-if="questions.length === 0" class="bg-white rounded-xl shadow-sm p-12 text-center text-gray-400 border border-dashed border-gray-300">
+          <i class="fas fa-inbox text-5xl mb-4 text-gray-300"></i>
+          <p class="text-lg">您的问卷还是空的</p>
+          <p class="text-sm mt-1" v-if="activeTab === 'edit'">请从左侧点击添加题目</p>
+        </div>
+
+        <!-- 编辑模式：题目列表 -->
+        <div v-show="activeTab === 'edit'" ref="questionListRef" class="space-y-4 pb-20">
+          <div v-for="(q, index) in questions" :key="q.id" class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden group">
+
+            <!-- 题目头部 -->
+            <div class="flex items-center p-4 bg-gray-50 border-b border-gray-200">
+              <div class="drag-handle p-2 text-gray-400 hover:text-gray-600 mr-2">
+                <i class="fas fa-grip-vertical"></i>
+              </div>
+              <div class="flex-grow flex items-center gap-3">
+                <span class="bg-blue-100 text-blue-700 text-xs font-bold px-2 py-1 rounded">{{ index + 1 }}</span>
+                <input v-model="q.title" type="text" class="flex-grow bg-transparent font-medium text-gray-800 border-b border-transparent hover:border-gray-300 focus:border-blue-500 focus:outline-none py-1 placeholder-gray-400" placeholder="请输入题目标题">
+              </div>
+              <div class="flex items-center gap-4 ml-4">
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <span class="text-sm text-gray-500">必填</span>
+                  <div class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in">
+                    <input type="checkbox" v-model="q.required" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer border-gray-300 checked:right-0 checked:border-blue-500 z-10 top-0 left-0 checked:translate-x-5 transition-transform" style="top: 2px; left: 2px; height: 16px; width: 16px; border-width: 2px;">
+                    <label class="toggle-label block overflow-hidden h-5 rounded-full bg-gray-300 cursor-pointer"></label>
+                  </div>
+                </label>
+                <button @click="removeQuestion(index)" class="text-gray-400 hover:text-red-500 transition-colors p-2" title="删除题目">
+                  <i class="fas fa-trash-alt"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- 题目内容编辑区 -->
+            <div class="p-6">
+
+              <!-- 单选/多选 选项编辑 -->
+              <div v-if="q.type === 'single' || q.type === 'multiple'" class="space-y-3">
+                <div v-for="(opt, optIndex) in q.options" :key="optIndex" class="flex items-center gap-3">
+                  <i :class="q.type === 'single' ? 'far fa-circle text-gray-300' : 'far fa-square text-gray-300'"></i>
+                  <input v-model="q.options[optIndex]" type="text" class="flex-grow border-b border-gray-200 hover:border-gray-300 focus:border-blue-500 focus:outline-none py-1 text-gray-700 placeholder-gray-400" placeholder="选项内容">
+                  <button @click="removeOption(q, optIndex)" class="text-gray-300 hover:text-red-500 p-1" v-if="q.options.length > 1">
+                    <i class="fas fa-times"></i>
+                  </button>
+                </div>
+                <button @click="addOption(q)" class="text-blue-600 hover:text-blue-700 text-sm font-medium mt-2 flex items-center gap-1">
+                  <i class="fas fa-plus-circle"></i> 添加选项
+                </button>
+              </div>
+
+              <!-- 填空题 占位 -->
+              <div v-else-if="q.type === 'text'">
+                <textarea disabled class="w-full bg-gray-50 border border-gray-200 rounded-lg p-3 text-gray-400 resize-none h-24" placeholder="用户将在此输入文本..."></textarea>
+              </div>
+
+              <!-- 评分题 占位 -->
+              <div v-else-if="q.type === 'rating'" class="flex gap-2">
+                <i v-for="n in 5" :key="n" class="far fa-star text-3xl text-gray-300"></i>
+              </div>
+
+            </div>
+          </div>
+        </div>
+
+        <!-- 预览模式：题目渲染 -->
+        <div v-show="activeTab === 'preview'" class="space-y-6 pb-20">
+          <div v-for="(q, index) in questions" :key="q.id" class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+            <h3 class="text-lg font-medium text-gray-900 mb-4 flex items-start gap-2">
+              <span>{{ index + 1 }}.</span>
+              <span class="flex-grow whitespace-pre-wrap">{{ q.title }}</span>
+              <span v-if="q.required" class="text-red-500 font-bold">*</span>
+            </h3>
+
+            <!-- 预览单选 -->
+            <div v-if="q.type === 'single'" class="space-y-3 pl-5">
+              <label v-for="(opt, optIndex) in q.options" :key="optIndex" class="flex items-center gap-3 cursor-pointer group">
+                <input type="radio" :name="'preview_' + q.id" class="w-4 h-4 text-blue-600 border-gray-300 focus:ring-blue-500 cursor-pointer">
+                <span class="text-gray-700 group-hover:text-gray-900">{{ opt }}</span>
+              </label>
+            </div>
+
+            <!-- 预览多选 -->
+            <div v-if="q.type === 'multiple'" class="space-y-3 pl-5">
+              <label v-for="(opt, optIndex) in q.options" :key="optIndex" class="flex items-center gap-3 cursor-pointer group">
+                <input type="checkbox" :name="'preview_' + q.id" class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer">
+                <span class="text-gray-700 group-hover:text-gray-900">{{ opt }}</span>
+              </label>
+            </div>
+
+            <!-- 预览填空 -->
+            <div v-else-if="q.type === 'text'" class="pl-5">
+              <textarea class="w-full border border-gray-300 rounded-lg p-3 text-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y min-h-[100px]" placeholder="请输入您的回答..."></textarea>
+            </div>
+
+            <!-- 预览评分 -->
+            <div v-else-if="q.type === 'rating'" class="pl-5 star-rating flex gap-3">
+              <i v-for="n in 5" :key="n"
+                 :class="['fa-star text-3xl', previewRatings[q.id] >= n ? 'fas active' : 'far']"
+                 @click="setRating(q.id, n)"></i>
+            </div>
+          </div>
+
+          <div v-if="questions.length > 0" class="pt-6 border-t border-gray-200">
+            <button class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white px-8 py-3 rounded-lg font-medium shadow transition-colors">
+              提交问卷
+            </button>
+          </div>
+        </div>
+
+      </section>
+    </main>
+
+    <!-- 发布成功弹窗 -->
+    <div v-if="showPublishModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" @click.self="showPublishModal = false">
+      <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-8 transform transition-all">
+        <div class="text-center mb-6">
+          <div class="w-16 h-16 bg-green-100 text-green-500 rounded-full flex items-center justify-center mx-auto mb-4">
+            <i class="fas fa-check text-2xl"></i>
+          </div>
+          <h3 class="text-2xl font-bold text-gray-900">发布成功</h3>
+          <p class="text-gray-500 mt-2">您的问卷已生成，现在可以分享给他人填写了。</p>
+        </div>
+
+        <div class="bg-gray-50 p-4 rounded-lg border border-gray-200 mb-6 flex items-center justify-between gap-3">
+          <span class="text-gray-700 truncate flex-grow text-sm select-all">{{ publishLink }}</span>
+          <button @click="copyLink" class="bg-blue-100 hover:bg-blue-200 text-blue-700 px-4 py-2 rounded-md font-medium text-sm transition-colors flex-shrink-0 flex items-center gap-2">
+            <i class="far fa-copy"></i> 复制
+          </button>
+        </div>
+
+        <button @click="showPublishModal = false" class="w-full bg-gray-900 hover:bg-black text-white py-3 rounded-xl font-medium transition-colors">
+          关闭
+        </button>
+      </div>
+    </div>
+
+    <!-- Toast 通知 -->
+    <div v-if="toastMsg" class="fixed bottom-6 right-6 bg-gray-900 text-white px-6 py-3 rounded-lg shadow-lg flex items-center gap-3 transition-opacity z-50">
+      <i class="fas fa-info-circle text-blue-400"></i>
+      <span>{{ toastMsg }}</span>
+    </div>
+
+  </div>
+
+  <style>
+    /* 补充自定义 Checkbox Toggle 样式 */
+    .toggle-checkbox:checked {
+      right: 0;
+      border-color: #3b82f6; /* bg-blue-500 */
+    }
+    .toggle-checkbox:checked + .toggle-label {
+      background-color: #3b82f6; /* bg-blue-500 */
+    }
+  </style>
+
+  <script>
+    const { createApp, ref, onMounted, nextTick, watch } = Vue;
+
+    createApp({
+      setup() {
+        // 问卷基础信息
+        const surveyTitle = ref('用户满意度调查问卷');
+        const surveyDescription = ref('感谢您抽出宝贵的时间参与我们的调查。您的反馈对我们非常重要！\n请根据您的实际情况填写以下问卷。');
+
+        // 题目数据
+        const questions = ref([
+          {
+            id: 'q1',
+            type: 'single',
+            title: '您的性别是？',
+            required: true,
+            options: ['男', '女', '保密']
+          },
+          {
+            id: 'q2',
+            type: 'multiple',
+            title: '您平时喜欢哪些体育运动？',
+            required: false,
+            options: ['篮球', '足球', '游泳', '跑步', '其他']
+          },
+          {
+            id: 'q3',
+            type: 'rating',
+            title: '您对我们的服务满意度打几分？',
+            required: true
+          }
+        ]);
+
+        // 视图状态
+        const activeTab = ref('edit');
+        const questionListRef = ref(null);
+        let sortableInstance = null;
+
+        // 发布与分享
+        const showPublishModal = ref(false);
+        const publishLink = ref('');
+        const toastMsg = ref('');
+
+        // 预览模式状态
+        const previewRatings = ref({});
+
+        // --- 方法 ---
+
+        // 添加题目
+        const addQuestion = (type) => {
+          const newQ = {
+            id: 'q_' + Date.now().toString(36),
+            type: type,
+            title: '新建' + (type === 'single' ? '单选题' : type === 'multiple' ? '多选题' : type === 'text' ? '填空题' : '评分题'),
+            required: false,
+            options: (type === 'single' || type === 'multiple') ? ['选项 1', '选项 2'] : undefined
+          };
+          questions.value.push(newQ);
+          // 滚动到底部
+          nextTick(() => {
+            window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+          });
+        };
+
+        // 删除题目
+        const removeQuestion = (index) => {
+          if (confirm('确定要删除这道题目吗？')) {
+            questions.value.splice(index, 1);
+          }
+        };
+
+        // 添加选项
+        const addOption = (q) => {
+          q.options.push(`选项 ${q.options.length + 1}`);
+        };
+
+        // 删除选项
+        const removeOption = (q, optIndex) => {
+          q.options.splice(optIndex, 1);
+        };
+
+        // 预览模式评分
+        const setRating = (qid, rating) => {
+          previewRatings.value[qid] = rating;
+        };
+
+        // 初始化拖拽排序
+        const initSortable = () => {
+          if (questionListRef.value && !sortableInstance) {
+            sortableInstance = new Sortable(questionListRef.value, {
+              handle: '.drag-handle', // 拖拽手柄
+              animation: 150,
+              ghostClass: 'sortable-ghost',
+              dragClass: 'sortable-drag',
+              onEnd: (evt) => {
+                // 解决 SortableJS 改变 DOM 和 Vue 虚拟 DOM 同步的问题
+                // 1. 撤销 SortableJS 的 DOM 修改
+                const itemEl = evt.item;
+                if (evt.newIndex > evt.oldIndex) {
+                  itemEl.parentNode.insertBefore(itemEl, itemEl.parentNode.children[evt.oldIndex]);
+                } else {
+                  itemEl.parentNode.insertBefore(itemEl, itemEl.parentNode.children[evt.oldIndex + 1]);
+                }
+
+                // 2. 更新 Vue 绑定的数组状态
+                const item = questions.value.splice(evt.oldIndex, 1)[0];
+                questions.value.splice(evt.newIndex, 0, item);
+              }
+            });
+          }
+        };
+
+        // 发布操作
+        const publishSurvey = () => {
+          if (questions.value.length === 0) {
+            showToast('问卷中还没有任何题目！');
+            return;
+          }
+          const randomId = Math.random().toString(36).substr(2, 9);
+          publishLink.value = `https://survey.app/s/${randomId}`;
+          showPublishModal.value = true;
+        };
+
+        // 复制链接
+        const copyLink = () => {
+          navigator.clipboard.writeText(publishLink.value).then(() => {
+            showToast('链接已复制到剪贴板');
+          });
+        };
+
+        // 显示 Toast
+        let toastTimer = null;
+        const showToast = (msg) => {
+          toastMsg.value = msg;
+          if (toastTimer) clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => {
+            toastMsg.value = '';
+          }, 3000);
+        };
+
+        // 生命周期
+        onMounted(() => {
+          initSortable();
+        });
+
+        // 监听视图切换
+        watch(activeTab, (newTab) => {
+          if (newTab === 'edit') {
+            nextTick(() => {
+              if (!sortableInstance) {
+                initSortable();
+              }
+            });
+          }
+        });
+
+        return {
+          surveyTitle, surveyDescription, questions, activeTab,
+          questionListRef, addQuestion, removeQuestion, addOption, removeOption,
+          previewRatings, setRating,
+          publishSurvey, showPublishModal, publishLink, copyLink, toastMsg
+        };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>

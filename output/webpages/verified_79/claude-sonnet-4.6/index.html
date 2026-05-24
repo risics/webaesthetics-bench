@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>管道拼图 · Pipe Puzzle</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #1a1d27;
+      --border: #2a2d3e;
+      --accent: #4f8ef7;
+      --accent2: #7c3aed;
+      --green: #22c55e;
+      --yellow: #eab308;
+      --red: #ef4444;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --glow: 0 0 16px rgba(79,142,247,0.5);
+      --cell: 64px;
+      --anim: 0.25s;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* ── Header ── */
+    header {
+      width: 100%;
+      padding: 16px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .logo {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 1.4rem; font-weight: 700; letter-spacing: -.5px;
+    }
+    .logo svg { width:32px; height:32px; }
+    .logo span.hi { color: var(--accent); }
+    .hdr-right { display: flex; gap: 10px; align-items: center; }
+
+    /* ── Buttons ── */
+    .btn {
+      padding: 7px 16px; border-radius: 8px; border: none; cursor: pointer;
+      font-size: .85rem; font-weight: 600; transition: all .15s;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn-outline {
+      background: transparent; border: 1px solid var(--border); color: var(--text);
+    }
+    .btn-outline:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { filter: brightness(1.15); box-shadow: var(--glow); }
+    .btn-sm { padding: 5px 11px; font-size: .78rem; }
+    .btn-icon { padding: 7px; border-radius: 8px; }
+
+    /* ── Layout ── */
+    main {
+      flex: 1; width: 100%; max-width: 1100px;
+      padding: 28px 20px 48px;
+      display: grid;
+      grid-template-columns: 1fr 280px;
+      gap: 24px;
+    }
+    @media(max-width:780px){
+      main { grid-template-columns: 1fr; }
+      .sidebar { order: -1; }
+    }
+
+    /* ── Board area ── */
+    .board-area {
+      display: flex; flex-direction: column; gap: 16px; align-items: center;
+    }
+    .board-topbar {
+      width: 100%; display: flex; align-items: center; justify-content: space-between;
+      background: var(--panel); border-radius: 12px; padding: 12px 18px;
+      border: 1px solid var(--border);
+    }
+    .level-info { display: flex; flex-direction: column; gap: 2px; }
+    .level-label { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+    .level-title { font-size: 1.1rem; font-weight: 700; }
+    .topbar-actions { display: flex; gap: 8px; }
+
+    /* ── Board ── */
+    .board-wrap {
+      position: relative;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 8px 40px rgba(0,0,0,.5);
+    }
+    #board {
+      display: grid;
+      gap: 4px;
+      user-select: none;
+    }
+    .cell {
+      width: var(--cell); height: var(--cell);
+      background: #12151f;
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      position: relative;
+      transition: background var(--anim), box-shadow var(--anim);
+      overflow: visible;
+    }
+    .cell:hover { background: #1c2030; }
+    .cell.active { background: #111827; box-shadow: 0 0 0 2px var(--accent); }
+    .cell svg {
+      width: 56px; height: 56px;
+      transition: transform var(--anim);
+      pointer-events: none;
+      overflow: visible;
+    }
+    /* pipe segments */
+    .pipe-path {
+      stroke-linecap: round; stroke-linejoin: round;
+      fill: none;
+      transition: stroke var(--anim), stroke-width var(--anim), filter var(--anim);
+    }
+    .pipe-source circle.src-dot { transition: fill var(--anim), filter var(--anim); }
+
+    /* ── Win overlay ── */
+    #win-overlay {
+      display: none;
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(0,0,0,.7);
+      backdrop-filter: blur(6px);
+      align-items: center; justify-content: center;
+      flex-direction: column; gap: 20px;
+    }
+    #win-overlay.show { display: flex; }
+    .win-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 36px 44px;
+      text-align: center;
+      box-shadow: 0 0 60px rgba(79,142,247,.3);
+      animation: pop .4s cubic-bezier(.175,.885,.32,1.275);
+    }
+    @keyframes pop { from{ transform:scale(.6); opacity:0; } to{ transform:scale(1); opacity:1; } }
+    .win-title { font-size: 2.2rem; font-weight: 800; margin-bottom: 8px; }
+    .win-sub { color: var(--muted); margin-bottom: 24px; }
+    .win-stats { display: flex; gap: 28px; justify-content: center; margin-bottom: 28px; }
+    .win-stat { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .win-stat-val { font-size: 1.6rem; font-weight: 700; color: var(--accent); }
+    .win-stat-lbl { font-size: .75rem; color: var(--muted); }
+    .win-actions { display: flex; gap: 12px; justify-content: center; }
+
+    /* ── Sidebar ── */
+    .sidebar { display: flex; flex-direction: column; gap: 16px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; padding: 18px;
+    }
+    .card-title {
+      font-size: .8rem; text-transform: uppercase; letter-spacing: .08em;
+      color: var(--muted); margin-bottom: 14px;
+    }
+
+    /* Score */
+    .score-row {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 10px;
+    }
+    .score-big {
+      font-size: 2.4rem; font-weight: 800; line-height: 1;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .score-delta {
+      font-size: .85rem; color: var(--green); font-weight: 600;
+      opacity: 0; transition: opacity .3s;
+    }
+    .score-delta.show { opacity: 1; }
+    .progress-bar {
+      height: 6px; background: #1e2130; border-radius: 99px; overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; border-radius: 99px;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      transition: width .4s;
+    }
+    .progress-label {
+      font-size: .72rem; color: var(--muted); margin-top: 6px;
+      display: flex; justify-content: space-between;
+    }
+
+    /* Stats list */
+    .stat-list { display: flex; flex-direction: column; gap: 10px; }
+    .stat-item {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: .88rem;
+    }
+    .stat-name { color: var(--muted); display: flex; align-items: center; gap: 6px; }
+    .stat-val { font-weight: 700; }
+    .dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+
+    /* Speed toggle */
+    .speed-row { display: flex; gap: 8px; }
+    .speed-btn {
+      flex: 1; padding: 8px; border-radius: 8px; border: 1px solid var(--border);
+      background: transparent; color: var(--muted); cursor: pointer;
+      font-size: .8rem; font-weight: 600; transition: all .15s;
+    }
+    .speed-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: var(--glow); }
+
+    /* Levels */
+    .level-grid { display: grid; grid-template-columns: repeat(5,1fr); gap: 6px; }
+    .lvl-btn {
+      aspect-ratio: 1; border-radius: 8px; border: 1px solid var(--border);
+      background: transparent; color: var(--muted); cursor: pointer;
+      font-size: .8rem; font-weight: 700; transition: all .15s;
+    }
+    .lvl-btn.current { background: var(--accent); color:#fff; border-color:var(--accent); }
+    .lvl-btn.solved { background: #14532d; color: var(--green); border-color: #166534; }
+    .lvl-btn:hover:not(.current) { border-color: var(--accent); color: var(--accent); }
+
+    /* Chain flash */
+    @keyframes flash-green {
+      0%  { box-shadow: 0 0 0 3px var(--green), 0 0 18px var(--green); }
+      100%{ box-shadow: none; }
+    }
+    .cell.chain-flash { animation: flash-green .5s ease-out; }
+
+    /* Rotate animation */
+    @keyframes spin-cw  { from{transform:rotate(0deg)} to{transform:rotate(90deg)} }
+    @keyframes spin-ccw { from{transform:rotate(0deg)} to{transform:rotate(-90deg)} }
+    .cell.rotating-cw  svg { animation: spin-cw  var(--anim) ease; }
+    .cell.rotating-ccw svg { animation: spin-ccw var(--anim) ease; }
+
+    /* Toast */
+    #toast {
+      position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%);
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 22px;
+      font-size: .9rem; font-weight: 600; pointer-events: none;
+      opacity: 0; transition: opacity .25s;
+      z-index: 200;
+    }
+    #toast.show { opacity: 1; }
+
+    /* Share modal */
+    #share-modal {
+      display: none; position: fixed; inset: 0; z-index: 150;
+      background: rgba(0,0,0,.6); backdrop-filter: blur(4px);
+      align-items: center; justify-content: center;
+    }
+    #share-modal.show { display: flex; }
+    .share-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+      padding: 28px 32px; min-width: 320px; max-width: 420px; width: 90%;
+    }
+    .share-title { font-size: 1.1rem; font-weight: 700; margin-bottom: 16px; }
+    .share-text {
+      background: #0f1117; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; font-family: monospace; font-size: .8rem;
+      color: var(--accent); white-space: pre-wrap; word-break: break-all;
+      max-height: 160px; overflow-y: auto; margin-bottom: 14px;
+    }
+    .share-actions { display: flex; gap: 10px; justify-content: flex-end; }
+
+    /* Confetti canvas */
+    #confetti { position: fixed; inset: 0; pointer-events: none; z-index: 99; }
+  </style>
+</head>
+<body>
+
+<!-- Header -->
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 32 32" fill="none">
+      <rect width="32" height="32" rx="8" fill="#1e293b"/>
+      <path d="M6 16 H13 Q16 16 16 13 V6" stroke="#4f8ef7" stroke-width="3" stroke-linecap="round"/>
+      <path d="M16 26 V19 Q16 16 19 16 H26" stroke="#7c3aed" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="16" cy="16" r="3" fill="#4f8ef7"/>
+    </svg>
+    <span>管道拼图 <span class="hi">Pipe</span></span>
+  </div>
+  <div class="hdr-right">
+    <button class="btn btn-outline btn-sm" id="btn-undo">↩ 撤销</button>
+    <button class="btn btn-outline btn-sm" id="btn-hint">💡 提示</button>
+    <button class="btn btn-primary btn-sm" id="btn-share">⬆ 分享</button>
+  </div>
+</header>
+
+<!-- Main -->
+<main>
+  <!-- Board -->
+  <div class="board-area">
+    <div class="board-topbar">
+      <div class="level-info">
+        <span class="level-label">当前关卡</span>
+        <span class="level-title" id="level-title">第 1 关 · 新手入门</span>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-outline btn-sm" id="btn-reset">↺ 重置</button>
+        <button class="btn btn-primary btn-sm" id="btn-next">下一关 →</button>
+      </div>
+    </div>
+    <div class="board-wrap">
+      <div id="board"></div>
+    </div>
+    <div style="font-size:.78rem;color:var(--muted);text-align:center;">
+      左键旋转管道 · 右键逆时针旋转 · 连通所有管道即可过关
+    </div>
+  </div>
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <!-- Score -->
+    <div class="card">
+      <div class="card-title">实时分数</div>
+      <div class="score-row">
+        <span class="score-big" id="score-display">0</span>
+        <span class="score-delta" id="score-delta">+0</span>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="score-progress" style="width:0%"></div>
+      </div>
+      <div class="progress-label">
+        <span>本关进度</span><span id="conn-ratio">0 / 0 已连通</span>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="card">
+      <div class="card-title">游戏统计</div>
+      <div class="stat-list">
+        <div class="stat-item">
+          <span class="stat-name"><span class="dot" style="background:var(--accent)"></span>总旋转次数</span>
+          <span class="stat-val" id="stat-turns">0</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-name"><span class="dot" style="background:var(--green)"></span>已过关数</span>
+          <span class="stat-val" id="stat-solved">0</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-name"><span class="dot" style="background:var(--yellow)"></span>连锁次数</span>
+          <span class="stat-val" id="stat-chain">0</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-name"><span class="dot" style="background:var(--red)"></span>撤销次数</span>
+          <span class="stat-val" id="stat-undo">0</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-name"><span class="dot" style="background:var(--accent2)"></span>最高连锁</span>
+          <span class="stat-val" id="stat-maxchain">0</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-name"><span class="dot" style="background:#f97316"></span>游戏时间</span>
+          <span class="stat-val" id="stat-time">00:00</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Speed -->
+    <div class="card">
+      <div class="card-title">动画速度</div>
+      <div class="speed-row">
+        <button class="speed-btn" data-speed="0.5">慢速</button>
+        <button class="speed-btn active" data-speed="0.25">正常</button>
+        <button class="speed-btn" data-speed="0.1">快速</button>
+        <button class="speed-btn" data-speed="0">瞬间</button>
+      </div>
+    </div>
+
+    <!-- Levels -->
+    <div class="card">
+      <div class="card-title">关卡选择</div>
+      <div class="level-grid" id="level-grid"></div>
+    </div>
+  </div>
+</main>
+
+<!-- Win overlay -->
+<div id="win-overlay">
+  <div class="win-card">
+    <div class="win-title">🎉 管道连通！</div>
+    <div class="win-sub">出色完成！所有管道已成功连通</div>
+    <div class="win-stats">
+      <div class="win-stat">
+        <span class="win-stat-val" id="win-score">0</span>
+        <span class="win-stat-lbl">本关得分</span>
+      </div>
+      <div class="win-stat">
+        <span class="win-stat-val" id="win-turns">0</span>
+        <span class="win-stat-lbl">旋转次数</span>
+      </div>
+      <div class="win-stat">
+        <span class="win-stat-val" id="win-chain">0</span>
+        <span class="win-stat-lbl">最大连锁</span>
+      </div>
+    </div>
+    <div class="win-actions">
+      <button class="btn btn-outline" id="win-replay">↺ 重玩</button>
+      <button class="btn btn-primary" id="win-next">下一关 →</button>
+    </div>
+  </div>
+</div>
+
+<!-- Share modal -->
+<div id="share-modal">
+  <div class="share-card">
+    <div class="share-title">⬆ 分享游戏状态</div>
+    <div class="share-text" id="share-text"></div>
+    <div class="share-actions">
+      <button class="btn btn-outline btn-sm" id="share-close">关闭</button>
+      <button class="btn btn-primary btn-sm" id="share-copy">复制内容</button>
+    </div>
+  </div>
+</div>
+
+<canvas id="confetti"></canvas>
+<div id="toast"></div>
+
+<script>
+/* ═══════════════════════════════════════════════
+   PIPE DIRECTIONS: bitmask
+   1=N 2=E 4=S 8=W
+   ═══════════════════════════════════════════════ */
+const N=1,E=2,S=4,W=8;
+const CW_MAP = {[N]:E,[E]:S,[S]:W,[W]:N};
+function rotateCW(d){
+  let r=0;
+  if(d&N) r|=E; if(d&E) r|=S; if(d&S) r|=W; if(d&W) r|=N;
+  return r;
+}
+function rotateCCW(d){
+  let r=0;
+  if(d&N) r|=W; if(d&W) r|=S; if(d&S) r|=E; if(d&E) r|=N;
+  return r;
+}
+
+/* ── Pipe types ─────────────────────────────── */
+// Each piece: { type, dirs (canonical), rotations }
+// type: 'straight'|'elbow'|'tee'|'cross'|'dead'
+const PIPE_TYPES = {
+  dead:     [N],               // dead end
+  straight: [N,S],             // straight
+  elbow:    [N,E],             // L-shape
+  tee:      [N,E,S],           // T-shape
+  cross:    [N,E,S,W],         // + shape
+};
+
+/* ── Level definitions ──────────────────────── */
+// Each level: grid of {dirs, isSource, color?}
+// dirs = initial orientation (bitmask)
+// source = starting nodes (pre-solved orientation)
+function makeLevels(){
+  // 5 hand-crafted levels with increasing size/complexity
+  const levels = [];
+
+  // Level 1: 4×4, simple loop
+  levels.push({
+    title:'第 1 关 · 新手入门', size:4,
+    cells: [
+      {d:E|S},{d:S|W},{d:S|E},{d:S|W},
+      {d:N|S},{d:N|S},{d:N|S},{d:N|S},
+      {d:N|S},{d:N|S},{d:N|E},{d:N|W},
+      {d:N|E},{d:E|W},{d:E|W},{d:N|W},
+    ],
+    sources:[0,3,12,15],
+  });
+
+  // Level 2: 5×5
+  levels.push({
+    title:'第 2 关 · 小试牛刀', size:5,
+    cells: [
+      {d:E|S},{d:E|W},{d:E|W},{d:S|W},{d:S},
+      {d:N|S},{d:S},{d:S},{d:N|S},{d:N|S},
+      {d:N|E},{d:N|E},{d:N|S|W},{d:N|W},{d:N|S},
+      {d:S},{d:S},{d:N|S},{d:S},{d:N|S},
+      {d:N|E},{d:N|E},{d:N|W},{d:N|E},{d:N|W},
+    ],
+    sources:[0,4,20,24],
+  });
+
+  // Level 3: 6×6
+  levels.push({
+    title:'第 3 关 · 初露锋芒', size:6,
+    cells: [
+      {d:E|S},{d:E|W},{d:S|W},{d:S},{d:S},{d:S},
+      {d:N|S},{d:S},{d:N|S},{d:N|S},{d:N|S},{d:N|S},
+      {d:N|E},{d:N|E},{d:N|S|W},{d:N|W},{d:N|E},{d:N|W},
+      {d:S},{d:S},{d:N|S},{d:S},{d:S},{d:S},
+      {d:N|S},{d:N|S},{d:N|S},{d:N|S},{d:N|S},{d:N|S},
+      {d:N|E},{d:E|W},{d:N|W},{d:N|E},{d:E|W},{d:N|W},
+    ],
+    sources:[0,5,30,35],
+  });
+
+  // Level 4: 6×6 with T pieces
+  levels.push({
+    title:'第 4 关 · 进阶挑战', size:6,
+    cells: [
+      {d:S},{d:E|S},{d:E|W},{d:E|W},{d:S|W},{d:S},
+      {d:N|S},{d:N|E},{d:S|W},{d:S},{d:N|S},{d:N|S},
+      {d:N|S},{d:S},{d:N|E},{d:N|S|W},{d:N|W},{d:N|S},
+      {d:N|S},{d:N|S},{d:S},{d:N|S},{d:S},{d:N|S},
+      {d:N|E},{d:N|W},{d:N|E},{d:N|W},{d:N|E},{d:N|W},
+      {d:E|S},{d:E|W},{d:N|W},{d:E|S},{d:E|W},{d:N|W},
+    ],
+    sources:[0,5,30,35],
+  });
+
+  // Level 5: 7×7
+  levels.push({
+    title:'第 5 关 · 大师之路', size:7,
+    cells: [
+      {d:S},{d:E|S},{d:E|W},{d:S|W},{d:S},{d:E|S},{d:S|W},
+      {d:N|S},{d:N|E},{d:S|W},{d:N|S},{d:N|S},{d:N|E},{d:N|S|W},
+      {d:N|S},{d:S},{d:N|E},{d:N|S|W},{d:N|S},{d:S},{d:N|S},
+      {d:N|E},{d:N|E},{d:S|W},{d:N|S},{d:N|E},{d:N|W},{d:N|S},
+      {d:S},{d:S},{d:N|E},{d:N|S|W},{d:S},{d:S},{d:N|S},
+      {d:N|S},{d:N|S},{d:S},{d:N|S},{d:N|S},{d:N|S},{d:N|S},
+      {d:N|E},{d:N|W},{d:N|E},{d:N|W},{d:N|E},{d:N|W},{d:N},
+    ],
+    sources:[0,6,42,48],
+  });
+
+  // Level 6-15: auto-generated
+  for(let L=6;L<=15;L++){
+    const sz = 4 + Math.min(Math.floor((L-1)/3), 4);
+    levels.push(generateLevel(L, sz));
+  }
+
+  return levels;
+}
+
+function generateLevel(idx, size){
+  // Generate a random solved maze using DFS, then shuffle orientations
+  const N2=size*size;
+  const visited=new Array(N2).fill(false);
+  const cells=new Array(N2).fill(0).map(()=>({d:0}));
+  function idx2rc(i){return{r:Math.floor(i/size),c:i%size};}
+  function rc2idx(r,c){return r*size+c;}
+  function neighbors(i){
+    const {r,c}=idx2rc(i); const res=[];
+    if(r>0) res.push({ni:rc2idx(r-1,c),dir:N,back:S});
+    if(c<size-1) res.push({ni:rc2idx(r,c+1),dir:E,back:W});
+    if(r<size-1) res.push({ni:rc2idx(r+1,c),dir:S,back:N});
+    if(c>0) res.push({ni:rc2idx(r,c-1),dir:W,back:E});
+    return res;
+  }
+  // DFS spanning tree
+  const stack=[0]; visited[0]=true;
+  while(stack.length){
+    const cur=stack[stack.length-1];
+    const nb=neighbors(cur).filter(x=>!visited[x.ni]);
+    if(!nb.length){stack.pop();continue;}
+    const chosen=nb[Math.floor(Math.random()*nb.length)];
+    cells[cur].d |= chosen.dir;
+    cells[chosen.ni].d |= chosen.back;
+    visited[chosen.ni]=true;
+    stack.push(chosen.ni);
+  }
+  // Sources at corners
+  const sources=[0,size-1,N2-size,N2-1];
+  const solved=cells.map(c=>({d:c.d}));
+  // Randomly rotate each cell for the initial state
+  const init=cells.map(c=>{
+    let d=c.d, r=Math.floor(Math.random()*4);
+    for(let i=0;i<r;i++) d=rotateCW(d);
+    return {d};
+  });
+  return {
+    title:`第 ${idx} 关 · ${['迷宫','网络','复杂','错综','谜题','互联','管网','流动','迷离','探索'][idx%10]}`,
+    size, cells:init, solved, sources,
+  };
+}
+
+/* ══════════════════════════════════════════════
+   STATE
+   ══════════════════════════════════════════════ */
+const LEVELS = makeLevels();
+let state = {
+  levelIdx: 0,
+  grid: [],        // [{d, solved_d}]
+  size: 4,
+  score: 0,
+  turns: 0,
+  chainCount: 0,
+  maxChain: 0,
+  solvedLevels: new Set(),
+  undoStack: [],
+  undoCount: 0,
+  startTime: Date.now(),
+  won: false,
+};
+
+/* ── Connectivity check ──────────────────────── */
+function opposite(d){
+  if(d===N) return S; if(d===S) return N;
+  if(d===E) return W; if(d===W) return E;
+}
+function rc(i){ return {r:Math.floor(i/state.size), c:i%state.size}; }
+function idx(r,c){ return r*state.size+c; }
+function neighbor(i, d){
+  const {r,c}=rc(i);
+  if(d===N) return r>0 ? idx(r-1,c) : -1;
+  if(d===S) return r<state.size-1 ? idx(r+1,c) : -1;
+  if(d===E) return c<state.size-1 ? idx(r,c+1) : -1;
+  if(d===W) return c>0 ? idx(r,c-1) : -1;
+}
+
+// Returns set of cell indices reachable via connected pipes from sources
+function floodFill(){
+  const DIRS=[N,E,S,W];
+  const reached=new Set();
+  const lv=LEVELS[state.levelIdx];
+  const sources=lv.sources || [0];
+  const queue=[...sources];
+  sources.forEach(s=>reached.add(s));
+  while(queue.length){
+    const cur=queue.shift();
+    for(const d of DIRS){
+      if(!(state.grid[cur].d & d)) continue;
+      const nb=neighbor(cur,d);
+      if(nb<0) continue;
+      if(!(state.grid[nb].d & opposite(d))) continue;
+      if(!reached.has(nb)){
+        reached.add(nb);
+        queue.push(nb);
+      }
+    }
+  }
+  return reached;
+}
+
+function countConnected(){
+  const r=floodFill();
+  return {connected:r.size, total:state.grid.length, reached:r};
+}
+
+/* ── Solve check ─────────────────────────────── */
+function isSolved(){
+  // All cells connected
+  const {connected,total}=countConnected();
+  return connected===total;
+}
+
+/* ── Draw pipes ──────────────────────────────── */
+const PIPE_COLORS = {
+  connected: '#4f8ef7',
+  source: '#22c55e',
+  broken: '#334155',
+};
+
+function drawCell(cellEl, dirs, isConnected, isSource){
+  const W2=56, H2=56, cx=28, cy=28, R=22, thick=7, capR=5;
+  const color = isSource ? PIPE_COLORS.source : isConnected ? PIPE_COLORS.connected : PIPE_COLORS.broken;
+  const glow = isConnected ? `filter:drop-shadow(0 0 6px ${color})` : '';
+
+  const ends=[];
+  if(dirs&N) ends.push({x:cx,y:cy-R});
+  if(dirs&S) ends.push({x:cx,y:cy+R});
+  if(dirs&E) ends.push({x:cx+R,y:cy});
+  if(dirs&W) ends.push({x:cx-R,y:cy});
+
+  let paths='';
+  for(const e of ends){
+    paths+=`<line x1="${cx}" y1="${cy}" x2="${e.x}" y2="${e.y}"
+      stroke="${color}" stroke-width="${thick}" stroke-linecap="round"/>`;
+  }
+
+  // Center circle
+  paths+=`<circle cx="${cx}" cy="${cy}" r="${thick/2+1}" fill="${color}"/>`;
+
+  // Cap circles at tips
+  for(const e of ends){
+    paths+=`<circle cx="${e.x}" cy="${e.y}" r="${capR}" fill="${color}"
+      ${isConnected||isSource?`style="filter:drop-shadow(0 0 4px ${color})"`:''} />`;
+  }
+
+  // Source glow ring
+  if(isSource){
+    paths+=`<circle cx="${cx}" cy="${cy}" r="14" fill="none"
+      stroke="#22c55e" stroke-width="2" opacity="0.5"
+      style="filter:drop-shadow(0 0 8px #22c55e)"/>`;
+  }
+
+  cellEl.innerHTML=`<svg viewBox="0 0 56 56" style="${glow}"><g>${paths}</g></svg>`;
+}
+
+/* ── Init board ─────────────────────────────── */
+function loadLevel(idx2){
+  state.levelIdx = idx2;
+  const lv = LEVELS[idx2];
+  state.size = lv.size;
+  state.grid = lv.cells.map(c=>({d:c.d, solved_d: lv.solved ? lv.solved[lv.cells.indexOf(c)].d : c.d}));
+  // For levels without explicit solved (hand-crafted), solved_d = d (already solved)
+  if(!lv.solved){
+    state.grid.forEach((g,i)=>{ g.solved_d = lv.cells[i].d; });
+  }
+  state.turns = 0;
+  state.chainCount = 0;
+  state.maxChain = 0;
+  state.undoStack = [];
+  state.won = false;
+  state.startTime = Date.now();
+
+  const board = document.getElementById('board');
+  board.style.gridTemplateColumns = `repeat(${state.size}, var(--cell))`;
+  board.innerHTML = '';
+
+  for(let i=0;i<state.size*state.size;i++){
+    const cell=document.createElement('div');
+    cell.className='cell';
+    cell.dataset.idx=i;
+    cell.addEventListener('click', onCellClick);
+    cell.addEventListener('contextmenu', onCellRightClick);
+    board.appendChild(cell);
+  }
+
+  document.getElementById('level-title').textContent = lv.title;
+  updateLevelGrid();
+  renderBoard();
+  updateScore();
+}
+
+function renderBoard(){
+  const lv = LEVELS[state.levelIdx];
+  const sources = new Set(lv.sources||[0]);
+  const {reached} = countConnected();
+  const cells = document.getElementById('board').children;
+  for(let i=0;i<state.grid.length;i++){
+    const isConn = reached.has(i);
+    const isSrc = sources.has(i);
+    drawCell(cells[i], state.grid[i].d, isConn, isSrc);
+  }
+}
+
+/* ── Interaction ─────────────────────────────── */
+function onCellClick(e){
+  e.preventDefault();
+  const i=+this.dataset.idx;
+  rotate(i, true);
+}
+function onCellRightClick(e){
+  e.preventDefault();
+  const i=+this.dataset.idx;
+  rotate(i, false);
+}
+
+function rotate(i, cw){
+  if(state.won) return;
+  // Save undo
+  state.undoStack.push(state.grid.map(c=>({d:c.d})));
+  if(state.undoStack.length>50) state.undoStack.shift();
+
+  state.grid[i].d = cw ? rotateCW(state.grid[i].d) : rotateCCW(state.grid[i].d);
+  state.turns++;
+  document.getElementById('stat-turns').textContent = state.turns;
+
+  // Animate rotation
+  const cellEl = document.getElementById('board').children[i];
+  cellEl.classList.remove('rotating-cw','rotating-ccw');
+  void cellEl.offsetWidth;
+  cellEl.classList.add(cw?'rotating-cw':'rotating-ccw');
+  setTimeout(()=>cellEl.classList.remove('rotating-cw','rotating-ccw'), 350);
+
+  // Chain propagation: highlight newly connected cells
+  const before = floodFill();
+  renderBoard();
+  const after = floodFill();
+  const newlyConnected=[...after].filter(x=>!before.has(x));
+  if(newlyConnected.length>0){
+    state.chainCount++;
+    document.getElementById('stat-chain').textContent = state.chainCount;
+    if(state.chainCount>state.maxChain){
+      state.maxChain=state.chainCount;
+      document.getElementById('stat-maxchain').textContent=state.maxChain;
+    }
+    // Flash newly connected cells
+    newlyConnected.forEach(ci=>{
+      const ce=document.getElementById('board').children[ci];
+      ce.classList.remove('chain-flash');
+      void ce.offsetWidth;
+      ce.classList.add('chain-flash');
+      setTimeout(()=>ce.classList.remove('chain-flash'),600);
+    });
+    const gained = newlyConnected.length * 50;
+    addScore(gained, `+${gained}`);
+  } else {
+    addScore(10, '+10');
+  }
+
+  updateScore();
+  if(isSolved() && !state.won){
+    state.won=true;
+    setTimeout(()=>showWin(), 400);
+  }
+}
+
+/* ── Undo ──────────────────────────────────── */
+document.getElementById('btn-undo').addEventListener('click',()=>{
+  if(!state.undoStack.length) return;
+  state.grid = state.undoStack.pop();
+  state.undoCount++;
+  document.getElementById('stat-undo').textContent = state.undoCount;
+  renderBoard(); updateScore();
+  showToast('已撤销');
+});
+
+/* ── Hint ──────────────────────────────────── */
+document.getElementById('btn-hint').addEventListener('click',()=>{
+  // Find a cell that's wrong and briefly highlight it
+  const lv=LEVELS[state.levelIdx];
+  for(let i=0;i<state.grid.length;i++){
+    if(lv.solved && state.grid[i].d !== lv.solved[i].d){
+      const ce=document.getElementById('board').children[i];
+      ce.style.boxShadow='0 0 0 3px #eab308, 0 0 20px #eab308';
+      setTimeout(()=>ce.style.boxShadow='',1500);
+      showToast('提示已高亮显示');
+      addScore(-20,'−20');
+      return;
+    }
+  }
+  showToast('棋盘已接近解法！');
+});
+
+/* ── Reset ─────────────────────────────────── */
+document.getElementById('btn-reset').addEventListener('click',()=>{
+  loadLevel(state.levelIdx);
+  showToast('已重置关卡');
+});
+
+/* ── Next ─────────────────────────────────── */
+document.getElementById('btn-next').addEventListener('click',()=>{
+  const next=(state.levelIdx+1)%LEVELS.length;
+  loadLevel(next);
+});
+
+/* ── Score ──────────────────────────────────── */
+let scoreTimeout;
+function addScore(delta, label){
+  state.score=Math.max(0,state.score+delta);
+  const el=document.getElementById('score-delta');
+  el.textContent=label;
+  el.style.color=delta>=0?'var(--green)':'var(--red)';
+  el.classList.add('show');
+  clearTimeout(scoreTimeout);
+  scoreTimeout=setTimeout(()=>el.classList.remove('show'),1200);
+}
+function updateScore(){
+  document.getElementById('score-display').textContent=state.score.toLocaleString();
+  const {connected,total}=countConnected();
+  const pct=total?connected/total*100:0;
+  document.getElementById('score-progress').style.width=pct+'%';
+  document.getElementById('conn-ratio').textContent=`${connected} / ${total} 已连通`;
+}
+
+/* ── Timer ──────────────────────────────────── */
+setInterval(()=>{
+  if(state.won) return;
+  const elapsed=Math.floor((Date.now()-state.startTime)/1000);
+  const m=String(Math.floor(elapsed/60)).padStart(2,'0');
+  const s=String(elapsed%60).padStart(2,'0');
+  document.getElementById('stat-time').textContent=`${m}:${s}`;
+},1000);
+
+/* ── Speed ──────────────────────────────────── */
+document.querySelectorAll('.speed-btn').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    document.querySelectorAll('.speed-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    const spd=btn.dataset.speed;
+    document.documentElement.style.setProperty('--anim', spd==='0'?'0s':spd+'s');
+  });
+});
+
+/* ── Level grid ─────────────────────────────── */
+function updateLevelGrid(){
+  const grid=document.getElementById('level-grid');
+  grid.innerHTML='';
+  LEVELS.forEach((_,i)=>{
+    const b=document.createElement('button');
+    b.className='lvl-btn'+(i===state.levelIdx?' current':state.solvedLevels.has(i)?' solved':'');
+    b.textContent=i+1;
+    b.addEventListener('click',()=>loadLevel(i));
+    grid.appendChild(b);
+  });
+}
+
+/* ── Win ──────────────────────────────────── */
+function showWin(){
+  state.solvedLevels.add(state.levelIdx);
+  document.getElementById('stat-solved').textContent=state.solvedLevels.size;
+  updateLevelGrid();
+  const bonus=Math.max(0, 1000 - state.turns*10);
+  addScore(bonus, `+${bonus}`);
+  updateScore();
+  document.getElementById('win-score').textContent=state.score.toLocaleString();
+  document.getElementById('win-turns').textContent=state.turns;
+  document.getElementById('win-chain').textContent=state.maxChain;
+  document.getElementById('win-overlay').classList.add('show');
+  launchConfetti();
+}
+document.getElementById('win-replay').addEventListener('click',()=>{
+  document.getElementById('win-overlay').classList.remove('show');
+  loadLevel(state.levelIdx);
+});
+document.getElementById('win-next').addEventListener('click',()=>{
+  document.getElementById('win-overlay').classList.remove('show');
+  const next=(state.levelIdx+1)%LEVELS.length;
+  loadLevel(next);
+});
+
+/* ── Share ──────────────────────────────────── */
+document.getElementById('btn-share').addEventListener('click',()=>{
+  const lv=LEVELS[state.levelIdx];
+  const gridStr=state.grid.map(c=>c.d.toString(16)).join('');
+  const text=`🧩 管道拼图 Pipe Puzzle
+📋 ${lv.title}
+🏆 得分: ${state.score.toLocaleString()}
+🔄 旋转: ${state.turns} 次
+⛓ 最大连锁: ${state.maxChain}
+✅ 已过 ${state.solvedLevels.size} 关
+
+🎮 快来挑战吧！`;
+  document.getElementById('share-text').textContent=text;
+  document.getElementById('share-modal').classList.add('show');
+});
+document.getElementById('share-close').addEventListener('click',()=>{
+  document.getElementById('share-modal').classList.remove('show');
+});
+document.getElementById('share-copy').addEventListener('click',()=>{
+  const text=document.getElementById('share-text').textContent;
+  navigator.clipboard.writeText(text).then(()=>showToast('已复制到剪贴板！')).catch(()=>showToast('复制失败，请手动复制'));
+  document.getElementById('share-modal').classList.remove('show');
+});
+
+/* ── Toast ─────────────────────────────────── */
+let toastTimer;
+function showToast(msg){
+  const el=document.getElementById('toast');
+  el.textContent=msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>el.classList.remove('show'),2000);
+}
+
+/* ── Confetti ─────────────────────────────── */
+function launchConfetti(){
+  const canvas=document.getElementById('confetti');
+  const ctx=canvas.getContext('2d');
+  canvas.width=window.innerWidth;
+  canvas.height=window.innerHeight;
+  const pieces=[];
+  const colors=['#4f8ef7','#7c3aed','#22c55e','#eab308','#ef4444','#f97316','#ec4899'];
+  for(let i=0;i<140;i++){
+    pieces.push({
+      x:Math.random()*canvas.width,
+      y:Math.random()*-canvas.height,
+      w:6+Math.random()*8,
+      h:10+Math.random()*12,
+      r:Math.random()*Math.PI*2,
+      vx:(Math.random()-.5)*4,
+      vy:2+Math.random()*5,
+      vr:(Math.random()-.5)*.15,
+      color:colors[Math.floor(Math.random()*colors.length)],
+      alpha:1,
+    });
+  }
+  let frame;
+  function draw(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    let alive=false;
+    for(const p of pieces){
+      p.x+=p.vx; p.y+=p.vy; p.r+=p.vr;
+      if(p.y>canvas.height*0.8) p.alpha=Math.max(0,p.alpha-.03);
+      if(p.alpha>0) alive=true;
+      ctx.save();
+      ctx.globalAlpha=p.alpha;
+      ctx.translate(p.x,p.y);
+      ctx.rotate(p.r);
+      ctx.fillStyle=p.color;
+      ctx.fillRect(-p.w/2,-p.h/2,p.w,p.h);
+      ctx.restore();
+    }
+    if(alive) frame=requestAnimationFrame(draw);
+    else ctx.clearRect(0,0,canvas.width,canvas.height);
+  }
+  cancelAnimationFrame(frame);
+  draw();
+}
+
+/* ── Bootstrap ─────────────────────────────── */
+loadLevel(0);
+</script>
+</body>
+</html>

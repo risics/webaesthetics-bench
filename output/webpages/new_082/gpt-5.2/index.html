@@ -1,0 +1,1557 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RSS 订阅阅读器</title>
+  <style>
+    :root{
+      --bg:#0b0f17;
+      --panel:#101827;
+      --panel2:#0f1a2b;
+      --text:#e6edf3;
+      --muted:#93a4b8;
+      --muted2:#6f849c;
+      --line:#1f2a3a;
+      --accent:#4ea1ff;
+      --accent2:#7c5cff;
+      --ok:#26d07c;
+      --warn:#ffb020;
+      --bad:#ff5c7a;
+      --shadow: 0 14px 40px rgba(0,0,0,.35);
+      --radius:14px;
+      --radius2:10px;
+      --focus: 0 0 0 3px rgba(78,161,255,.22);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family:var(--sans);
+      background: radial-gradient(1200px 700px at 20% 10%, rgba(124,92,255,.18), transparent 65%),
+                  radial-gradient(1000px 600px at 80% 20%, rgba(78,161,255,.18), transparent 65%),
+                  linear-gradient(180deg, #060910, #0b0f17 35%, #070b12);
+      color:var(--text);
+      overflow:hidden;
+    }
+
+    a{color:inherit}
+    button,input,select,textarea{font:inherit}
+
+    /* Layout */
+    .app{
+      height:100vh;
+      display:grid;
+      grid-template-columns: 320px 420px 1fr;
+      grid-template-rows: 56px 1fr;
+      grid-template-areas:
+        "top top top"
+        "left mid right";
+      gap:12px;
+      padding:12px;
+    }
+
+    .topbar{grid-area:top; background:rgba(16,24,39,.78); backdrop-filter: blur(10px); border:1px solid rgba(255,255,255,.06); border-radius: var(--radius); box-shadow: var(--shadow); display:flex; align-items:center; gap:10px; padding:10px 12px;}
+    .brand{display:flex; align-items:center; gap:10px; min-width:220px}
+    .logo{width:28px; height:28px; border-radius:10px; background: conic-gradient(from 210deg, var(--accent), var(--accent2), var(--accent)); box-shadow: 0 10px 24px rgba(78,161,255,.18)}
+    .brand h1{font-size:14px; margin:0; font-weight:700; letter-spacing:.2px}
+    .brand .sub{font-size:12px; color:var(--muted); margin-left:4px; font-weight:600}
+
+    .search{flex:1; display:flex; gap:10px; align-items:center}
+    .search input{
+      width:100%;
+      padding:10px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,.08);
+      background: rgba(11,15,23,.65);
+      color: var(--text);
+      outline:none;
+    }
+    .search input:focus{box-shadow: var(--focus); border-color: rgba(78,161,255,.42)}
+
+    .toolbar{display:flex; gap:8px; align-items:center}
+    .btn{
+      padding:9px 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,.08);
+      background: rgba(11,15,23,.55);
+      color: var(--text);
+      cursor:pointer;
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      user-select:none;
+    }
+    .btn:hover{border-color: rgba(255,255,255,.16); background: rgba(11,15,23,.72)}
+    .btn:active{transform: translateY(1px)}
+    .btn.primary{background: linear-gradient(135deg, rgba(78,161,255,.95), rgba(124,92,255,.88)); border-color: transparent}
+    .btn.primary:hover{filter:saturate(1.05)}
+    .btn.danger{background: rgba(255,92,122,.12); border-color: rgba(255,92,122,.28)}
+    .btn.danger:hover{background: rgba(255,92,122,.16)}
+    .btn.ghost{background: transparent}
+
+    .chip{font-size:12px; color: var(--muted); border: 1px solid rgba(255,255,255,.08); padding:6px 8px; border-radius:999px; background: rgba(11,15,23,.45)}
+
+    .panel{background: rgba(16,24,39,.78); backdrop-filter: blur(10px); border:1px solid rgba(255,255,255,.06); border-radius: var(--radius); box-shadow: var(--shadow); overflow:hidden}
+    .left{grid-area:left; display:flex; flex-direction:column; min-width: 280px}
+    .mid{grid-area:mid; display:flex; flex-direction:column; min-width: 340px}
+    .right{grid-area:right; display:flex; flex-direction:column; min-width: 420px}
+
+    .panelHeader{padding:12px; border-bottom:1px solid rgba(255,255,255,.06); display:flex; align-items:center; justify-content:space-between; gap:10px}
+    .panelHeader .title{font-size:13px; font-weight:800; letter-spacing:.2px}
+    .panelHeader .meta{font-size:12px; color: var(--muted); display:flex; gap:10px; align-items:center}
+
+    .panelBody{padding:10px; overflow:auto}
+    .panelBody.compact{padding:8px}
+
+    /* Left: groups + sources */
+    .groupControls{display:flex; gap:8px; align-items:center}
+    .input{
+      padding:9px 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,.08);
+      background: rgba(11,15,23,.55);
+      color: var(--text);
+      outline:none;
+      width:100%;
+    }
+    .input:focus{box-shadow: var(--focus); border-color: rgba(78,161,255,.42)}
+
+    .groupList{display:flex; flex-direction:column; gap:8px}
+    .group{
+      border: 1px solid rgba(255,255,255,.07);
+      border-radius: 14px;
+      background: rgba(11,15,23,.40);
+      overflow:hidden;
+    }
+    .groupHead{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 10px; cursor:pointer}
+    .groupHead:hover{background: rgba(255,255,255,.04)}
+    .groupHead .name{font-weight:800; font-size:13px}
+    .groupHead .counts{display:flex; gap:8px; align-items:center; color: var(--muted); font-size:12px}
+    .pill{font-size:11px; padding:3px 8px; border-radius:999px; border:1px solid rgba(255,255,255,.10); background: rgba(11,15,23,.35)}
+    .pill.unread{border-color: rgba(78,161,255,.25); background: rgba(78,161,255,.10); color: #cfe6ff}
+
+    .sources{padding:8px 8px 10px 8px; display:flex; flex-direction:column; gap:6px; border-top:1px solid rgba(255,255,255,.06)}
+    .source{
+      display:flex; align-items:center; justify-content:space-between; gap:8px;
+      padding:8px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,.06);
+      background: rgba(16,24,39,.35);
+      cursor:pointer;
+    }
+    .source:hover{border-color: rgba(255,255,255,.14); background: rgba(16,24,39,.5)}
+    .source.active{border-color: rgba(78,161,255,.4); background: rgba(78,161,255,.10)}
+    .source .leftSide{display:flex; flex-direction:column; gap:2px; min-width:0}
+    .source .title{font-weight:800; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+    .source .url{font-family:var(--mono); font-size:10px; color: var(--muted2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+
+    .source .actions{display:flex; align-items:center; gap:6px}
+    .mini{padding:6px 8px; border-radius:10px; border:1px solid rgba(255,255,255,.08); background: rgba(11,15,23,.4); color: var(--muted); cursor:pointer}
+    .mini:hover{border-color: rgba(255,255,255,.16); color: var(--text)}
+
+    /* Middle: articles */
+    .filters{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+    .seg{display:flex; border:1px solid rgba(255,255,255,.08); border-radius: 12px; overflow:hidden}
+    .seg button{border:0; background: transparent; color: var(--muted); padding:8px 10px; cursor:pointer}
+    .seg button.active{background: rgba(78,161,255,.14); color: #cfe6ff}
+    .seg button:hover{background: rgba(255,255,255,.04); color: var(--text)}
+
+    .articleList{display:flex; flex-direction:column; gap:8px}
+    .article{
+      border:1px solid rgba(255,255,255,.07);
+      border-radius: 14px;
+      background: rgba(11,15,23,.40);
+      padding:10px;
+      cursor:pointer;
+      display:flex;
+      gap:10px;
+      align-items:flex-start;
+    }
+    .article:hover{border-color: rgba(255,255,255,.14); background: rgba(11,15,23,.52)}
+    .article.active{border-color: rgba(78,161,255,.42); background: rgba(78,161,255,.10)}
+
+    .dot{width:10px; height:10px; border-radius:999px; margin-top:3px; flex:0 0 auto; background: rgba(147,164,184,.35); border: 1px solid rgba(147,164,184,.35)}
+    .dot.unread{background: rgba(78,161,255,.92); border-color: rgba(78,161,255,.92); box-shadow: 0 0 0 4px rgba(78,161,255,.12)}
+
+    .articleMain{min-width:0; flex:1}
+    .articleTitle{font-weight:900; font-size:13px; line-height:1.25; margin:0 0 6px 0; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+    .articleMeta{display:flex; gap:10px; color: var(--muted); font-size:12px; align-items:center; flex-wrap:wrap}
+    .badge{font-size:11px; padding:3px 8px; border-radius:999px; border:1px solid rgba(255,255,255,.10); background: rgba(16,24,39,.45); color: var(--muted)}
+
+    .articleSnippet{margin:8px 0 0 0; color: var(--muted); font-size:12px; line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+
+    /* Right: reader */
+    .readerTop{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+    .readerTop .spacer{flex:1}
+    .readerBody{padding:14px; overflow:auto}
+
+    .readerTitle{font-size:18px; font-weight:950; line-height:1.22; margin:4px 0 8px 0}
+    .readerMeta{display:flex; gap:10px; color: var(--muted); font-size:12px; align-items:center; flex-wrap:wrap; margin-bottom:12px}
+
+    .readerContent{
+      line-height: 1.6;
+      color: #dbe5ef;
+      font-size: 14px;
+    }
+    .readerContent img{max-width:100%; height:auto; border-radius: 10px; border:1px solid rgba(255,255,255,.08)}
+    .readerContent pre{background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.08); padding:12px; overflow:auto; border-radius: 12px}
+    .readerContent code{font-family: var(--mono); font-size: 12px}
+    .readerContent a{color: #cfe6ff}
+    .readerContent blockquote{border-left: 3px solid rgba(78,161,255,.45); margin: 10px 0; padding: 2px 12px; color: var(--muted)}
+
+    .empty{
+      padding: 18px;
+      border: 1px dashed rgba(255,255,255,.14);
+      border-radius: 14px;
+      background: rgba(11,15,23,.35);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    /* Modal */
+    .overlay{position:fixed; inset:0; background: rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; padding:16px; z-index:50}
+    .overlay.show{display:flex}
+    .modal{width:min(720px, 100%); background: rgba(16,24,39,.95); border:1px solid rgba(255,255,255,.10); border-radius: 16px; box-shadow: var(--shadow); overflow:hidden}
+    .modalHeader{padding:12px; border-bottom:1px solid rgba(255,255,255,.08); display:flex; align-items:center; justify-content:space-between; gap:10px}
+    .modalHeader .title{font-weight:900; font-size:13px}
+    .modalBody{padding:12px}
+    .grid2{display:grid; grid-template-columns: 1fr 1fr; gap:10px}
+    .hint{font-size:12px; color: var(--muted); line-height:1.45}
+    .row{display:flex; gap:10px; align-items:center}
+    .row > *{flex:1}
+
+    .kbd{font-family:var(--mono); font-size:11px; padding:2px 6px; border-radius:8px; border:1px solid rgba(255,255,255,.12); background: rgba(11,15,23,.55); color: var(--muted)}
+
+    /* Responsive */
+    @media (max-width: 1100px){
+      body{overflow:auto}
+      .app{height:auto; min-height:100vh; grid-template-columns: 1fr; grid-template-rows: 56px auto auto auto; grid-template-areas: "top" "left" "mid" "right"}
+      .left,.mid,.right{min-width: unset}
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true"></div>
+        <div>
+          <h1>RSS 订阅阅读器 <span class="sub">主阅读页</span></h1>
+        </div>
+      </div>
+
+      <div class="search">
+        <input id="q" type="search" placeholder="搜索标题 / 摘要（当前文章列表）" autocomplete="off" />
+      </div>
+
+      <div class="toolbar">
+        <span class="chip" id="statusChip">离线演示模式</span>
+        <button class="btn" id="btnRefresh" title="刷新当前订阅 / 组">刷新</button>
+        <button class="btn" id="btnMarkAllRead" title="将当前列表全部标记为已读">全部已读</button>
+        <button class="btn primary" id="btnAdd" title="添加订阅源">添加订阅</button>
+      </div>
+    </header>
+
+    <!-- Left: sources/groups -->
+    <section class="panel left" aria-label="订阅源">
+      <div class="panelHeader">
+        <div>
+          <div class="title">订阅源与分组</div>
+          <div class="meta"><span id="sourcesCount">0</span> 个源 · <span id="groupsCount">0</span> 个组</div>
+        </div>
+        <div class="groupControls">
+          <button class="btn" id="btnNewGroup" title="新建分组">新建组</button>
+        </div>
+      </div>
+      <div class="panelBody">
+        <div class="groupList" id="groupList"></div>
+      </div>
+    </section>
+
+    <!-- Middle: articles -->
+    <section class="panel mid" aria-label="文章列表">
+      <div class="panelHeader">
+        <div>
+          <div class="title">文章列表</div>
+          <div class="meta">
+            <span id="scopeLabel">范围：全部</span>
+            <span class="pill unread" id="unreadPill">未读 0</span>
+          </div>
+        </div>
+        <div class="filters">
+          <div class="seg" role="tablist" aria-label="筛选">
+            <button id="filterAll" class="active" data-filter="all" role="tab">全部</button>
+            <button id="filterUnread" data-filter="unread" role="tab">未读</button>
+            <button id="filterRead" data-filter="read" role="tab">已读</button>
+          </div>
+          <select id="sort" class="input" style="width:auto" aria-label="排序">
+            <option value="date_desc">按时间：新→旧</option>
+            <option value="date_asc">按时间：旧→新</option>
+            <option value="title_asc">按标题：A→Z</option>
+          </select>
+        </div>
+      </div>
+      <div class="panelBody compact">
+        <div class="articleList" id="articleList"></div>
+        <div id="articleEmpty" class="empty" style="display:none">
+          当前范围没有文章。你可以：
+          <ul>
+            <li>点击右上角 <span class="kbd">添加订阅</span> 并刷新</li>
+            <li>切换分组/订阅源范围</li>
+            <li>切换筛选（全部/未读/已读）</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: reader -->
+    <section class="panel right" aria-label="阅读器">
+      <div class="panelHeader">
+        <div class="readerTop">
+          <div class="title">阅读器</div>
+          <div class="meta" id="readerHint">选择一篇文章开始阅读</div>
+          <span class="spacer"></span>
+          <button class="btn" id="btnToggleRead" disabled>标记已读</button>
+          <button class="btn" id="btnOpenOriginal" disabled>打开原文</button>
+        </div>
+      </div>
+      <div class="readerBody" id="readerBody">
+        <div id="readerEmpty" class="empty">
+          <div style="font-weight:800; color:#cfe6ff; margin-bottom:6px">提示</div>
+          <div class="hint">
+            <div>• 左侧管理订阅源与分组，点击订阅源可查看文章。</div>
+            <div>• 中间浏览文章列表，点击文章将自动标记为已读（可在设置中关闭）。</div>
+            <div>• 已读状态会保存在本地浏览器（localStorage）。</div>
+          </div>
+        </div>
+        <article id="readerArticle" style="display:none">
+          <h2 class="readerTitle" id="rTitle"></h2>
+          <div class="readerMeta" id="rMeta"></div>
+          <div class="readerContent" id="rContent"></div>
+        </article>
+      </div>
+    </section>
+  </div>
+
+  <!-- Modal: Add/Edit feed -->
+  <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-label="订阅源管理">
+    <div class="modal">
+      <div class="modalHeader">
+        <div class="title" id="modalTitle">添加订阅源</div>
+        <button class="btn" id="btnClose">关闭</button>
+      </div>
+      <div class="modalBody">
+        <div class="grid2">
+          <div>
+            <label class="hint">订阅源名称</label>
+            <input id="mName" class="input" placeholder="例如：Example Blog" />
+          </div>
+          <div>
+            <label class="hint">分组</label>
+            <select id="mGroup" class="input"></select>
+          </div>
+          <div style="grid-column:1 / -1">
+            <label class="hint">RSS/Atom URL</label>
+            <input id="mUrl" class="input" placeholder="https://example.com/feed.xml" />
+            <div class="hint" style="margin-top:8px">
+              说明：浏览器跨域限制通常无法直接请求第三方 RSS。此页面默认使用公共 CORS 代理（可在“设置”中改为直连/关闭）。
+            </div>
+          </div>
+
+          <div style="grid-column:1 / -1">
+            <label class="hint">（可选）抓取全文规则</label>
+            <div class="row">
+              <select id="mFullMode" class="input" style="max-width:220px">
+                <option value="content">优先使用 RSS 内容</option>
+                <option value="extractor">尝试从文章页面提取</option>
+                <option value="both">两者都尝试（RSS 不足则提取）</option>
+              </select>
+              <select id="mAutoRead" class="input" style="max-width:220px">
+                <option value="1">点击即标记已读：开</option>
+                <option value="0">点击即标记已读：关</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="grid-column:1 / -1" class="hint">
+            快捷键：<span class="kbd">J</span>/<span class="kbd">K</span> 上下篇，<span class="kbd">M</span> 标记已读/未读，<span class="kbd">R</span> 刷新范围。
+          </div>
+        </div>
+
+        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px">
+          <button class="btn danger" id="btnDelete" style="display:none">删除</button>
+          <button class="btn" id="btnTest">测试抓取</button>
+          <button class="btn primary" id="btnSave">保存</button>
+        </div>
+
+        <div id="mLog" class="hint" style="margin-top:12px; white-space:pre-wrap"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // -----------------------------
+    // Storage + State
+    // -----------------------------
+    const LS_KEY = 'rss_reader_state_v1';
+
+    /** @type {AppState} */
+    let state = loadState();
+
+    /** @type {{scope:{type:'all'|'group'|'feed', id?:string}, filter:'all'|'unread'|'read', sort:'date_desc'|'date_asc'|'title_asc', q:string, selectedItemId?:string}} */
+    let ui = {
+      scope: { type:'all' },
+      filter: 'all',
+      sort: 'date_desc',
+      q: '',
+      selectedItemId: undefined
+    };
+
+    // -----------------------------
+    // Types (JSDoc)
+    // -----------------------------
+    /**
+     * @typedef {{id:string, name:string}} Group
+     * @typedef {{id:string, name:string, url:string, groupId:string, fullMode:'content'|'extractor'|'both', autoReadOnOpen:boolean, lastFetchedAt?:number}} Feed
+     * @typedef {{id:string, feedId:string, title:string, link:string, author?:string, publishedAt?:number, summary?:string, contentHtml?:string}} Item
+     * @typedef {{groups:Group[], feeds:Feed[], items:Item[], read:{[itemId:string]: {readAt:number}}, settings:{corsMode:'proxy'|'direct', proxyBase:string}}} AppState
+     */
+
+    // -----------------------------
+    // DOM
+    // -----------------------------
+    const $ = (sel, el=document) => el.querySelector(sel);
+    const $$ = (sel, el=document) => Array.from(el.querySelectorAll(sel));
+
+    const els = {
+      q: $('#q'),
+      groupList: $('#groupList'),
+      articleList: $('#articleList'),
+      articleEmpty: $('#articleEmpty'),
+      readerEmpty: $('#readerEmpty'),
+      readerArticle: $('#readerArticle'),
+      rTitle: $('#rTitle'),
+      rMeta: $('#rMeta'),
+      rContent: $('#rContent'),
+      btnToggleRead: $('#btnToggleRead'),
+      btnOpenOriginal: $('#btnOpenOriginal'),
+      readerHint: $('#readerHint'),
+      statusChip: $('#statusChip'),
+      scopeLabel: $('#scopeLabel'),
+      unreadPill: $('#unreadPill'),
+      sort: $('#sort'),
+
+      sourcesCount: $('#sourcesCount'),
+      groupsCount: $('#groupsCount'),
+
+      btnRefresh: $('#btnRefresh'),
+      btnMarkAllRead: $('#btnMarkAllRead'),
+      btnAdd: $('#btnAdd'),
+      btnNewGroup: $('#btnNewGroup'),
+
+      overlay: $('#overlay'),
+      btnClose: $('#btnClose'),
+      modalTitle: $('#modalTitle'),
+      mName: $('#mName'),
+      mUrl: $('#mUrl'),
+      mGroup: $('#mGroup'),
+      mFullMode: $('#mFullMode'),
+      mAutoRead: $('#mAutoRead'),
+      mLog: $('#mLog'),
+      btnSave: $('#btnSave'),
+      btnDelete: $('#btnDelete'),
+      btnTest: $('#btnTest'),
+
+      filterAll: $('#filterAll'),
+      filterUnread: $('#filterUnread'),
+      filterRead: $('#filterRead'),
+    };
+
+    // -----------------------------
+    // Init seed data (demo)
+    // -----------------------------
+    if (!state.groups.length && !state.feeds.length) {
+      seedDemoData();
+      saveState();
+    }
+
+    // -----------------------------
+    // Rendering
+    // -----------------------------
+    function renderAll(){
+      renderTopStatus();
+      renderGroupsAndFeeds();
+      renderArticleList();
+      renderReader();
+    }
+
+    function renderTopStatus(){
+      const corsMode = state.settings.corsMode;
+      const isProxy = corsMode === 'proxy';
+      els.statusChip.textContent = isProxy ? `CORS 代理：${new URL(state.settings.proxyBase).host}` : '直连模式（可能被 CORS 阻止）';
+    }
+
+    function renderGroupsAndFeeds(){
+      els.groupsCount.textContent = String(state.groups.length);
+      els.sourcesCount.textContent = String(state.feeds.length);
+
+      const groups = getGroupsWithCounts();
+      els.groupList.innerHTML = '';
+
+      for (const g of groups){
+        const groupEl = document.createElement('div');
+        groupEl.className = 'group';
+
+        const head = document.createElement('div');
+        head.className = 'groupHead';
+        head.innerHTML = `
+          <div style="display:flex; gap:10px; align-items:center; min-width:0">
+            <div class="name" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</div>
+            <span class="pill">源 ${g.feedCount}</span>
+            <span class="pill unread">未读 ${g.unreadCount}</span>
+          </div>
+          <div class="counts">
+            <button class="mini" data-act="scope" data-scope="group" data-id="${g.id}" title="查看该组">查看</button>
+            <button class="mini" data-act="rename" data-id="${g.id}" title="重命名">重命名</button>
+            <button class="mini" data-act="delete" data-id="${g.id}" title="删除（保留订阅源并移到默认组）">删除</button>
+          </div>
+        `;
+        groupEl.appendChild(head);
+
+        const sources = document.createElement('div');
+        sources.className = 'sources';
+
+        const feeds = state.feeds.filter(f => f.groupId === g.id);
+        for (const f of feeds){
+          const unread = countUnreadForFeed(f.id);
+          const src = document.createElement('div');
+          src.className = 'source' + (ui.scope.type==='feed' && ui.scope.id===f.id ? ' active' : '');
+          src.dataset.feedId = f.id;
+          src.innerHTML = `
+            <div class="leftSide">
+              <div class="title">${escapeHtml(f.name)}</div>
+              <div class="url">${escapeHtml(shorten(f.url, 42))}</div>
+            </div>
+            <div class="actions">
+              <span class="pill unread" title="未读">${unread}</span>
+              <button class="mini" data-act="edit" data-id="${f.id}" title="编辑">编辑</button>
+            </div>
+          `;
+          src.addEventListener('click', (e) => {
+            const actBtn = e.target.closest('button[data-act]');
+            if (actBtn) return;
+            setScope({type:'feed', id:f.id});
+          });
+          src.querySelector('button[data-act="edit"]').addEventListener('click', (e)=>{
+            e.stopPropagation();
+            openModalForFeed(f.id);
+          });
+          sources.appendChild(src);
+        }
+
+        groupEl.appendChild(sources);
+
+        head.addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-act]');
+          if (!btn) return;
+          const act = btn.dataset.act;
+          const id = btn.dataset.id;
+          if (act === 'scope') setScope({type:'group', id});
+          if (act === 'rename') renameGroup(id);
+          if (act === 'delete') deleteGroup(id);
+        });
+
+        els.groupList.appendChild(groupEl);
+      }
+
+      // Update group select options in modal
+      els.mGroup.innerHTML = '';
+      for (const g of state.groups){
+        const opt = document.createElement('option');
+        opt.value = g.id;
+        opt.textContent = g.name;
+        els.mGroup.appendChild(opt);
+      }
+    }
+
+    function renderArticleList(){
+      const scopeItems = getScopedItems();
+      const q = ui.q.trim().toLowerCase();
+      let items = scopeItems.filter(it => {
+        if (!q) return true;
+        const hay = `${it.title||''}\n${stripHtml(it.summary||'')}\n${stripHtml(it.contentHtml||'')}`.toLowerCase();
+        return hay.includes(q);
+      });
+
+      items = items.filter(it => {
+        const isRead = !!state.read[it.id];
+        if (ui.filter === 'unread') return !isRead;
+        if (ui.filter === 'read') return isRead;
+        return true;
+      });
+
+      items = sortItems(items, ui.sort);
+
+      const unreadCount = items.filter(it => !state.read[it.id]).length;
+      els.unreadPill.textContent = `未读 ${unreadCount}`;
+
+      els.articleList.innerHTML = '';
+      if (!items.length){
+        els.articleEmpty.style.display = '';
+        return;
+      }
+      els.articleEmpty.style.display = 'none';
+
+      for (const it of items){
+        const feed = state.feeds.find(f => f.id === it.feedId);
+        const isRead = !!state.read[it.id];
+        const el = document.createElement('div');
+        el.className = 'article' + (ui.selectedItemId === it.id ? ' active' : '');
+        el.dataset.itemId = it.id;
+        el.innerHTML = `
+          <div class="dot ${isRead ? '' : 'unread'}" title="${isRead?'已读':'未读'}"></div>
+          <div class="articleMain">
+            <div class="articleTitle">${escapeHtml(it.title || '(无标题)')}</div>
+            <div class="articleMeta">
+              <span class="badge">${escapeHtml(feed?.name || '未知来源')}</span>
+              ${it.publishedAt ? `<span>${fmtTime(it.publishedAt)}</span>` : '<span>时间未知</span>'}
+              ${it.author ? `<span>作者：${escapeHtml(it.author)}</span>` : ''}
+              ${isRead ? '<span style="color:rgba(38,208,124,.9)">已读</span>' : '<span style="color:rgba(78,161,255,.9)">未读</span>'}
+            </div>
+            <div class="articleSnippet">${escapeHtml(makeSnippet(it))}</div>
+          </div>
+        `;
+        el.addEventListener('click', async () => {
+          ui.selectedItemId = it.id;
+          const feedCfg = state.feeds.find(f => f.id === it.feedId);
+          if (feedCfg?.autoReadOnOpen) markRead(it.id, true);
+          await ensureFullContent(it);
+          renderAll();
+        });
+        els.articleList.appendChild(el);
+      }
+
+      // scope label
+      els.scopeLabel.textContent = `范围：${getScopeLabel()}`;
+    }
+
+    function renderReader(){
+      const it = ui.selectedItemId ? state.items.find(x => x.id === ui.selectedItemId) : undefined;
+      if (!it){
+        els.readerEmpty.style.display = '';
+        els.readerArticle.style.display = 'none';
+        els.btnToggleRead.disabled = true;
+        els.btnOpenOriginal.disabled = true;
+        els.readerHint.textContent = '选择一篇文章开始阅读';
+        return;
+      }
+
+      const feed = state.feeds.find(f => f.id === it.feedId);
+      const isRead = !!state.read[it.id];
+
+      els.readerEmpty.style.display = 'none';
+      els.readerArticle.style.display = '';
+
+      els.rTitle.textContent = it.title || '(无标题)';
+      els.rMeta.innerHTML = [
+        `<span class="badge">${escapeHtml(feed?.name || '未知来源')}</span>`,
+        it.publishedAt ? `<span>${fmtTime(it.publishedAt)}</span>` : `<span>时间未知</span>`,
+        it.author ? `<span>作者：${escapeHtml(it.author)}</span>` : '',
+        `<span style="color:${isRead?'rgba(38,208,124,.9)':'rgba(78,161,255,.9)'}">${isRead?'已读':'未读'}</span>`,
+        `<span class="badge" title="文章ID">${escapeHtml(it.id.slice(0,10))}</span>`
+      ].filter(Boolean).join('');
+
+      els.rContent.innerHTML = sanitizeHtml(it.contentHtml || (it.summary ? `<p>${escapeHtml(stripHtml(it.summary))}</p>` : '<p>(暂无内容)</p>'));
+
+      els.btnToggleRead.disabled = false;
+      els.btnToggleRead.textContent = isRead ? '标记未读' : '标记已读';
+      els.btnOpenOriginal.disabled = !it.link;
+      els.readerHint.textContent = '全文阅读';
+    }
+
+    // -----------------------------
+    // Events
+    // -----------------------------
+    els.q.addEventListener('input', () => {
+      ui.q = els.q.value;
+      renderArticleList();
+    });
+
+    els.sort.addEventListener('change', () => {
+      ui.sort = els.sort.value;
+      renderArticleList();
+    });
+
+    for (const btn of [els.filterAll, els.filterUnread, els.filterRead]){
+      btn.addEventListener('click', () => {
+        ui.filter = btn.dataset.filter;
+        for (const b of [els.filterAll, els.filterUnread, els.filterRead]) b.classList.toggle('active', b===btn);
+        renderArticleList();
+      });
+    }
+
+    els.btnAdd.addEventListener('click', () => openModalForFeed());
+    els.btnClose.addEventListener('click', closeModal);
+    els.overlay.addEventListener('click', (e) => { if (e.target === els.overlay) closeModal(); });
+
+    els.btnNewGroup.addEventListener('click', () => newGroup());
+
+    els.btnSave.addEventListener('click', async () => {
+      const id = els.overlay.dataset.editId || null;
+      const name = els.mName.value.trim();
+      const url = els.mUrl.value.trim();
+      const groupId = els.mGroup.value;
+      const fullMode = els.mFullMode.value;
+      const autoReadOnOpen = els.mAutoRead.value === '1';
+
+      if (!name || !url) {
+        logModal('请填写订阅源名称与URL');
+        return;
+      }
+
+      if (id){
+        const f = state.feeds.find(x => x.id === id);
+        if (!f) return;
+        f.name = name;
+        f.url = url;
+        f.groupId = groupId;
+        f.fullMode = fullMode;
+        f.autoReadOnOpen = autoReadOnOpen;
+        logModal('已更新订阅源。');
+      } else {
+        const newFeed = /** @type {Feed} */({
+          id: uid('feed'),
+          name,
+          url,
+          groupId,
+          fullMode,
+          autoReadOnOpen,
+          lastFetchedAt: undefined
+        });
+        state.feeds.unshift(newFeed);
+        logModal('已添加订阅源。');
+      }
+      saveState();
+      renderAll();
+      closeModal();
+    });
+
+    els.btnDelete.addEventListener('click', () => {
+      const id = els.overlay.dataset.editId;
+      if (!id) return;
+      const f = state.feeds.find(x => x.id === id);
+      if (!f) return;
+      if (!confirm(`删除订阅源 “${f.name}”？（其文章也会从本地移除）`)) return;
+      state.feeds = state.feeds.filter(x => x.id !== id);
+      const removeIds = new Set(state.items.filter(it => it.feedId === id).map(it => it.id));
+      state.items = state.items.filter(it => it.feedId !== id);
+      for (const itemId of removeIds) delete state.read[itemId];
+      if (ui.scope.type === 'feed' && ui.scope.id === id) setScope({type:'all'});
+      if (ui.selectedItemId && removeIds.has(ui.selectedItemId)) ui.selectedItemId = undefined;
+      saveState();
+      renderAll();
+      closeModal();
+    });
+
+    els.btnTest.addEventListener('click', async () => {
+      const url = els.mUrl.value.trim();
+      if (!url) return logModal('请先填写 RSS/Atom URL');
+      logModal('测试抓取中…');
+      try {
+        const parsed = await fetchAndParseFeed(url);
+        const example = parsed.items.slice(0,3).map(it => `- ${it.title || '(无标题)'}${it.link ? `\n  ${it.link}`:''}`).join('\n');
+        logModal(`抓取成功：${parsed.title || '(无标题Feed)'}\n条目数：${parsed.items.length}\n示例：\n${example}`);
+      } catch (e) {
+        logModal(`抓取失败：${String(e?.message || e)}`);
+      }
+    });
+
+    els.btnRefresh.addEventListener('click', () => refreshScope());
+    els.btnMarkAllRead.addEventListener('click', () => markAllInScopeRead());
+
+    els.btnToggleRead.addEventListener('click', () => {
+      if (!ui.selectedItemId) return;
+      const isRead = !!state.read[ui.selectedItemId];
+      markRead(ui.selectedItemId, !isRead);
+      renderAll();
+    });
+
+    els.btnOpenOriginal.addEventListener('click', () => {
+      const it = ui.selectedItemId ? state.items.find(x => x.id === ui.selectedItemId) : undefined;
+      if (it?.link) window.open(it.link, '_blank', 'noopener,noreferrer');
+    });
+
+    document.addEventListener('keydown', async (e) => {
+      if (els.overlay.classList.contains('show')) return;
+      if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName || '')) return;
+
+      const k = e.key.toLowerCase();
+      if (k === 'j') { e.preventDefault(); selectRelative(+1); }
+      if (k === 'k') { e.preventDefault(); selectRelative(-1); }
+      if (k === 'm') { e.preventDefault(); if (ui.selectedItemId) { const isRead = !!state.read[ui.selectedItemId]; markRead(ui.selectedItemId, !isRead); renderAll(); } }
+      if (k === 'r') { e.preventDefault(); await refreshScope(); }
+    });
+
+    // -----------------------------
+    // Core: scope + read state
+    // -----------------------------
+    function setScope(scope){
+      ui.scope = scope;
+      ui.selectedItemId = undefined;
+      renderAll();
+    }
+
+    function markRead(itemId, yes){
+      if (yes) state.read[itemId] = { readAt: Date.now() };
+      else delete state.read[itemId];
+      saveState();
+    }
+
+    function markAllInScopeRead(){
+      const items = sortItems(getScopedItems(), ui.sort)
+        .filter(it => {
+          if (ui.filter === 'unread') return !state.read[it.id];
+          if (ui.filter === 'read') return !!state.read[it.id];
+          return true;
+        });
+      if (!items.length) return;
+      if (!confirm(`将当前范围内 ${items.length} 篇文章标记为已读？`)) return;
+      for (const it of items) state.read[it.id] = { readAt: Date.now() };
+      saveState();
+      renderAll();
+    }
+
+    // -----------------------------
+    // Fetch + Parse (RSS/Atom)
+    // -----------------------------
+    async function refreshScope(){
+      const feeds = getScopedFeeds();
+      if (!feeds.length) return;
+
+      const label = getScopeLabel();
+      els.statusChip.textContent = `刷新中：${label}…`;
+
+      let ok=0, fail=0;
+      for (const f of feeds){
+        try {
+          const parsed = await fetchAndParseFeed(f.url);
+          upsertItemsFromFeed(f.id, parsed);
+          f.lastFetchedAt = Date.now();
+          ok++;
+        } catch (e) {
+          console.warn('refresh failed', f.url, e);
+          fail++;
+        }
+      }
+      saveState();
+      renderAll();
+      els.statusChip.textContent = fail ? `刷新完成：成功 ${ok} / 失败 ${fail}` : `刷新完成：成功 ${ok}`;
+      setTimeout(renderTopStatus, 2200);
+    }
+
+    function getFetchUrl(url){
+      if (state.settings.corsMode === 'direct') return url;
+      // proxy mode
+      const base = state.settings.proxyBase.replace(/\/$/, '');
+      return `${base}${encodeURIComponent(url)}`;
+    }
+
+    async function fetchAndParseFeed(url){
+      const target = getFetchUrl(url);
+      const res = await fetch(target, {
+        method: 'GET',
+        headers: state.settings.corsMode === 'proxy' ? { 'Accept': 'application/xml,text/xml,application/rss+xml,application/atom+xml,text/html,*/*' } : { 'Accept': 'application/xml,text/xml,application/rss+xml,application/atom+xml,text/html,*/*' }
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+
+      // Some proxy returns JSON with {contents: "..."}
+      const xmlText = unwrapProxyPayload(text);
+
+      const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+      const parseError = doc.querySelector('parsererror');
+      if (parseError) {
+        // If not XML, try treating as HTML containing a feed? or show error.
+        throw new Error('无法解析为XML（可能不是RSS/Atom，或被代理改写）');
+      }
+
+      const rss = doc.querySelector('rss');
+      const feed = doc.querySelector('feed'); // Atom
+
+      if (rss) return parseRss(doc);
+      if (feed) return parseAtom(doc);
+
+      // Try RDF RSS 1.0
+      const rdf = doc.querySelector('RDF');
+      if (rdf) return parseRdf(doc);
+
+      throw new Error('未知的Feed格式');
+    }
+
+    function unwrapProxyPayload(text){
+      const t = text.trim();
+      if (t.startsWith('{') && t.includes('"contents"')){
+        try {
+          const j = JSON.parse(t);
+          if (typeof j.contents === 'string') return j.contents;
+        } catch {}
+      }
+      return text;
+    }
+
+    function parseRss(doc){
+      const channel = doc.querySelector('channel');
+      const title = textOf(channel, 'title');
+      const link = textOf(channel, 'link');
+      const items = Array.from(doc.querySelectorAll('channel > item')).map(parseRssItem);
+      return { title, link, items };
+    }
+
+    function parseRssItem(itemEl){
+      const title = textOf(itemEl, 'title');
+      const link = textOf(itemEl, 'link') || textOf(itemEl, 'guid');
+      const author = textOf(itemEl, 'author') || textOf(itemEl, 'dc\\:creator');
+      const pubDate = textOf(itemEl, 'pubDate');
+      const publishedAt = pubDate ? Date.parse(pubDate) : undefined;
+
+      // RSS content
+      const contentEncoded = innerOf(itemEl, 'content\\:encoded');
+      const desc = innerOf(itemEl, 'description');
+      const summary = desc ? stripHtml(desc).slice(0, 600) : undefined;
+      const contentHtml = contentEncoded || desc || undefined;
+
+      // ID candidates
+      const guid = textOf(itemEl, 'guid');
+      const id = stableId(link || guid || title || JSON.stringify(itemEl.textContent || ''), publishedAt);
+      return { id, title, link, author, publishedAt, summary, contentHtml };
+    }
+
+    function parseAtom(doc){
+      const feed = doc.querySelector('feed');
+      const title = textOf(feed, 'title');
+      const linkEl = feed.querySelector('link[rel="alternate"], link:not([rel])');
+      const link = linkEl ? linkEl.getAttribute('href') : undefined;
+      const entries = Array.from(doc.querySelectorAll('feed > entry')).map(parseAtomEntry);
+      return { title, link, items: entries };
+    }
+
+    function parseAtomEntry(entry){
+      const title = textOf(entry, 'title');
+      const linkEl = entry.querySelector('link[rel="alternate"], link:not([rel])');
+      const link = linkEl ? linkEl.getAttribute('href') : textOf(entry, 'id');
+      const author = textOf(entry, 'author > name');
+      const updated = textOf(entry, 'updated') || textOf(entry, 'published');
+      const publishedAt = updated ? Date.parse(updated) : undefined;
+
+      const contentEl = entry.querySelector('content');
+      const summaryEl = entry.querySelector('summary');
+      const contentHtml = contentEl ? atomContentToHtml(contentEl) : (summaryEl ? atomContentToHtml(summaryEl) : undefined);
+      const summary = summaryEl ? stripHtml(atomContentToHtml(summaryEl)).slice(0, 600) : (contentHtml ? stripHtml(contentHtml).slice(0, 600) : undefined);
+
+      const atomId = textOf(entry, 'id');
+      const id = stableId(atomId || link || title || JSON.stringify(entry.textContent || ''), publishedAt);
+      return { id, title, link, author, publishedAt, summary, contentHtml };
+    }
+
+    function parseRdf(doc){
+      // Very lightweight RSS 1.0 parse
+      const channel = doc.querySelector('channel');
+      const title = textOf(channel, 'title');
+      const link = textOf(channel, 'link');
+      const items = Array.from(doc.querySelectorAll('item')).map(el => {
+        const title = textOf(el, 'title');
+        const link = textOf(el, 'link');
+        const desc = innerOf(el, 'description');
+        const pubDate = textOf(el, 'dc\\:date');
+        const publishedAt = pubDate ? Date.parse(pubDate) : undefined;
+        const id = stableId(link || title || el.getAttribute('rdf:about') || '', publishedAt);
+        return { id, title, link, publishedAt, summary: desc ? stripHtml(desc).slice(0,600):undefined, contentHtml: desc || undefined };
+      });
+      return { title, link, items };
+    }
+
+    function atomContentToHtml(el){
+      const type = (el.getAttribute('type') || 'text').toLowerCase();
+      if (type.includes('html') || type.includes('xhtml')){
+        return el.innerHTML || '';
+      }
+      return escapeHtml(el.textContent || '');
+    }
+
+    function upsertItemsFromFeed(feedId, parsed){
+      const now = Date.now();
+      const keepWindowDays = 90;
+      const cutoff = now - keepWindowDays*24*3600*1000;
+
+      // merge items by id
+      const existingById = new Map(state.items.filter(it => it.feedId === feedId).map(it => [it.id, it]));
+      for (const p of parsed.items){
+        const id = p.id;
+        const ex = existingById.get(id);
+        if (ex){
+          ex.title = p.title || ex.title;
+          ex.link = p.link || ex.link;
+          ex.author = p.author || ex.author;
+          ex.publishedAt = p.publishedAt || ex.publishedAt;
+          ex.summary = p.summary || ex.summary;
+          ex.contentHtml = p.contentHtml || ex.contentHtml;
+        } else {
+          state.items.push({
+            id,
+            feedId,
+            title: p.title || '',
+            link: p.link || '',
+            author: p.author,
+            publishedAt: p.publishedAt,
+            summary: p.summary,
+            contentHtml: p.contentHtml
+          });
+        }
+      }
+
+      // prune old items for this feed
+      state.items = state.items.filter(it => {
+        if (it.feedId !== feedId) return true;
+        if (!it.publishedAt) return true;
+        return it.publishedAt >= cutoff;
+      });
+
+      // If current selection belongs to this feed, keep.
+    }
+
+    // -----------------------------
+    // Full content extraction (optional)
+    // -----------------------------
+    async function ensureFullContent(item){
+      const feed = state.feeds.find(f => f.id === item.feedId);
+      if (!feed) return;
+      if (!item.link) return;
+
+      // If already has rich HTML content, ok.
+      const hasRich = (item.contentHtml && stripHtml(item.contentHtml).trim().length > 600) || (item.summary && item.summary.trim().length > 600);
+
+      if (feed.fullMode === 'content') return;
+      if (feed.fullMode === 'both' && hasRich) return;
+      if (feed.fullMode === 'extractor' || feed.fullMode === 'both'){
+        try {
+          const extracted = await fetchAndExtractReadable(item.link);
+          if (extracted && extracted.html && stripHtml(extracted.html).trim().length > 300){
+            item.contentHtml = extracted.html;
+            if (!item.title && extracted.title) item.title = extracted.title;
+            saveState();
+          }
+        } catch (e) {
+          // ignore
+          console.warn('extract fail', e);
+        }
+      }
+    }
+
+    async function fetchAndExtractReadable(url){
+      // use same cors mode
+      const target = getFetchUrl(url);
+      const res = await fetch(target, { headers: { 'Accept': 'text/html,*/*' }});
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      const html = unwrapProxyPayload(text);
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+
+      // Remove obvious noise
+      $$('script, style, noscript, iframe, form, nav, footer, header, aside', doc).forEach(n => n.remove());
+
+      const title = (doc.querySelector('meta[property="og:title"]')?.getAttribute('content') || doc.title || '').trim();
+
+      // Candidate containers
+      const candidates = [
+        doc.querySelector('article'),
+        doc.querySelector('[role="main"]'),
+        doc.querySelector('main'),
+        doc.querySelector('.post, .article, .content, .entry-content, .post-content'),
+        doc.body
+      ].filter(Boolean);
+
+      let best = null;
+      let bestScore = -1;
+      for (const c of candidates){
+        const textLen = (c.textContent || '').replace(/\s+/g,' ').trim().length;
+        const pCount = c.querySelectorAll('p').length;
+        const imgCount = c.querySelectorAll('img').length;
+        const score = textLen + pCount*120 + imgCount*50;
+        if (score > bestScore){ bestScore = score; best = c; }
+      }
+
+      if (!best) return null;
+
+      // Tidy links & images
+      $$('a', best).forEach(a => {
+        a.setAttribute('target','_blank');
+        a.setAttribute('rel','noopener noreferrer');
+      });
+
+      const cleaned = best.cloneNode(true);
+      // strip overly short blocks
+      Array.from(cleaned.querySelectorAll('p,li,blockquote,pre')).forEach(n => {
+        const t = (n.textContent || '').replace(/\s+/g,' ').trim();
+        if (t.length < 20 && !n.querySelector('img')) {
+          // keep code blocks, remove trivial
+          if (n.tagName.toLowerCase() !== 'pre') n.remove();
+        }
+      });
+
+      return { title, html: cleaned.innerHTML };
+    }
+
+    // -----------------------------
+    // Modal helpers
+    // -----------------------------
+    function openModalForFeed(feedId){
+      els.mLog.textContent = '';
+      if (feedId){
+        const f = state.feeds.find(x => x.id === feedId);
+        if (!f) return;
+        els.modalTitle.textContent = '编辑订阅源';
+        els.overlay.dataset.editId = f.id;
+        els.mName.value = f.name;
+        els.mUrl.value = f.url;
+        els.mGroup.value = f.groupId;
+        els.mFullMode.value = f.fullMode;
+        els.mAutoRead.value = f.autoReadOnOpen ? '1' : '0';
+        els.btnDelete.style.display = '';
+      } else {
+        els.modalTitle.textContent = '添加订阅源';
+        delete els.overlay.dataset.editId;
+        els.mName.value = '';
+        els.mUrl.value = '';
+        els.mGroup.value = state.groups[0]?.id || '';
+        els.mFullMode.value = 'both';
+        els.mAutoRead.value = '1';
+        els.btnDelete.style.display = 'none';
+      }
+      els.overlay.classList.add('show');
+      setTimeout(() => els.mName.focus(), 0);
+    }
+
+    function closeModal(){
+      els.overlay.classList.remove('show');
+    }
+
+    function logModal(msg){
+      els.mLog.textContent = msg;
+    }
+
+    // -----------------------------
+    // Group management
+    // -----------------------------
+    function newGroup(){
+      const name = prompt('新分组名称：');
+      if (!name) return;
+      state.groups.push({ id: uid('grp'), name: name.trim() });
+      saveState();
+      renderAll();
+    }
+
+    function renameGroup(groupId){
+      const g = state.groups.find(x => x.id === groupId);
+      if (!g) return;
+      const name = prompt('重命名分组：', g.name);
+      if (!name) return;
+      g.name = name.trim();
+      saveState();
+      renderAll();
+    }
+
+    function deleteGroup(groupId){
+      const g = state.groups.find(x => x.id === groupId);
+      if (!g) return;
+      const defaultId = state.groups[0]?.id;
+      if (defaultId === groupId){
+        alert('默认组不能删除。');
+        return;
+      }
+      if (!confirm(`删除分组 “${g.name}”？该组订阅源将移入默认组。`)) return;
+      for (const f of state.feeds){
+        if (f.groupId === groupId) f.groupId = defaultId;
+      }
+      state.groups = state.groups.filter(x => x.id !== groupId);
+      if (ui.scope.type === 'group' && ui.scope.id === groupId) setScope({type:'all'});
+      saveState();
+      renderAll();
+    }
+
+    // -----------------------------
+    // Navigation (J/K)
+    // -----------------------------
+    function selectRelative(delta){
+      const scopeItems = sortItems(getScopedItems(), ui.sort)
+        .filter(it => {
+          if (ui.filter === 'unread') return !state.read[it.id];
+          if (ui.filter === 'read') return !!state.read[it.id];
+          return true;
+        })
+        .filter(it => {
+          const q = ui.q.trim().toLowerCase();
+          if (!q) return true;
+          const hay = `${it.title||''}\n${stripHtml(it.summary||'')}\n${stripHtml(it.contentHtml||'')}`.toLowerCase();
+          return hay.includes(q);
+        });
+
+      if (!scopeItems.length) return;
+      const idx = ui.selectedItemId ? scopeItems.findIndex(x => x.id === ui.selectedItemId) : -1;
+      const next = idx === -1 ? (delta>0?0:scopeItems.length-1) : clamp(idx+delta, 0, scopeItems.length-1);
+      const it = scopeItems[next];
+      ui.selectedItemId = it.id;
+      const feedCfg = state.feeds.find(f => f.id === it.feedId);
+      if (feedCfg?.autoReadOnOpen) markRead(it.id, true);
+      ensureFullContent(it).finally(() => renderAll());
+    }
+
+    // -----------------------------
+    // Helpers
+    // -----------------------------
+    function getGroupsWithCounts(){
+      return state.groups.map(g => {
+        const feeds = state.feeds.filter(f => f.groupId === g.id);
+        const feedIds = new Set(feeds.map(f => f.id));
+        const items = state.items.filter(it => feedIds.has(it.feedId));
+        const unreadCount = items.reduce((n,it) => n + (state.read[it.id]?0:1), 0);
+        return { ...g, feedCount: feeds.length, unreadCount };
+      });
+    }
+
+    function countUnreadForFeed(feedId){
+      let n=0;
+      for (const it of state.items){
+        if (it.feedId !== feedId) continue;
+        if (!state.read[it.id]) n++;
+      }
+      return n;
+    }
+
+    function getScopedFeeds(){
+      if (ui.scope.type === 'feed') return state.feeds.filter(f => f.id === ui.scope.id);
+      if (ui.scope.type === 'group') return state.feeds.filter(f => f.groupId === ui.scope.id);
+      return state.feeds;
+    }
+
+    function getScopedItems(){
+      const feeds = getScopedFeeds();
+      const feedIds = new Set(feeds.map(f => f.id));
+      return state.items.filter(it => feedIds.has(it.feedId));
+    }
+
+    function getScopeLabel(){
+      if (ui.scope.type === 'all') return '全部';
+      if (ui.scope.type === 'feed') {
+        const f = state.feeds.find(x => x.id === ui.scope.id);
+        return f ? `订阅源：${f.name}` : '订阅源';
+      }
+      if (ui.scope.type === 'group'){
+        const g = state.groups.find(x => x.id === ui.scope.id);
+        return g ? `分组：${g.name}` : '分组';
+      }
+      return '全部';
+    }
+
+    function sortItems(items, sort){
+      const copy = items.slice();
+      if (sort === 'date_asc') copy.sort((a,b) => (a.publishedAt||0) - (b.publishedAt||0));
+      if (sort === 'date_desc') copy.sort((a,b) => (b.publishedAt||0) - (a.publishedAt||0));
+      if (sort === 'title_asc') copy.sort((a,b) => (a.title||'').localeCompare(b.title||'', 'zh-Hans-CN', {numeric:true, sensitivity:'base'}));
+      return copy;
+    }
+
+    function fmtTime(ts){
+      try {
+        const d = new Date(ts);
+        return d.toLocaleString('zh-CN', { year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
+      } catch { return '时间未知'; }
+    }
+
+    function makeSnippet(it){
+      const t = stripHtml(it.summary || it.contentHtml || '').replace(/\s+/g,' ').trim();
+      return t ? shorten(t, 160) : '(无摘要)';
+    }
+
+    function stripHtml(html){
+      if (!html) return '';
+      const tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      return (tmp.textContent || tmp.innerText || '').trim();
+    }
+
+    function sanitizeHtml(html){
+      // Minimal sanitizer: remove scripts/iframes/events; keep formatting.
+      const doc = new DOMParser().parseFromString(`<div>${html||''}</div>`, 'text/html');
+      $$('script, iframe, object, embed, link, style', doc).forEach(n => n.remove());
+      $$('*', doc).forEach(el => {
+        // remove inline event handlers
+        for (const attr of Array.from(el.attributes)){
+          const n = attr.name.toLowerCase();
+          const v = (attr.value || '').trim();
+          if (n.startsWith('on')) el.removeAttribute(attr.name);
+          if (n === 'srcdoc') el.removeAttribute(attr.name);
+          if ((n === 'href' || n === 'src') && /^javascript:/i.test(v)) el.removeAttribute(attr.name);
+        }
+        if (el.tagName.toLowerCase() === 'a'){
+          el.setAttribute('target','_blank');
+          el.setAttribute('rel','noopener noreferrer');
+        }
+      });
+      return doc.body.firstElementChild ? doc.body.firstElementChild.innerHTML : '';
+    }
+
+    function escapeHtml(s){
+      return String(s ?? '')
+        .replaceAll('&','&amp;')
+        .replaceAll('<','&lt;')
+        .replaceAll('>','&gt;')
+        .replaceAll('"','&quot;')
+        .replaceAll("'",'&#039;');
+    }
+
+    function textOf(root, sel){
+      if (!root) return '';
+      const el = root.querySelector(sel);
+      return el ? (el.textContent || '').trim() : '';
+    }
+
+    function innerOf(root, sel){
+      if (!root) return '';
+      const el = root.querySelector(sel);
+      return el ? (el.textContent ? el.textContent : el.innerHTML || '').trim() : '';
+    }
+
+    function stableId(seed, ts){
+      const base = `${seed}::${ts||''}`;
+      return 'it_' + hash32(base);
+    }
+
+    function hash32(str){
+      // FNV-1a 32-bit
+      let h = 0x811c9dc5;
+      for (let i=0; i<str.length; i++){
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 0x01000193);
+      }
+      // unsigned
+      return (h >>> 0).toString(16).padStart(8,'0');
+    }
+
+    function uid(prefix){
+      return `${prefix}_${Math.random().toString(16).slice(2)}_${Date.now().toString(16)}`;
+    }
+
+    function shorten(s, n){
+      s = String(s || '');
+      if (s.length <= n) return s;
+      return s.slice(0, Math.max(0, n-1)) + '…';
+    }
+
+    function clamp(x,a,b){return Math.max(a, Math.min(b,x));}
+
+    function loadState(){
+      try {
+        const raw = localStorage.getItem(LS_KEY);
+        if (raw){
+          const parsed = JSON.parse(raw);
+          return normalizeState(parsed);
+        }
+      } catch {}
+      return normalizeState(null);
+    }
+
+    function normalizeState(s){
+      /** @type {AppState} */
+      const base = {
+        groups: [],
+        feeds: [],
+        items: [],
+        read: {},
+        settings: {
+          corsMode: 'proxy',
+          // A public proxy that returns raw content; if it returns JSON, unwrapProxyPayload handles it.
+          // You can replace with your own proxy.
+          proxyBase: 'https://r.jina.ai/http://r.jina.ai/http://?url=' // will be fixed below if invalid
+        }
+      };
+
+      // Provide a more reliable default proxy base:
+      // Use https://r.jina.ai/http(s)://<url>
+      base.settings.proxyBase = 'https://r.jina.ai/http://';
+
+      if (!s || typeof s !== 'object') return base;
+      const out = structuredClone(base);
+      try {
+        if (Array.isArray(s.groups)) out.groups = s.groups.filter(Boolean);
+        if (Array.isArray(s.feeds)) out.feeds = s.feeds.filter(Boolean);
+        if (Array.isArray(s.items)) out.items = s.items.filter(Boolean);
+        if (s.read && typeof s.read === 'object') out.read = s.read;
+        if (s.settings && typeof s.settings === 'object'){
+          if (s.settings.corsMode === 'direct' || s.settings.corsMode === 'proxy') out.settings.corsMode = s.settings.corsMode;
+          if (typeof s.settings.proxyBase === 'string' && s.settings.proxyBase.startsWith('https://')) out.settings.proxyBase = s.settings.proxyBase;
+        }
+      } catch {}
+
+      // Ensure at least one group
+      if (!out.groups.length) out.groups.push({id: uid('grp'), name: '默认'});
+
+      // Ensure feeds have required fields
+      out.feeds = out.feeds.map(f => ({
+        id: f.id || uid('feed'),
+        name: f.name || '未命名',
+        url: f.url || '',
+        groupId: f.groupId || out.groups[0].id,
+        fullMode: (f.fullMode === 'content' || f.fullMode === 'extractor' || f.fullMode === 'both') ? f.fullMode : 'both',
+        autoReadOnOpen: typeof f.autoReadOnOpen === 'boolean' ? f.autoReadOnOpen : true,
+        lastFetchedAt: f.lastFetchedAt
+      }));
+
+      out.items = out.items.map(it => ({
+        id: it.id || uid('it'),
+        feedId: it.feedId || '',
+        title: it.title || '',
+        link: it.link || '',
+        author: it.author,
+        publishedAt: it.publishedAt,
+        summary: it.summary,
+        contentHtml: it.contentHtml
+      }));
+
+      // Remove items whose feed missing
+      const feedIds = new Set(out.feeds.map(f => f.id));
+      out.items = out.items.filter(it => feedIds.has(it.feedId));
+
+      return out;
+    }
+
+    function saveState(){
+      localStorage.setItem(LS_KEY, JSON.stringify(state));
+    }
+
+    function seedDemoData(){
+      state.groups = [
+        { id: uid('grp'), name: '默认' },
+        { id: uid('grp'), name: '技术' },
+        { id: uid('grp'), name: '新闻' },
+      ];
+
+      const gidDefault = state.groups[0].id;
+      const gidTech = state.groups[1].id;
+      const gidNews = state.groups[2].id;
+
+      state.feeds = [
+        { id: uid('feed'), name: 'Hacker News (RSS)', url: 'https://hnrss.org/frontpage', groupId: gidNews, fullMode:'both', autoReadOnOpen:true },
+        { id: uid('feed'), name: 'MDN Web Docs (RSS)', url: 'https://developer.mozilla.org/en-US/blog/rss.xml', groupId: gidTech, fullMode:'both', autoReadOnOpen:true },
+        { id: uid('feed'), name: 'Example（本地演示）', url: 'demo://local', groupId: gidDefault, fullMode:'content', autoReadOnOpen:true },
+      ];
+
+      // Demo items for offline feel
+      const demoFeedId = state.feeds.find(f => f.url === 'demo://local')?.id;
+      if (demoFeedId){
+        const baseTs = Date.now();
+        const demo = [
+          {
+            id: stableId('demo-1', baseTs-3600*1000),
+            feedId: demoFeedId,
+            title: '欢迎使用：RSS 主阅读页（离线演示）',
+            link: 'https://example.com/welcome',
+            author: 'Reader',
+            publishedAt: baseTs - 3600*1000,
+            summary: '这是一个单文件实现的 RSS 订阅阅读器主页面：支持订阅源管理与分组、文章列表、全文阅读、已读状态。',
+            contentHtml: `
+              <p>你可以在左侧添加订阅源并刷新；中间浏览文章；右侧阅读全文。</p>
+              <p><strong>已读状态</strong>：点击文章（默认）会自动标记已读，你也可以在右侧按钮或按 <code>M</code> 切换。</p>
+              <p><strong>跨域说明</strong>：浏览器通常无法直接请求第三方 RSS，此页面默认使用公共 CORS 代理（可自行替换）。</p>
+              <blockquote>提示：如果你在本地文件（file://）打开，部分站点可能仍会受限制。</blockquote>
+            `.trim()
+          },
+          {
+            id: stableId('demo-2', baseTs-2*3600*1000),
+            feedId: demoFeedId,
+            title: '分组与范围：按组/按订阅源查看',
+            link: 'https://example.com/scope',
+            publishedAt: baseTs - 2*3600*1000,
+            summary: '左侧分组卡片支持“查看该组”。点击某个订阅源则进入订阅源范围。',
+            contentHtml: `
+              <p>范围规则：</p>
+              <ul>
+                <li><em>全部</em>：所有订阅源</li>
+                <li><em>分组</em>：该分组下所有订阅源</li>
+                <li><em>订阅源</em>：仅该订阅源</li>
+              </ul>
+              <p>中间列表可按 <strong>全部/未读/已读</strong> 过滤，并支持搜索与排序。</p>
+            `.trim()
+          },
+          {
+            id: stableId('demo-3', baseTs-6*3600*1000),
+            feedId: demoFeedId,
+            title: '全文阅读：RSS 内容 + 页面提取（可选）',
+            link: 'https://example.com/full',
+            publishedAt: baseTs - 6*3600*1000,
+            summary: '部分 Feed 仅提供摘要，可尝试从原网页提取正文（依赖 CORS 代理）。',
+            contentHtml: `
+              <p>每个订阅源可以选择：</p>
+              <ul>
+                <li>优先使用 RSS 内容</li>
+                <li>尝试从文章页面提取</li>
+                <li>两者都尝试（RSS 不足则提取）</li>
+              </ul>
+              <pre><code>// 快捷键
+J/K: 上下篇
+M: 标记已读/未读
+R: 刷新当前范围
+</code></pre>
+            `.trim()
+          }
+        ];
+        state.items = demo;
+      }
+
+      // Settings
+      state.settings = {
+        corsMode: 'proxy',
+        proxyBase: 'https://r.jina.ai/http://'
+      };
+    }
+
+    // Special-case demo://local fetch
+    const _fetchAndParseFeed = fetchAndParseFeed;
+    fetchAndParseFeed = async function(url){
+      if (url === 'demo://local'){
+        return {
+          title: '本地演示',
+          link: 'https://example.com',
+          items: state.items.filter(it => {
+            const f = state.feeds.find(x => x.id === it.feedId);
+            return f && f.url === 'demo://local';
+          }).map(it => ({
+            id: it.id,
+            title: it.title,
+            link: it.link,
+            author: it.author,
+            publishedAt: it.publishedAt,
+            summary: it.summary,
+            contentHtml: it.contentHtml
+          }))
+        };
+      }
+      return _fetchAndParseFeed(url);
+    }
+
+    // -----------------------------
+    // Boot
+    // -----------------------------
+    // Default scope
+    setScope({type:'all'});
+    renderAll();
+
+  })();
+  </script>
+</body>
+</html>

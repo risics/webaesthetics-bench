@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Virtual Classroom - Collaboration Space</title>
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome via CDN -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4f46e5', // Indigo-600
+                        secondary: '#1e293b', // Slate-800
+                        accent: '#10b981', // Emerald-500
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom Styles & Animations */
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden; /* Prevent scrolling on main app layout */
+            background-color: #0f172a; /* Slate-900 background */
+            color: #f8fafc;
+        }
+
+        /* Scrollbar styling for sidebars */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        /* Whiteboard styling */
+        #whiteboard-container {
+            position: relative;
+            cursor: crosshair;
+        }
+        #whiteboard {
+            background-color: #ffffff;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            /* Grid background for whiteboard */
+            background-image: linear-gradient(#e2e8f0 1px, transparent 1px), linear-gradient(90deg, #e2e8f0 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* Recording Indicator Animation */
+        @keyframes pulse-red {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .recording-dot {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: #ef4444; /* red-500 */
+            animation: pulse-red 2s infinite;
+        }
+
+        /* Tool active state */
+        .tool-active {
+            background-color: #4f46e5 !important;
+            color: white !important;
+            border-color: #4f46e5 !important;
+        }
+
+        /* Screen Share Overlay */
+        #screen-share-overlay {
+            display: none;
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: rgba(15, 23, 42, 0.85);
+            z-index: 50;
+            border-radius: 0.5rem;
+            backdrop-filter: blur(4px);
+            border: 2px dashed #4f46e5;
+        }
+
+        .chat-message-in {
+            background-color: #334155;
+            border-radius: 12px 12px 12px 0;
+        }
+        .chat-message-out {
+            background-color: #4f46e5;
+            border-radius: 12px 12px 0 12px;
+            margin-left: auto;
+        }
+
+        /* Simulated screen share content */
+        .mock-code-screen {
+            font-family: 'Courier New', Courier, monospace;
+            color: #a5b4fc;
+        }
+        .mock-keyword { color: #f472b6; }
+        .mock-string { color: #86efac; }
+        .mock-function { color: #60a5fa; }
+    </style>
+</head>
+<body class="h-screen flex flex-col">
+
+    <!-- Top Navigation Bar -->
+    <header class="bg-secondary border-b border-slate-700 h-14 flex items-center justify-between px-4 shrink-0 z-10">
+        <div class="flex items-center gap-4">
+            <div class="flex items-center gap-2">
+                <div class="bg-primary p-1.5 rounded-md">
+                    <i class="fa-solid fa-chalkboard text-white text-sm"></i>
+                </div>
+                <h1 class="font-bold text-lg tracking-tight">Advanced Web Dev Masterclass</h1>
+            </div>
+            <div class="h-6 w-px bg-slate-600 mx-2"></div>
+            <!-- Recording Status -->
+            <div id="recording-status" class="flex items-center gap-2 px-3 py-1 bg-slate-800 rounded-full border border-slate-600 cursor-pointer hover:bg-slate-700 transition" onclick="toggleRecording()">
+                <div class="recording-dot" id="rec-dot"></div>
+                <span class="text-xs font-medium text-slate-300" id="rec-text">REC 00:42:15</span>
+            </div>
+        </div>
+
+        <!-- Central Controls -->
+        <div class="flex items-center gap-2 bg-slate-800 p-1 rounded-lg border border-slate-700">
+            <button class="w-10 h-10 rounded-md flex items-center justify-center text-slate-300 hover:bg-slate-700 hover:text-white transition group relative" onclick="toggleMic()" id="btn-mic">
+                <i class="fa-solid fa-microphone"></i>
+                <span class="absolute -bottom-8 bg-slate-900 text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition whitespace-nowrap pointer-events-none">Mute Mic</span>
+            </button>
+            <button class="w-10 h-10 rounded-md flex items-center justify-center text-slate-300 hover:bg-slate-700 hover:text-white transition group relative" onclick="toggleCamera()" id="btn-cam">
+                <i class="fa-solid fa-video"></i>
+                <span class="absolute -bottom-8 bg-slate-900 text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition whitespace-nowrap pointer-events-none">Stop Camera</span>
+            </button>
+            <button class="w-10 h-10 rounded-md flex items-center justify-center text-slate-300 hover:bg-slate-700 hover:text-white transition group relative" onclick="toggleScreenShare()" id="btn-share">
+                <i class="fa-solid fa-display"></i>
+                <span class="absolute -bottom-8 bg-slate-900 text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition whitespace-nowrap pointer-events-none" id="share-tooltip">Share Screen</span>
+            </button>
+            <div class="w-px h-6 bg-slate-600 mx-1"></div>
+            <button class="w-10 h-10 rounded-md flex items-center justify-center text-red-400 hover:bg-red-500 hover:text-white transition group relative">
+                <i class="fa-solid fa-phone-slash"></i>
+                <span class="absolute -bottom-8 bg-slate-900 text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition whitespace-nowrap pointer-events-none">Leave Class</span>
+            </button>
+        </div>
+
+        <!-- Right Side Nav -->
+        <div class="flex items-center gap-3">
+            <button class="text-slate-400 hover:text-white transition relative" onclick="toggleSidebar('participants')">
+                <i class="fa-solid fa-users"></i>
+                <span class="absolute -top-1 -right-2 bg-slate-600 text-[10px] w-4 h-4 rounded-full flex items-center justify-center">12</span>
+            </button>
+            <button class="text-slate-400 hover:text-white transition relative" onclick="toggleSidebar('chat')">
+                <i class="fa-solid fa-message"></i>
+                <span class="absolute -top-1 -right-2 bg-red-500 text-[10px] w-4 h-4 rounded-full flex items-center justify-center">3</span>
+            </button>
+            <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-primary to-purple-500 flex items-center justify-center font-bold text-sm border-2 border-slate-700 ml-2">
+                JD
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace Area -->
+    <main class="flex-1 flex overflow-hidden">
+
+        <!-- Left: Whiteboard & Presentation Area -->
+        <section class="flex-1 p-4 flex flex-col relative bg-slate-900">
+            <!-- Whiteboard Toolbar -->
+            <div class="bg-secondary border border-slate-700 rounded-t-lg p-2 flex items-center gap-2 z-10">
+                <div class="flex gap-1 border-r border-slate-700 pr-2">
+                    <button class="w-8 h-8 rounded flex items-center justify-center text-slate-300 hover:bg-slate-700 tool-btn tool-active" data-tool="pen" onclick="selectTool('pen', this)" title="Pen">
+                        <i class="fa-solid fa-pen"></i>
+                    </button>
+                    <button class="w-8 h-8 rounded flex items-center justify-center text-slate-300 hover:bg-slate-700 tool-btn" data-tool="eraser" onclick="selectTool('eraser', this)" title="Eraser">
+                        <i class="fa-solid fa-eraser"></i>
+                    </button>
+                    <button class="w-8 h-8 rounded flex items-center justify-center text-slate-300 hover:bg-slate-700 tool-btn" data-tool="rect" onclick="selectTool('rect', this)" title="Rectangle">
+                        <i class="fa-regular fa-square"></i>
+                    </button>
+                    <button class="w-8 h-8 rounded flex items-center justify-center text-slate-300 hover:bg-slate-700 tool-btn" onclick="clearWhiteboard()" title="Clear All">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </div>
+
+                <!-- Color Picker -->
+                <div class="flex gap-1 border-r border-slate-700 pr-2 pl-1">
+                    <button class="w-6 h-6 rounded-full bg-black border-2 border-slate-400 ring-2 ring-transparent color-btn ring-primary" onclick="selectColor('#000000', this)"></button>
+                    <button class="w-6 h-6 rounded-full bg-red-500 border-2 border-slate-400 ring-2 ring-transparent color-btn" onclick="selectColor('#ef4444', this)"></button>
+                    <button class="w-6 h-6 rounded-full bg-blue-500 border-2 border-slate-400 ring-2 ring-transparent color-btn" onclick="selectColor('#3b82f6', this)"></button>
+                    <button class="w-6 h-6 rounded-full bg-green-500 border-2 border-slate-400 ring-2 ring-transparent color-btn" onclick="selectColor('#22c55e', this)"></button>
+                    <button class="w-6 h-6 rounded-full bg-yellow-400 border-2 border-slate-400 ring-2 ring-transparent color-btn" onclick="selectColor('#facc15', this)"></button>
+                </div>
+
+                <!-- Stroke Width -->
+                <div class="flex items-center gap-2 pl-1">
+                    <i class="fa-solid fa-circle text-[6px] text-slate-400"></i>
+                    <input type="range" min="1" max="20" value="3" class="w-24 h-1 bg-slate-600 rounded-lg appearance-none cursor-pointer" id="stroke-width" onchange="updateLineWidth(this.value)">
+                    <i class="fa-solid fa-circle text-[16px] text-slate-400"></i>
+                </div>
+
+                <div class="ml-auto text-xs text-slate-400 bg-slate-800 px-2 py-1 rounded">
+                    Whiteboard - Collaborative Mode
+                </div>
+            </div>
+
+            <!-- Canvas Container -->
+            <div id="whiteboard-container" class="flex-1 w-full bg-transparent rounded-b-lg border-x border-b border-slate-700 overflow-hidden relative">
+                <!-- Actual Canvas -->
+                <canvas id="whiteboard" class="w-full h-full absolute top-0 left-0"></canvas>
+
+                <!-- Screen Share Overlay (Hidden by default) -->
+                <div id="screen-share-overlay" class="flex flex-col items-center justify-center">
+                    <div class="bg-secondary p-4 rounded-lg shadow-2xl border border-slate-600 w-3/4 max-w-2xl text-left">
+                        <div class="flex justify-between items-center mb-2 border-b border-slate-700 pb-2">
+                            <span class="text-sm font-semibold flex items-center gap-2">
+                                <i class="fa-solid fa-display text-primary"></i>
+                                John Doe is sharing screen
+                            </span>
+                            <div class="flex gap-1">
+                                <div class="w-3 h-3 rounded-full bg-red-500"></div>
+                                <div class="w-3 h-3 rounded-full bg-yellow-500"></div>
+                                <div class="w-3 h-3 rounded-full bg-green-500"></div>
+                            </div>
+                        </div>
+                        <div class="bg-slate-900 p-4 rounded mock-code-screen text-sm h-64 overflow-y-auto">
+                            <div><span class="mock-keyword">import</span> React, { useState, useEffect } <span class="mock-keyword">from</span> <span class="mock-string">'react'</span>;</div>
+                            <br>
+                            <div><span class="mock-keyword">const</span> <span class="mock-function">VirtualClassroom</span> = () => {</div>
+                            <div class="pl-4"><span class="mock-keyword">const</span> [isRecording, setIsRecording] = <span class="mock-function">useState</span>(<span class="mock-keyword">false</span>);</div>
+                            <div class="pl-4"><span class="mock-keyword">const</span> [participants, setParticipants] = <span class="mock-function">useState</span>([]);</div>
+                            <br>
+                            <div class="pl-4"><span class="mock-function">useEffect</span>(() => {</div>
+                            <div class="pl-8 text-slate-500">// Connect to WebSocket for real-time sync</div>
+                            <div class="pl-8">socket.<span class="mock-function">connect</span>();</div>
+                            <div class="pl-8"><span class="mock-keyword">return</span> () => socket.<span class="mock-function">disconnect</span>();</div>
+                            <div class="pl-4">}, []);</div>
+                            <br>
+                            <div class="pl-4"><span class="mock-keyword">return</span> (</div>
+                            <div class="pl-8 text-slate-300">&lt;<span class="text-blue-400">div</span> <span class="text-sky-300">className</span>=<span class="mock-string">"classroom-layout"</span>&gt;</div>
+                            <div class="pl-12 text-slate-300">&lt;<span class="text-blue-400">Whiteboard</span> /&gt;</div>
+                            <div class="pl-12 text-slate-300">&lt;<span class="text-blue-400">Sidebar</span> <span class="text-sky-300">users</span>={<span class="text-white">participants</span>} /&gt;</div>
+                            <div class="pl-8 text-slate-300">&lt;/<span class="text-blue-400">div</span>&gt;</div>
+                            <div class="pl-4">);</div>
+                            <div>};</div>
+                            <br>
+                            <div><span class="mock-keyword">export default</span> VirtualClassroom;</div>
+                        </div>
+                    </div>
+                    <button class="mt-4 bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded shadow transition flex items-center gap-2" onclick="toggleScreenShare()">
+                        <i class="fa-solid fa-stop"></i> Stop Sharing
+                    </button>
+                </div>
+            </div>
+
+            <!-- Video thumbnails overlay bottom -->
+            <div class="absolute bottom-6 left-1/2 transform -translate-x-1/2 flex gap-2 z-20 pointer-events-none">
+                <!-- Self Video -->
+                <div class="w-32 h-24 bg-slate-800 rounded-lg border-2 border-primary overflow-hidden relative shadow-lg pointer-events-auto">
+                    <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=John&backgroundColor=c0aede" alt="You" class="w-full h-full object-cover opacity-50">
+                    <div class="absolute bottom-1 left-1 text-[10px] bg-black/60 px-1.5 py-0.5 rounded text-white flex items-center gap-1">
+                        <i class="fa-solid fa-microphone text-[8px]" id="self-mic-icon"></i> You
+                    </div>
+                </div>
+                <!-- Other Video 1 -->
+                <div class="w-32 h-24 bg-slate-800 rounded-lg border border-slate-600 overflow-hidden relative shadow-lg pointer-events-auto">
+                    <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Sarah&backgroundColor=ffdfbf" alt="Sarah" class="w-full h-full object-cover">
+                    <div class="absolute bottom-1 left-1 text-[10px] bg-black/60 px-1.5 py-0.5 rounded text-white flex items-center gap-1">
+                        <i class="fa-solid fa-microphone-slash text-red-400 text-[8px]"></i> Instructor
+                    </div>
+                </div>
+                 <!-- Other Video 2 -->
+                 <div class="w-32 h-24 bg-slate-800 rounded-lg border border-slate-600 overflow-hidden relative shadow-lg pointer-events-auto">
+                    <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Mike&backgroundColor=d1d4f9" alt="Mike" class="w-full h-full object-cover">
+                    <div class="absolute bottom-1 left-1 text-[10px] bg-black/60 px-1.5 py-0.5 rounded text-white flex items-center gap-1">
+                        <i class="fa-solid fa-microphone text-[8px]"></i> Mike T.
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Right Sidebar (Collapsible, Toggleable between Chat/Participants) -->
+        <aside class="w-80 bg-secondary border-l border-slate-700 flex flex-col transition-all duration-300" id="right-sidebar">
+
+            <!-- Sidebar Tabs -->
+            <div class="flex border-b border-slate-700 shrink-0">
+                <button class="flex-1 py-3 text-sm font-medium border-b-2 border-primary text-white transition" id="tab-chat" onclick="switchSidebarTab('chat')">
+                    Chat (3)
+                </button>
+                <button class="flex-1 py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition" id="tab-participants" onclick="switchSidebarTab('participants')">
+                    Participants (12)
+                </button>
+            </div>
+
+            <!-- CHAT VIEW -->
+            <div id="view-chat" class="flex-1 flex flex-col overflow-hidden">
+                <!-- Messages Area -->
+                <div class="flex-1 overflow-y-auto p-4 flex flex-col gap-4" id="chat-messages">
+                    <!-- Msg -->
+                    <div class="flex flex-col gap-1 max-w-[85%]">
+                        <span class="text-xs text-slate-400 ml-1">Instructor Sarah • 10:45 AM</span>
+                        <div class="chat-message-in p-2.5 text-sm text-slate-200 shadow-sm border border-slate-700">
+                            Welcome everyone! Today we'll be discussing React hooks. Please use the whiteboard for your diagrams.
+                        </div>
+                    </div>
+                    <!-- Msg -->
+                    <div class="flex flex-col gap-1 max-w-[85%]">
+                        <span class="text-xs text-slate-400 ml-1">Mike T. • 10:47 AM</span>
+                        <div class="chat-message-in p-2.5 text-sm text-slate-200 shadow-sm border border-slate-700">
+                            Are we covering useEffect today?
+                        </div>
+                    </div>
+                    <!-- Msg -->
+                    <div class="flex flex-col gap-1 max-w-[85%] self-end">
+                        <span class="text-xs text-slate-400 mr-1 text-right">You • 10:48 AM</span>
+                        <div class="chat-message-out p-2.5 text-sm text-white shadow-sm border border-indigo-500">
+                            Yes, I believe that's on the syllabus for the second half.
+                        </div>
+                    </div>
+                     <!-- Msg -->
+                     <div class="flex flex-col gap-1 max-w-[85%]">
+                        <span class="text-xs text-slate-400 ml-1">Instructor Sarah • 10:50 AM</span>
+                        <div class="chat-message-in p-2.5 text-sm text-slate-200 shadow-sm border border-slate-700">
+                            Correct! I'm sharing my screen now with the boilerplate code.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Chat Input Area -->
+                <div class="p-3 bg-slate-800 border-t border-slate-700 shrink-0">
+                    <form onsubmit="sendChatMessage(event)" class="flex items-end gap-2 bg-slate-900 border border-slate-600 rounded-lg p-1 focus-within:border-primary transition">
+                        <button type="button" class="p-2 text-slate-400 hover:text-white transition rounded">
+                            <i class="fa-regular fa-face-smile"></i>
+                        </button>
+                        <textarea
+                            id="chat-input"
+                            rows="1"
+                            class="flex-1 bg-transparent border-none focus:ring-0 text-sm resize-none py-2 text-slate-200 placeholder-slate-500"
+                            placeholder="Type a message..."
+                            onkeydown="handleChatKeydown(event)"
+                        ></textarea>
+                        <button type="submit" class="p-2 bg-primary text-white rounded-md hover:bg-indigo-500 transition shadow-sm h-9 w-9 flex items-center justify-center">
+                            <i class="fa-solid fa-paper-plane text-xs"></i>
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- PARTICIPANTS VIEW (Hidden by default) -->
+            <div id="view-participants" class="flex-1 flex flex-col overflow-hidden hidden">
+                <div class="p-3 border-b border-slate-700 shrink-0">
+                    <div class="relative">
+                        <i class="fa-solid fa-search absolute left-3 top-2.5 text-slate-500 text-xs"></i>
+                        <input type="text" placeholder="Search participants..." class="w-full bg-slate-900 border border-slate-700 text-sm rounded-md pl-8 pr-3 py-1.5 focus:outline-none focus:border-primary text-slate-200">
+                    </div>
+                </div>
+
+                <div class="flex-1 overflow-y-auto">
+                    <!-- Category: Hosts -->
+                    <div class="px-3 py-2 text-xs font-semibold text-slate-500 uppercase tracking-wider bg-slate-800/50">Hosts (1)</div>
+                    <div class="flex items-center justify-between p-3 hover:bg-slate-800 transition border-b border-slate-700/50">
+                        <div class="flex items-center gap-3">
+                            <div class="w-8 h-8 rounded-full bg-orange-200 overflow-hidden border border-slate-600">
+                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Sarah&backgroundColor=ffdfbf" alt="Instructor">
+                            </div>
+                            <div>
+                                <div class="text-sm text-slate-200 font-medium">Instructor Sarah</div>
+                                <div class="text-[10px] text-accent">Host</div>
+                            </div>
+                        </div>
+                        <div class="flex gap-2 text-slate-400">
+                            <i class="fa-solid fa-microphone-slash text-red-400 text-xs"></i>
+                            <i class="fa-solid fa-video text-xs"></i>
+                        </div>
+                    </div>
+
+                    <!-- Category: Students -->
+                    <div class="px-3 py-2 text-xs font-semibold text-slate-500 uppercase tracking-wider bg-slate-800/50">Students (11)</div>
+
+                    <!-- You -->
+                    <div class="flex items-center justify-between p-3 hover:bg-slate-800 transition border-b border-slate-700/50">
+                        <div class="flex items-center gap-3">
+                            <div class="w-8 h-8 rounded-full bg-purple-200 overflow-hidden border border-slate-600">
+                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=John&backgroundColor=c0aede" alt="You">
+                            </div>
+                            <div class="text-sm text-slate-200 font-medium">John Doe (You)</div>
+                        </div>
+                        <div class="flex gap-2 text-slate-400" id="participant-self-controls">
+                            <i class="fa-solid fa-microphone text-xs text-emerald-400"></i>
+                            <i class="fa-solid fa-video text-xs text-emerald-400"></i>
+                        </div>
+                    </div>
+
+                    <!-- Student 1 -->
+                    <div class="flex items-center justify-between p-3 hover:bg-slate-800 transition border-b border-slate-700/50">
+                        <div class="flex items-center gap-3">
+                            <div class="w-8 h-8 rounded-full bg-blue-200 overflow-hidden border border-slate-600">
+                                <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=Mike&backgroundColor=d1d4f9" alt="Mike">
+                            </div>
+                            <div class="text-sm text-slate-200">Mike T.</div>
+                        </div>
+                        <div class="flex gap-2 text-slate-400">
+                            <i class="fa-solid fa-microphone text-xs text-emerald-400"></i>
+                            <i class="fa-solid fa-video-slash text-red-400 text-xs"></i>
+                        </div>
+                    </div>
+
+                    <!-- Generate some mock students -->
+                    <script>
+                        const names = ['Emma W.', 'James L.', 'Olivia S.', 'William B.', 'Sophia R.', 'Alex K.', 'Mia P.', 'Daniel C.'];
+                        names.forEach(name => {
+                            document.write(`
+                            <div class="flex items-center justify-between p-3 hover:bg-slate-800 transition border-b border-slate-700/50">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-300 border border-slate-600">
+                                        ${name.charAt(0)}${name.split(' ')[1].charAt(0)}
+                                    </div>
+                                    <div class="text-sm text-slate-300">${name}</div>
+                                </div>
+                                <div class="flex gap-2 text-slate-500">
+                                    <i class="fa-solid fa-microphone-slash text-xs"></i>
+                                    <i class="fa-solid fa-video-slash text-xs"></i>
+                                </div>
+                            </div>
+                            `);
+                        });
+                    </script>
+                </div>
+
+                <div class="p-3 border-t border-slate-700 bg-slate-800 shrink-0 flex gap-2">
+                    <button class="flex-1 bg-slate-700 hover:bg-slate-600 text-white text-xs py-2 rounded transition">Mute All</button>
+                    <button class="flex-1 bg-slate-700 hover:bg-slate-600 text-white text-xs py-2 rounded transition">Invite</button>
+                </div>
+            </div>
+
+        </aside>
+    </main>
+
+    <!-- JavaScript for Interactions and Whiteboard Logic -->
+    <script>
+        // --- State Variables ---
+        let isSidebarOpen = true;
+        let activeTab = 'chat';
+        let isRecording = true;
+        let isMicOn = true;
+        let isCamOn = true;
+        let isSharingScreen = false;
+        let recTimerInterval;
+        let recSeconds = 42 * 60 + 15; // Starting at 42:15
+
+        // --- Whiteboard Logic ---
+        const canvas = document.getElementById('whiteboard');
+        const ctx = canvas.getContext('2d');
+        const container = document.getElementById('whiteboard-container');
+
+        // Whiteboard state
+        let isDrawing = false;
+        let currentTool = 'pen'; // pen, eraser, rect
+        let currentColor = '#000000';
+        let currentLineWidth = 3;
+        let startX, startY;
+
+        // Save canvas state for shapes (rectangle)
+        let savedImageData;
+
+        // Resize canvas to fit container
+        function resizeCanvas() {
+            // Save content before resize
+            const tempCanvas = document.createElement('canvas');
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCanvas.width = canvas.width;
+            tempCanvas.height = canvas.height;
+            if(canvas.width > 0 && canvas.height > 0) {
+                 tempCtx.drawImage(canvas, 0, 0);
+            }
+
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+
+            // Restore content and set styles
+            ctx.drawImage(tempCanvas, 0, 0);
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        // Initial setup timeout to ensure container has dimensions
+        setTimeout(resizeCanvas, 100);
+
+        // Drawing Event Listeners
+        canvas.addEventListener('mousedown', startPosition);
+        canvas.addEventListener('mouseup', endPosition);
+        canvas.addEventListener('mousemove', draw);
+        canvas.addEventListener('mouseout', endPosition);
+
+        // Touch support
+        canvas.addEventListener('touchstart', handleTouchStart, {passive: false});
+        canvas.addEventListener('touchend', endPosition);
+        canvas.addEventListener('touchmove', handleTouchMove, {passive: false});
+
+        function getMousePos(e) {
+            const rect = canvas.getBoundingClientRect();
+            // Scale mouse coordinates to canvas coordinates
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+
+            let clientX = e.clientX;
+            let clientY = e.clientY;
+
+            if (e.touches && e.touches.length > 0) {
+                clientX = e.touches[0].clientX;
+                clientY = e.touches[0].clientY;
+            }
+
+            return {
+                x: (clientX - rect.left) * scaleX,
+                y: (clientY - rect.top) * scaleY
+            };
+        }
+
+        function handleTouchStart(e) {
+            e.preventDefault();
+            const pos = getMousePos(e);
+            startPosition({clientX: pos.x + canvas.getBoundingClientRect().left, clientY: pos.y + canvas.getBoundingClientRect().top});
+        }
+
+        function handleTouchMove(e) {
+            e.preventDefault();
+            const pos = getMousePos(e);
+            draw({clientX: pos.x + canvas.getBoundingClientRect().left, clientY: pos.y + canvas.getBoundingClientRect().top});
+        }
+
+        function startPosition(e) {
+            if (isSharingScreen) return; // Disable drawing while sharing screen overlay is up
+
+            isDrawing = true;
+            const pos = getMousePos(e);
+            startX = pos.x;
+            startY = pos.y;
+
+            if (currentTool === 'rect') {
+                savedImageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            } else {
+                ctx.beginPath();
+                ctx.moveTo(startX, startY);
+                draw(e); // Draw a dot if just clicked
+            }
+        }
+
+        function endPosition() {
+            if (!isDrawing) return;
+            isDrawing = false;
+            ctx.beginPath(); // Reset path to prevent lines connecting unexpectedly
+
+            // In a real app, here you would emit the drawn shape/line via WebSocket
+        }
+
+        function draw(e) {
+            if (!isDrawing) return;
+
+            const pos = getMousePos(e);
+
+            ctx.lineWidth = currentLineWidth;
+
+            if (currentTool === 'eraser') {
+                ctx.strokeStyle = '#ffffff'; // White for eraser since background is conceptually white
+                // To erase grid visually, we actually draw white lines over it.
+                // A better approach for real apps is clearing a transparent canvas layered over a CSS grid background.
+                // Which we are doing! The canvas is transparent over a CSS background,
+                // but we need globalCompositeOperation to actually 'erase' pixels on the transparent canvas
+                ctx.globalCompositeOperation = 'destination-out';
+                ctx.strokeStyle = 'rgba(0,0,0,1)'; // Color doesn't matter for destination-out
+
+                ctx.lineTo(pos.x, pos.y);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(pos.x, pos.y);
+
+                ctx.globalCompositeOperation = 'source-over'; // Reset
+            }
+            else if (currentTool === 'pen') {
+                ctx.strokeStyle = currentColor;
+                ctx.lineTo(pos.x, pos.y);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(pos.x, pos.y);
+            }
+            else if (currentTool === 'rect') {
+                // Restore previous state to clear intermediate rectangles
+                ctx.putImageData(savedImageData, 0, 0);
+
+                ctx.strokeStyle = currentColor;
+                ctx.beginPath();
+                ctx.rect(startX, startY, pos.x - startX, pos.y - startY);
+                ctx.stroke();
+            }
+        }
+
+        // Toolbar Logic
+        function selectTool(tool, btnElement) {
+            currentTool = tool;
+
+            // Update UI
+            document.querySelectorAll('.tool-btn').forEach(btn => btn.classList.remove('tool-active'));
+            btnElement.classList.add('tool-active');
+
+            // Update cursor
+            if (tool === 'eraser') {
+                canvas.style.cursor = 'cell';
+            } else if (tool === 'pen') {
+                canvas.style.cursor = 'crosshair';
+            } else {
+                canvas.style.cursor = 'crosshair';
+            }
+        }
+
+        function selectColor(color, btnElement) {
+            currentColor = color;
+            if (currentTool === 'eraser') {
+                // Switch back to pen if a color is selected
+                selectTool('pen', document.querySelector('[data-tool="pen"]'));
+            }
+
+            // Update UI
+            document.querySelectorAll('.color-btn').forEach(btn => {
+                btn.classList.remove('ring-primary');
+                btn.classList.add('ring-transparent');
+            });
+            btnElement.classList.remove('ring-transparent');
+            btnElement.classList.add('ring-primary');
+        }
+
+        function updateLineWidth(val) {
+            currentLineWidth = val;
+        }
+
+        function clearWhiteboard() {
+            if(confirm('Are you sure you want to clear the whiteboard?')) {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+        }
+
+        // --- UI Interactions ---
+
+        // Timer Format
+        function formatTime(seconds) {
+            const h = Math.floor(seconds / 3600).toString().padStart(2, '0');
+            const m = Math.floor((seconds % 3600) / 60).toString().padStart(2, '0');
+            const s = (seconds % 60).toString().padStart(2, '0');
+            return `${h}:${m}:${s}`;
+        }
+
+        // Recording Toggle
+        function toggleRecording() {
+            isRecording = !isRecording;
+            const dot = document.getElementById('rec-dot');
+            const text = document.getElementById('rec-text');
+
+            if (isRecording) {
+                dot.style.display = 'inline-block';
+                dot.style.animation = 'pulse-red 2s infinite';
+                dot.style.backgroundColor = '#ef4444';
+                text.textContent = 'REC ' + formatTime(recSeconds);
+
+                recTimerInterval = setInterval(() => {
+                    recSeconds++;
+                    text.textContent = 'REC ' + formatTime(recSeconds);
+                }, 1000);
+            } else {
+                clearInterval(recTimerInterval);
+                dot.style.animation = 'none';
+                dot.style.backgroundColor = '#64748b'; // slate-500
+                text.textContent = 'PAUSED ' + formatTime(recSeconds);
+            }
+        }
+
+        // Start initial timer
+        recTimerInterval = setInterval(() => {
+            recSeconds++;
+            document.getElementById('rec-text').textContent = 'REC ' + formatTime(recSeconds);
+        }, 1000);
+
+        // Media Controls
+        function toggleMic() {
+            isMicOn = !isMicOn;
+            const btn = document.getElementById('btn-mic');
+            const icon = btn.querySelector('i');
+            const tooltip = btn.querySelector('span');
+
+            // Also update self participant list icon
+            const selfIcons = document.getElementById('participant-self-controls');
+            const videoThumbnailIcon = document.getElementById('self-mic-icon');
+
+            if (isMicOn) {
+                btn.classList.remove('text-red-400');
+                btn.classList.add('text-slate-300');
+                icon.className = 'fa-solid fa-microphone';
+                tooltip.textContent = 'Mute Mic';
+                if(selfIcons) selfIcons.children[0].className = 'fa-solid fa-microphone text-xs text-emerald-400';
+                if(videoThumbnailIcon) videoThumbnailIcon.className = 'fa-solid fa-microphone text-[8px]';
+            } else {
+                btn.classList.remove('text-slate-300');
+                btn.classList.add('text-red-400');
+                icon.className = 'fa-solid fa-microphone-slash';
+                tooltip.textContent = 'Unmute Mic';
+                if(selfIcons) selfIcons.children[0].className = 'fa-solid fa-microphone-slash text-xs text-red-400';
+                if(videoThumbnailIcon) videoThumbnailIcon.className = 'fa-solid fa-microphone-slash text-red-400 text-[8px]';
+            }
+        }
+
+        function toggleCamera() {
+            isCamOn = !isCamOn;
+            const btn = document.getElementById('btn-cam');
+            const icon = btn.querySelector('i');
+            const tooltip = btn.querySelector('span');
+            const selfIcons = document.getElementById('participant-self-controls');
+
+            if (isCamOn) {
+                btn.classList.remove('text-red-400');
+                btn.classList.add('text-slate-300');
+                icon.className = 'fa-solid fa-video';
+                tooltip.textContent = 'Stop Camera';
+                if(selfIcons) selfIcons.children[1].className = 'fa-solid fa-video text-xs text-emerald-400';
+            } else {
+                btn.classList.remove('text-slate-300');
+                btn.classList.add('text-red-400');
+                icon.className = 'fa-solid fa-video-slash';
+                tooltip.textContent = 'Start Camera';
+                if(selfIcons) selfIcons.children[1].className = 'fa-solid fa-video-slash text-xs text-red-400';
+            }
+        }
+
+        // Screen Share Simulation
+        function toggleScreenShare() {
+            isSharingScreen = !isSharingScreen;
+            const overlay = document.getElementById('screen-share-overlay');
+            const btn = document.getElementById('btn-share');
+            const tooltip = document.getElementById('share-tooltip');
+
+            if (isSharingScreen) {
+                overlay.style.display = 'flex';
+                btn.classList.add('bg-primary', 'text-white');
+                btn.classList.remove('text-slate-300', 'hover:bg-slate-700');
+                tooltip.textContent = 'Stop Sharing';
+            } else {
+                overlay.style.display = 'none';
+                btn.classList.remove('bg-primary', 'text-white');
+                btn.classList.add('text-slate-300', 'hover:bg-slate-700');
+                tooltip.textContent = 'Share Screen';
+            }
+        }
+
+        // Sidebar Management
+        function toggleSidebar(targetTab) {
+            const sidebar = document.getElementById('right-sidebar');
+
+            if (!isSidebarOpen) {
+                // Open sidebar
+                sidebar.style.width = '20rem'; // 80 Tailwind units
+                sidebar.classList.remove('w-0', 'border-none');
+                isSidebarOpen = true;
+                setTimeout(resizeCanvas, 300); // Resize canvas after transition
+            } else if (activeTab === targetTab) {
+                // Close sidebar if clicking same tab
+                sidebar.style.width = '0px';
+                sidebar.classList.add('border-none');
+                isSidebarOpen = false;
+                setTimeout(resizeCanvas, 300);
+            }
+
+            if (isSidebarOpen) {
+                switchSidebarTab(targetTab);
+            }
+        }
+
+        function switchSidebarTab(tab) {
+            activeTab = tab;
+
+            const btnChat = document.getElementById('tab-chat');
+            const btnParts = document.getElementById('tab-participants');
+            const viewChat = document.getElementById('view-chat');
+            const viewParts = document.getElementById('view-participants');
+
+            if (tab === 'chat') {
+                btnChat.classList.add('border-primary', 'text-white');
+                btnChat.classList.remove('border-transparent', 'text-slate-400');
+
+                btnParts.classList.remove('border-primary', 'text-white');
+                btnParts.classList.add('border-transparent', 'text-slate-400');
+
+                viewChat.classList.remove('hidden');
+                viewParts.classList.add('hidden');
+
+                // Scroll to bottom of chat
+                const messagesContainer = document.getElementById('chat-messages');
+                messagesContainer.scrollTop = messagesContainer.scrollHeight;
+            } else {
+                btnParts.classList.add('border-primary', 'text-white');
+                btnParts.classList.remove('border-transparent', 'text-slate-400');
+
+                btnChat.classList.remove('border-primary', 'text-white');
+                btnChat.classList.add('border-transparent', 'text-slate-400');
+
+                viewParts.classList.remove('hidden');
+                viewChat.classList.add('hidden');
+            }
+        }
+
+        // Chat Logic
+        function handleChatKeydown(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendChatMessage(e);
+            }
+        }
+
+        function sendChatMessage(e) {
+            e.preventDefault();
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+
+            if (!text) return;
+
+            const messagesContainer = document.getElementById('chat-messages');
+
+            // Create message HTML
+            const now = new Date();
+            const timeString = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+            const msgHTML = `
+                <div class="flex flex-col gap-1 max-w-[85%] self-end">
+                    <span class="text-xs text-slate-400 mr-1 text-right">You • ${timeString}</span>
+                    <div class="chat-message-out p-2.5 text-sm text-white shadow-sm border border-indigo-500 break-words">
+                        ${escapeHTML(text)}
+                    </div>
+                </div>
+            `;
+
+            messagesContainer.insertAdjacentHTML('beforeend', msgHTML);
+
+            // Clear input and scroll to bottom
+            input.value = '';
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+
+            // Simulate a reply after a short delay
+            if (text.toLowerCase().includes('hello') || text.toLowerCase().includes('hi')) {
+                setTimeout(() => {
+                    const replyHTML = `
+                        <div class="flex flex-col gap-1 max-w-[85%]">
+                            <span class="text-xs text-slate-400 ml-1">Instructor Sarah • ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                            <div class="chat-message-in p-2.5 text-sm text-slate-200 shadow-sm border border-slate-700 break-words">
+                                Hello! Welcome to the class.
+                            </div>
+                        </div>
+                    `;
+                    messagesContainer.insertAdjacentHTML('beforeend', replyHTML);
+                    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+                }, 2000);
+            }
+        }
+
+        function escapeHTML(str) {
+            return str
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        // Auto scroll to bottom of chat initially
+        window.onload = function() {
+            const messagesContainer = document.getElementById('chat-messages');
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+    </script>
+</body>
+</html>

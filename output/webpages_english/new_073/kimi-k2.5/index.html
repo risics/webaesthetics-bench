@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DB Query Interface</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@faker-js/faker@8.4.1/dist/cjs/locale/en.min.js"></script>
+
+    <!-- CodeMirror 6 -->
+    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/6.65.7/codemirror.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/codemirror/6.65.7/codemirror.min.css">
+    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/6.65.7/mode/sql/sql.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/6.65.7/addon/hint/sql-hint.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/codemirror/6.65.7/addon/hint/show-hint.min.css">
+    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/6.65.7/addon/hint/show-hint.min.js"></script>
+
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        /* CodeMirror Customization */
+        .CodeMirror {
+            height: 100%;
+            font-family: 'JetBrains Mono', 'Fira Code', monospace;
+            font-size: 14px;
+            background: #0f172a;
+            color: #e2e8f0;
+        }
+        .CodeMirror-gutters {
+            background: #1e293b;
+            border-right: 1px solid #334155;
+        }
+        .CodeMirror-linenumber {
+            color: #64748b;
+        }
+        .cm-s-default .cm-keyword { color: #c084fc; }
+        .cm-s-default .cm-string { color: #4ade80; }
+        .cm-s-default .cm-number { color: #fb923c; }
+        .cm-s-default .cm-comment { color: #64748b; }
+        .cm-s-default .cm-variable { color: #60a5fa; }
+        .cm-s-default .cm-operator { color: #f472b6; }
+
+        /* Tree View Styles */
+        .tree-node {
+            cursor: pointer;
+            user-select: none;
+        }
+        .tree-node:hover {
+            background: rgba(255,255,255,0.05);
+        }
+        .tree-node.selected {
+            background: rgba(56, 189, 248, 0.15);
+        }
+
+        /* Tab Styles */
+        .tab {
+            transition: all 0.2s;
+        }
+        .tab.active {
+            background: #0f172a;
+            border-top: 2px solid #38bdf8;
+        }
+        .tab:not(.active):hover {
+            background: #334155;
+        }
+
+        /* Grid Styles */
+        .grid-header {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        .grid-cell {
+            border-right: 1px solid #334155;
+            border-bottom: 1px solid #334155;
+        }
+        .grid-header-cell {
+            background: #1e293b;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .grid-header-cell:hover {
+            background: #334155;
+        }
+        .grid-row:hover {
+            background: rgba(255,255,255,0.03);
+        }
+
+        /* Resizer */
+        .resizer {
+            cursor: col-resize;
+            background: #334155;
+            width: 4px;
+            transition: background 0.2s;
+        }
+        .resizer:hover {
+            background: #38bdf8;
+        }
+
+        /* Animations */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); opacity: 0.5; }
+            100% { transform: scale(2); opacity: 0; }
+        }
+        .loading-ring::before {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            background: #38bdf8;
+            animation: pulse-ring 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-200 h-screen flex flex-col overflow-hidden">
+    <!-- Top Bar -->
+    <header class="bg-slate-800 border-b border-slate-700 h-12 flex items-center px-4 justify-between shrink-0">
+        <div class="flex items-center gap-3">
+            <div class="w-8 h-8 bg-gradient-to-br from-cyan-500 to-blue-600 rounded-lg flex items-center justify-center">
+                <i class="fas fa-database text-white text-sm"></i>
+            </div>
+            <span class="font-semibold text-slate-100">Query<span class="text-cyan-400">Master</span></span>
+        </div>
+        <div class="flex items-center gap-4">
+            <div class="flex items-center gap-2 text-sm text-slate-400">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                <span>Connected: production-db</span>
+            </div>
+            <button class="p-2 hover:bg-slate-700 rounded-lg transition-colors">
+                <i class="fas fa-cog text-slate-400"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="flex-1 flex overflow-hidden">
+        <!-- Left Sidebar - Database Tree -->
+        <aside id="sidebar" class="w-64 bg-slate-800 border-r border-slate-700 flex flex-col shrink-0 transition-all">
+            <div class="p-3 border-b border-slate-700">
+                <div class="relative">
+                    <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-sm"></i>
+                    <input type="text" placeholder="Search objects..."
+                           class="w-full bg-slate-900 border border-slate-700 rounded-lg pl-9 pr-3 py-2 text-sm focus:outline-none focus:border-cyan-500 transition-colors">
+                </div>
+            </div>
+            <div id="tree-container" class="flex-1 overflow-y-auto p-2">
+                <!-- Tree will be rendered here -->
+            </div>
+        </aside>
+
+        <!-- Right Content -->
+        <main class="flex-1 flex flex-col min-w-0 bg-slate-900">
+            <!-- Tabs -->
+            <div class="flex items-center bg-slate-800 border-b border-slate-700 shrink-0 overflow-x-auto">
+                <div id="tabs-container" class="flex">
+                    <!-- Tabs will be rendered here -->
+                </div>
+                <button id="new-tab-btn" class="px-3 py-2 hover:bg-slate-700 transition-colors text-slate-400 hover:text-slate-200">
+                    <i class="fas fa-plus text-sm"></i>
+                </button>
+            </div>
+
+            <!-- Editor Area -->
+            <div class="flex-1 flex flex-col min-h-0">
+                <!-- Toolbar -->
+                <div class="flex items-center justify-between px-4 py-2 bg-slate-800/50 border-b border-slate-700 shrink-0">
+                    <div class="flex items-center gap-2">
+                        <button id="execute-btn" class="flex items-center gap-2 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-all text-sm font-medium">
+                            <i class="fas fa-play text-xs"></i>
+                            <span>Execute</span>
+                            <span class="text-xs text-emerald-200 ml-1">Ctrl+Enter</span>
+                        </button>
+                        <button id="explain-btn" class="flex items-center gap-2 px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg transition-all text-sm">
+                            <i class="fas fa-project-diagram text-xs"></i>
+                            <span>Explain</span>
+                        </button>
+                        <div class="w-px h-6 bg-slate-700 mx-2"></div>
+                        <button id="format-btn" class="flex items-center gap-2 px-3 py-1.5 hover:bg-slate-700 text-slate-400 hover:text-slate-200 rounded-lg transition-all text-sm">
+                            <i class="fas fa-align-left text-xs"></i>
+                            <span>Format</span>
+                        </button>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="query-stats" class="text-xs text-slate-500"></span>
+                    </div>
+                </div>
+
+                <!-- SQL Editor -->
+                <div class="flex-1 min-h-0 relative">
+                    <div id="editor" class="absolute inset-0"></div>
+                </div>
+
+                <!-- Results Panel -->
+                <div class="h-1/2 min-h-[200px] border-t border-slate-700 flex flex-col bg-slate-900">
+                    <!-- Results Tabs -->
+                    <div class="flex items-center bg-slate-800 border-b border-slate-700 px-2">
+                        <button class="results-tab active px-4 py-2 text-sm font-medium text-cyan-400 border-b-2 border-cyan-400">
+                            Results
+                        </button>
+                        <button class="results-tab px-4 py-2 text-sm font-medium text-slate-400 hover:text-slate-200">
+                            Messages
+                        </button>
+                        <button class="results-tab px-4 py-2 text-sm font-medium text-slate-400 hover:text-slate-200">
+                            History
+                        </button>
+                    </div>
+
+                    <!-- Results Content -->
+                    <div id="results-container" class="flex-1 overflow-auto">
+                        <div id="empty-state" class="flex flex-col items-center justify-center h-full text-slate-500">
+                            <i class="fas fa-table text-4xl mb-3 opacity-50"></i>
+                            <p class="text-sm">Execute a query to see results</p>
+                        </div>
+                        <div id="loading-state" class="hidden flex flex-col items-center justify-center h-full">
+                            <div class="relative w-12 h-12 mb-4 loading-ring">
+                                <div class="absolute inset-0 border-4 border-cyan-500/30 rounded-full"></div>
+                                <div class="absolute inset-0 border-4 border-cyan-500 border-t-transparent rounded-full animate-spin"></div>
+                            </div>
+                            <p class="text-sm text-slate-400">Executing query...</p>
+                        </div>
+                        <div id="results-grid" class="hidden min-w-full">
+                            <!-- Grid will be rendered here -->
+                        </div>
+                    </div>
+
+                    <!-- Results Footer -->
+                    <div id="results-footer" class="hidden border-t border-slate-700 bg-slate-800 px-4 py-2 text-xs text-slate-400 flex items-center justify-between shrink-0">
+                        <div class="flex items-center gap-4">
+                            <span id="row-count">0 rows</span>
+                            <span id="execution-time">0 ms</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button id="export-csv" class="hover:text-slate-200 transition-colors">
+                                <i class="fas fa-download mr-1"></i>CSV
+                            </button>
+                            <button id="export-json" class="hover:text-slate-200 transition-colors">
+                                <i class="fas fa-download mr-1"></i>JSON
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // ==================== MOCK DATA GENERATION ====================
+        const generateMockData = () => {
+            const tables = [
+                { name: 'users', columns: ['id', 'username', 'email', 'created_at', 'status'] },
+                { name: 'products', columns: ['id', 'name', 'price', 'category', 'stock'] },
+                { name: 'orders', columns: ['id', 'user_id', 'total', 'status', 'created_at'] },
+                { name: 'order_items', columns: ['id', 'order_id', 'product_id', 'quantity', 'price'] },
+                { name: 'categories', columns: ['id', 'name', 'parent_id', 'slug'] },
+                { name: 'reviews', columns: ['id', 'product_id', 'user_id', 'rating', 'comment'] },
+            ];
+
+            const generateRows = (tableName, count = 100) => {
+                const rows = [];
+                for (let i = 1; i <= count; i++) {
+                    const row = { id: i };
+                    switch(tableName) {
+                        case 'users':
+                            row.username = `user_${i}`;
+                            row.email = `user${i}@example.com`;
+                            row.created_at = new Date(Date.now() - Math.random() * 31536000000).toISOString();
+                            row.status = Math.random() > 0.3 ? 'active' : 'inactive';
+                            break;
+                        case 'products':
+                            row.name = `Product ${i}`;
+                            row.price = (Math.random() * 1000 + 10).toFixed(2);
+                            row.category = ['Electronics', 'Clothing', 'Books', 'Home'][Math.floor(Math.random() * 4)];
+                            row.stock = Math.floor(Math.random() * 1000);
+                            break;
+                        case 'orders':
+                            row.user_id = Math.floor(Math.random() * 100) + 1;
+                            row.total = (Math.random() * 500 + 50).toFixed(2);
+                            row.status = ['pending', 'completed', 'shipped', 'cancelled'][Math.floor(Math.random() * 4)];
+                            row.created_at = new Date(Date.now() - Math.random() * 2592000000).toISOString();
+                            break;
+                        case 'order_items':
+                            row.order_id = Math.floor(Math.random() * 100) + 1;
+                            row.product_id = Math.floor(Math.random() * 100) + 1;
+                            row.quantity = Math.floor(Math.random() * 5) + 1;
+                            row.price = (Math.random() * 200 + 10).toFixed(2);
+                            break;
+                        case 'categories':
+                            row.name = `Category ${i}`;
+                            row.parent_id = i > 5 ? Math.floor(Math.random() * 5) + 1 : null;
+                            row.slug = `category-${i}`;
+                            break;
+                        case 'reviews':
+                            row.product_id = Math.floor(Math.random() * 100) + 1;
+                            row.user_id = Math.floor(Math.random() * 100) + 1;
+                            row.rating = Math.floor(Math.random() * 5) + 1;
+                            row.comment = `Review comment ${i}`;
+                            break;
+                    }
+                    rows.push(row);
+                }
+                return rows;
+            };
+
+            const mockData = {};
+            tables.forEach(t => {
+                mockData[t.name] = generateRows(t.name);
+            });
+
+            return { tables, mockData };
+        };
+
+        const { tables, mockData } = generateMockData();
+
+        // ==================== TREE VIEW COMPONENT ====================
+        class TreeView {
+            constructor(container, data) {
+                this.container = container;
+                this.data = data;
+                this.expanded = new Set(['root', 'database']);
+                this.selected = null;
+                this.render();
+            }
+
+            toggleNode(id) {
+                if (this.expanded.has(id)) {
+                    this.expanded.delete(id);
+                } else {
+                    this.expanded.add(id);
+                }
+                this.render();
+            }
+
+            selectNode(id) {
+                this.selected = id;
+                this.render();
+            }
+
+            renderNode(node, level = 0) {
+                const hasChildren = node.children && node.children.length > 0;
+                const isExpanded = this.expanded.has(node.id);
+                const isSelected = this.selected === node.id;
+                const paddingLeft = level * 16 + 8;
+
+                let icon = '';
+                if (node.type === 'server') icon = 'fa-server text-cyan-400';
+                else if (node.type === 'database') icon = 'fa-database text-emerald-400';
+                else if (node.type === 'table') icon = 'fa-table text-amber-400';
+                else if (node.type === 'column') {
+                    const iconClass = node.dataType?.includes('int') ? 'fa-sort-numeric-down' :
+                                     node.dataType?.includes('varchar') || node.dataType?.includes('text') ? 'fa-font' :
+                                     node.dataType?.includes('date') ? 'fa-calendar' : 'fa-circle text-xs';
+                    icon = `${iconClass} text-slate-500`;
+                }
+
+                const html = `
+                    <div class="tree-node ${isSelected ? 'selected' : ''}"
+                         style="padding-left: ${paddingLeft}px"
+                         onclick="treeView.selectNode('${node.id}'); ${hasChildren ? `treeView.toggleNode('${node.id}')` : ''}">
+                        <div class="flex items-center gap-2 py-1.5">
+                            ${hasChildren ? `
+                                <i class="fas fa-chevron-${isExpanded ? 'down' : 'right'} text-xs text-slate-500 w-3"></i>
+                            ` : '<span class="w-3"></span>'}
+                            <i class="fas ${icon} w-4 text-center"></i>
+                            <span class="text-sm ${isSelected ? 'text-cyan-400' : 'text-slate-300'}">${node.name}</span>
+                            ${node.dataType ? `<span class="text-xs text-slate-500 ml-2">${node.dataType}</span>` : ''}
+                        </div>
+                    </div>
+                    ${hasChildren && isExpanded ? `
+                        <div class="tree-children">
+                            ${node.children.map(child => this.renderNode(child, level + 1)).join('')}
+                        </div>
+                    ` : ''}
+                `;
+                return html;
+            }
+
+            render() {
+                const treeData = {
+                    id: 'root',
+                    name: 'localhost',
+                    type: 'server',
+                    children: [{
+                        id: 'database',
+                        name: 'production_db',
+                        type: 'database',
+                        children: tables.map(t => ({
+                            id: `table_${t.name}`,
+                            name: t.name,
+                            type: 'table',
+                            children: t.columns.map(c => ({
+                                id: `col_${t.name}_${c}`,
+                                name: c,
+                                type: 'column',
+                                dataType: c === 'id' ? 'int PK' :
+                                         c.includes('price') || c.includes('total') ? 'decimal(10,2)' :
+                                         c.includes('_at') ? 'datetime' :
+                                         c.includes('id') ? 'int FK' :
+                                         c === 'rating' ? 'tinyint' :
+                                         c === 'stock' || c === 'quantity' ? 'int' :
+                                         'varchar(255)'
+                            }))
+                        }))
+                    }]
+                };
+
+                this.container.innerHTML = this.renderNode(treeData);
+            }
+        }
+
+        // ==================== SQL EDITOR ====================
+        class SQLEditor {
+            constructor(container) {
+                this.editor = CodeMirror(container, {
+                    mode: 'text/x-mysql',
+                    theme: 'default',
+                    lineNumbers: true,
+                    lineWrapping: true,
+                    indentWithTabs: false,
+                    indentUnit: 4,
+                    tabSize: 4,
+                    extraKeys: {
+                        'Ctrl-Enter': () => this.executeQuery(),
+                        'Ctrl-Space': 'autocomplete',
+                        'Tab': (cm) => {
+                            if (cm.somethingSelected()) {
+                                cm.indentSelection('add');
+                            } else {
+                                cm.replaceSelection('    ', 'end');
+                            }
+                        }
+                    },
+                    hintOptions: {
+                        tables: {
+                            users: ['id', 'username', 'email', 'created_at', 'status'],
+                            products: ['id', 'name', 'price', 'category', 'stock'],
+                            orders: ['id', 'user_id', 'total', 'status', 'created_at'],
+                            order_items: ['id', 'order_id', 'product_id', 'quantity', 'price'],
+                            categories: ['id', 'name', 'parent_id', 'slug'],
+                            reviews: ['id', 'product_id', 'user_id', 'rating', 'comment']
+                        }
+                    }
+                });
+
+                this.editor.setValue(`-- Welcome to QueryMaster
+-- Press Ctrl+Enter to execute queries
+
+SELECT * FROM users
+WHERE status = 'active'
+ORDER BY created_at DESC
+LIMIT 20;`);
+
+                this.editor.on('change', () => {
+                    if (window.tabManager) {
+                        window.tabManager.updateCurrentTabContent(this.editor.getValue());
+                    }
+                });
+            }
+
+            getValue() {
+                return this.editor.getValue();
+            }
+
+            setValue(value) {
+                this.editor.setValue(value);
+            }
+
+            executeQuery() {
+                const sql = this.getValue();
+                if (window.queryInterface) {
+                    window.queryInterface.executeQuery(sql);
+                }
+            }
+        }
+
+        // ==================== RESULTS GRID ====================
+        class ResultsGrid {
+            constructor(container) {
+                this.container = container;
+                this.data = [];
+                this.columns = [];
+                this.sortColumn = null;
+                this.sortDirection = 'asc';
+                this.columnWidths = {};
+            }
+
+            setData(data) {
+                this.data = data;
+                this.columns = data.length > 0 ? Object.keys(data[0]) : [];
+                this.render();
+            }
+
+            sort(column) {
+                if (this.sortColumn === column) {
+                    this.sortDirection = this.sortDirection === 'asc' ? 'desc' : 'asc';
+                } else {
+                    this.sortColumn = column;
+                    this.sortDirection = 'asc';
+                }
+
+                this.data.sort((a, b) => {
+                    let valA = a[column];
+                    let valB = b[column];
+
+                    if (typeof valA === 'string') valA = valA.toLowerCase();
+                    if (typeof valB === 'string') valB = valB.toLowerCase();
+
+                    if (valA < valB) return this.sortDirection === 'asc' ? -1 : 1;
+                    if (valA > valB) return this.sortDirection === 'asc' ? 1 : -1;
+                    return 0;
+                });
+
+                this.render();
+            }
+
+            render() {
+                if (this.data.length === 0) {
+                    this.container.innerHTML = `
+                        <div class="flex flex-col items-center justify-center h-full text-slate-500">
+                            <i class="fas fa-table text-4xl mb-3 opacity-50"></i>
+                            <p class="text-sm">No results found</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                const minWidth = 100;
+                const tableWidth = Math.max(this.container.clientWidth, this.columns.length * minWidth);
+
+                let html = `
+                    <table class="w-full text-left border-collapse" style="min-width: ${tableWidth}px">
+                        <thead class="grid-header">
+                            <tr>
+                                ${this.columns.map(col => `
+                                    <th class="grid-header-cell grid-cell px-4 py-2 text-xs uppercase tracking-wider text-slate-400 whitespace-nowrap"
+                                        style="min-width: ${minWidth}px"
+                                        onclick="resultsGrid.sort('${col}')">
+                                        <div class="flex items-center gap-2">
+                                            <span>${col}</span>
+                                            ${this.sortColumn === col ? `
+                                                <i class="fas fa-sort-${this.sortDirection === 'asc' ? 'up' : 'down'} text-cyan-400"></i>
+                                            ` : ''}
+                                        </div>
+                                    </th>
+                                `).join('')}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${this.data.map((row, idx) => `
+                                <tr class="grid-row ${idx % 2 === 0 ? 'bg-slate-900' : 'bg-slate-800/50'}">
+                                    ${this.columns.map(col => `
+                                        <td class="grid-cell px-4 py-2 text-sm text-slate-300 whitespace-nowrap truncate max-w-md"
+                                            title="${row[col]}">
+                                            ${row[col]}
+                                        </td>
+                                    `).join('')}
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
+
+                this.container.innerHTML = html;
+            }
+        }
+
+        // ==================== TAB MANAGER ====================
+        class TabManager {
+            constructor() {
+                this.tabs = [
+                    { id: 1, name: 'Query 1', content: '' }
+                ];
+                this.activeTab = 1;
+                this.nextId = 2;
+                this.render();
+            }
+
+            addTab() {
+                const newTab = {
+                    id: this.nextId++,
+                    name: `Query ${this.tabs.length + 1}`,
+                    content: ''
+                };
+                this.tabs.push(newTab);
+                this.activeTab = newTab.id;
+                this.render();
+                if (window.sqlEditor) {
+                    window.sqlEditor.setValue('');
+                }
+            }
+
+            closeTab(id, event) {
+                event.stopPropagation();
+                if (this.tabs.length === 1) {
+                    // Don't close the last tab, just clear it
+                    this.tabs[0].content = '';
+                    this.activeTab = this.tabs[0].id;
+                    if (window.sqlEditor) {
+                        window.sqlEditor.setValue('');
+                    }
+                } else {
+                    this.tabs = this.tabs.filter(t => t.id !== id);
+                    if (this.activeTab === id) {
+                        this.activeTab = this.tabs[this.tabs.length - 1].id;
+                        if (window.sqlEditor) {
+                            window.sqlEditor.setValue(this.tabs[this.tabs.length - 1].content);
+                        }
+                    }
+                }
+                this.render();
+            }
+
+            switchTab(id) {
+                this.activeTab = id;
+                const tab = this.tabs.find(t => t.id === id);
+                if (tab && window.sqlEditor) {
+                    window.sqlEditor.setValue(tab.content);
+                }
+                this.render();
+            }
+
+            updateCurrentTabContent(content) {
+                const tab = this.tabs.find(t => t.id === this.activeTab);
+                if (tab) {
+                    tab.content = content;
+                }
+            }
+
+            render() {
+                const container = document.getElementById('tabs-container');
+                container.innerHTML = this.tabs.map(tab => `
+                    <div class="tab flex items-center gap-2 px-4 py-2 cursor-pointer border-r border-slate-700 min-w-[120px] max-w-[200px] ${tab.id === this.activeTab ? 'active' : ''}"
+                         onclick="tabManager.switchTab(${tab.id})">
+                        <i class="fas fa-file-code text-xs ${tab.id === this.activeTab ? 'text-cyan-400' : 'text-slate-500'}"></i>
+                        <span class="text-sm truncate flex-1 ${tab.id === this.activeTab ? 'text-slate-100' : 'text-slate-400'}">${tab.name}</span>
+                        <button class="hover:bg-slate-600 rounded p-0.5 transition-colors"
+                                onclick="tabManager.closeTab(${tab.id}, event)">
+                            <i class="fas fa-times text-xs ${tab.id === this.activeTab ? 'text-slate-300' : 'text-slate-500'}"></i>
+                        </button>
+                    </div>
+                `).join('');
+            }
+        }
+
+        // ==================== QUERY INTERFACE ====================
+        class QueryInterface {
+            constructor() {
+                this.setupEventListeners();
+            }
+
+            setupEventListeners() {
+                document.getElementById('execute-btn').addEventListener('click', () => {
+                    if (window.sqlEditor) {
+                        window.sqlEditor.executeQuery();
+                    }
+                });
+
+                document.getElementById('new-tab-btn').addEventListener('click', () => {
+                    window.tabManager.addTab();
+                });
+
+                document.getElementById('format-btn').addEventListener('click', () => {
+                    this.formatSQL();
+                });
+
+                document.getElementById('export-csv').addEventListener('click', () => {
+                    this.exportCSV();
+                });
+
+                document.getElementById('export-json').addEventListener('click', () => {
+                    this.exportJSON();
+                });
+            }
+
+            formatSQL() {
+                const sql = window.sqlEditor.getValue();
+                const keywords = ['SELECT', 'FROM', 'WHERE', 'ORDER BY', 'GROUP BY', 'HAVING', 'LIMIT', 'INSERT', 'UPDATE', 'DELETE', 'JOIN', 'LEFT JOIN', 'RIGHT JOIN', 'INNER JOIN', 'AND', 'OR'];
+                let formatted = sql;
+
+                keywords.forEach(kw => {
+                    const regex = new RegExp(`\\b${kw}\\b`, 'gi');
+                    formatted = formatted.replace(regex, `\n${kw}`);
+                });
+
+                window.sqlEditor.setValue(formatted.trim());
+            }
+
+            executeQuery(sql) {
+                const emptyState = document.getElementById('empty-state');
+                const loadingState = document.getElementById('loading-state');
+                const resultsGrid = document.getElementById('results-grid');
+                const resultsFooter = document.getElementById('results-footer');
+
+                emptyState.classList.add('hidden');
+                loadingState.classList.remove('hidden');
+                resultsGrid.classList.add('hidden');
+                resultsFooter.classList.add('hidden');
+
+                // Simulate query execution delay
+                setTimeout(() => {
+                    loadingState.classList.add('hidden');
+                    resultsGrid.classList.remove('hidden');
+                    resultsFooter.classList.remove('hidden');
+
+                    const result = this.parseAndExecute(sql);
+                    window.resultsGrid.setData(result.data);
+
+                    document.getElementById('row-count').textContent = `${result.data.length} rows`;
+                    document.getElementById('execution-time').textContent = `${(Math.random() * 100 + 10).toFixed(2)} ms`;
+                }, 500 + Math.random() * 1000);
+            }
+
+            parseAndExecute(sql) {
+                const normalizedSQL = sql.toLowerCase().trim();
+
+                // Extract table name
+                let tableName = null;
+                const fromMatch = normalizedSQL.match(/from\s+(\w+)/);
+                if (fromMatch) {
+                    tableName = fromMatch[1];
+                }
+
+                if (!tableName || !mockData[tableName]) {
+                    // Return sample data if table not found
+                    return {
+                        data: [
+                            { message: 'Query executed successfully', rows_affected: 1 }
+                        ]
+                    };
+                }
+
+                let data = [...mockData[tableName]];
+
+                // Handle WHERE clause (simple equality only)
+                const whereMatch = normalizedSQL.match(/where\s+(\w+)\s*=\s*['"]?([^'"\s]+)['"]?/);
+                if (whereMatch) {
+                    const column = whereMatch[1];
+                    const value = whereMatch[2];
+                    data = data.filter(row => String(row[column]).toLowerCase() === value.toLowerCase());
+                }
+
+                // Handle ORDER BY
+                const orderMatch = normalizedSQL.match(/order by\s+(\w+)\s*(asc|desc)?/);
+                if (orderMatch) {
+                    const column = orderMatch[1];
+                    const direction = orderMatch[2] || 'asc';
+                    data.sort((a, b) => {
+                        if (a[column] < b[column]) return direction === 'asc' ? -1 : 1;
+                        if (a[column] > b[column]) return direction === 'asc' ? 1 : -1;
+                        return 0;
+                    });
+                }
+
+                // Handle LIMIT
+                const limitMatch = normalizedSQL.match(/limit\s+(\d+)/);
+                if (limitMatch) {
+                    const limit = parseInt(limitMatch[1]);
+                    data = data.slice(0, limit);
+                }
+
+                // Handle column selection (simplified)
+                if (normalizedSQL.includes('select *')) {
+                    return { data };
+                } else {
+                    const selectMatch = normalizedSQL.match(/select\s+(.+?)\s+from/);
+                    if (selectMatch && selectMatch[1]) {
+                        const columns = selectMatch[1].split(',').map(c => c.trim());
+                        if (!columns.includes('*')) {
+                            data = data.map(row => {
+                                const newRow = {};
+                                columns.forEach(col => {
+                                    if (row[col] !== undefined) newRow[col] = row[col];
+                                });
+                                return newRow;
+                            });
+                        }
+                    }
+                }
+
+                return { data };
+            }
+
+            exportCSV() {
+                const data = window.resultsGrid.data;
+                if (data.length === 0) return;
+
+                const columns = Object.keys(data[0]);
+                const csv = [
+                    columns.join(','),
+                    ...data.map(row => columns.map(col => `"${row[col]}"`).join(','))
+                ].join('\n');
+
+                this.downloadFile(csv, 'query_results.csv', 'text/csv');
+            }
+
+            exportJSON() {
+                const data = window.resultsGrid.data;
+                if (data.length === 0) return;
+
+                const json = JSON.stringify(data, null, 2);
+                this.downloadFile(json, 'query_results.json', 'application/json');
+            }
+
+            downloadFile(content, filename, type) {
+                const blob = new Blob([content], { type });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }
+        }
+
+        // ==================== INITIALIZATION ====================
+        document.addEventListener('DOMContentLoaded', () => {
+            // Initialize components
+            window.treeView = new TreeView(document.getElementById('tree-container'));
+            window.sqlEditor = new SQLEditor(document.getElementById('editor'));
+            window.resultsGrid = new ResultsGrid(document.getElementById('results-grid'));
+            window.tabManager = new TabManager();
+            window.queryInterface = new QueryInterface();
+
+            // Add keyboard shortcuts
+            document.addEventListener('keydown', (e) => {
+                if (e.ctrlKey && e.key === 'Enter') {
+                    e.preventDefault();
+                    window.sqlEditor.executeQuery();
+                }
+            });
+
+            // Handle window resize
+            window.addEventListener('resize', () => {
+                window.resultsGrid.render();
+            });
+        });
+    </script>
+</body>
+</html>

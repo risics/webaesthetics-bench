@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>商品销售排名仪表盘</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- ECharts -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <style>
+        [v-cloak] {
+            display: none;
+        }
+        /* Custom scrollbar for table */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen">
+    <div id="app" v-cloak class="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+
+        <!-- Header -->
+        <header class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-5 rounded-xl shadow-sm border border-slate-100 gap-4">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-800">商品销售排名仪表盘</h1>
+                <p class="text-sm text-slate-500 mt-1">数据总览与多维度销售分析</p>
+            </div>
+            <button @click="exportCSV" class="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-lg shadow-sm transition-colors text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                </svg>
+                导出CSV报告
+            </button>
+        </header>
+
+        <!-- Chart Section -->
+        <section class="bg-white p-5 rounded-xl shadow-sm border border-slate-100">
+            <div ref="chartRef" style="width: 100%; height: 450px;"></div>
+        </section>
+
+        <!-- Filters Section -->
+        <section class="bg-white p-5 rounded-xl shadow-sm border border-slate-100">
+            <h2 class="text-base font-semibold text-slate-800 mb-4 flex items-center gap-2">
+                <svg class="w-5 h-5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"></path>
+                </svg>
+                数据筛选
+            </h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div>
+                    <label class="block text-xs font-medium text-slate-500 mb-1.5 uppercase tracking-wider">商品名称</label>
+                    <input v-model="filters.searchName" type="text" class="w-full border-slate-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-4 py-2 border transition-colors outline-none" placeholder="输入关键字搜索...">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-500 mb-1.5 uppercase tracking-wider">商品分类</label>
+                    <select v-model="filters.category" class="w-full border-slate-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-4 py-2 border transition-colors outline-none bg-white">
+                        <option value="">全部单品分类</option>
+                        <option v-for="cat in categories" :key="cat" :value="cat">{{cat}}</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-500 mb-1.5 uppercase tracking-wider">开始日期</label>
+                    <input v-model="filters.startDate" type="date" class="w-full border-slate-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-4 py-2 border transition-colors outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-500 mb-1.5 uppercase tracking-wider">结束日期</label>
+                    <input v-model="filters.endDate" type="date" class="w-full border-slate-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-4 py-2 border transition-colors outline-none">
+                </div>
+            </div>
+            <div class="mt-4 flex justify-end">
+                <button @click="resetFilters" class="text-sm text-slate-600 hover:text-indigo-600 font-medium px-4 py-2 rounded-lg hover:bg-slate-50 transition-colors">
+                    重置筛选条件
+                </button>
+            </div>
+        </section>
+
+        <!-- Data Table Section -->
+        <section class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden flex flex-col">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-200">
+                    <thead class="bg-slate-50">
+                        <tr>
+                            <th scope="col" class="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider w-16">
+                                排名
+                            </th>
+                            <th scope="col" @click="toggleSort('productName')" class="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group select-none">
+                                <div class="flex items-center gap-1">
+                                    商品名称
+                                    <span class="text-slate-400 group-hover:text-slate-600" :class="{'text-indigo-600': sortKey==='productName'}">
+                                        <template v-if="sortKey==='productName'">{{sortOrder==='asc'?'↑':'↓'}}</template>
+                                        <template v-else>↕</template>
+                                    </span>
+                                </div>
+                            </th>
+                            <th scope="col" @click="toggleSort('category')" class="px-6 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group select-none">
+                                <div class="flex items-center gap-1">
+                                    分类
+                                    <span class="text-slate-400 group-hover:text-slate-600" :class="{'text-indigo-600': sortKey==='category'}">
+                                        <template v-if="sortKey==='category'">{{sortOrder==='asc'?'↑':'↓'}}</template>
+                                        <template v-else>↕</template>
+                                    </span>
+                                </div>
+                            </th>
+                            <th scope="col" @click="toggleSort('salesAmount')" class="px-6 py-3.5 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group select-none">
+                                <div class="flex items-center justify-end gap-1">
+                                    销售额 (元)
+                                    <span class="text-slate-400 group-hover:text-slate-600" :class="{'text-indigo-600': sortKey==='salesAmount'}">
+                                        <template v-if="sortKey==='salesAmount'">{{sortOrder==='asc'?'↑':'↓'}}</template>
+                                        <template v-else>↕</template>
+                                    </span>
+                                </div>
+                            </th>
+                            <th scope="col" @click="toggleSort('salesQuantity')" class="px-6 py-3.5 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group select-none">
+                                <div class="flex items-center justify-end gap-1">
+                                    销量
+                                    <span class="text-slate-400 group-hover:text-slate-600" :class="{'text-indigo-600': sortKey==='salesQuantity'}">
+                                        <template v-if="sortKey==='salesQuantity'">{{sortOrder==='asc'?'↑':'↓'}}</template>
+                                        <template v-else>↕</template>
+                                    </span>
+                                </div>
+                            </th>
+                            <th scope="col" @click="toggleSort('averagePrice')" class="px-6 py-3.5 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider cursor-pointer hover:bg-slate-100 transition-colors group select-none">
+                                <div class="flex items-center justify-end gap-1">
+                                    均价 (元)
+                                    <span class="text-slate-400 group-hover:text-slate-600" :class="{'text-indigo-600': sortKey==='averagePrice'}">
+                                        <template v-if="sortKey==='averagePrice'">{{sortOrder==='asc'?'↑':'↓'}}</template>
+                                        <template v-else>↕</template>
+                                    </span>
+                                </div>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-slate-200">
+                        <tr v-for="(item, index) in paginatedData" :key="item.id" class="hover:bg-slate-50 transition-colors">
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">
+                                <span class="inline-flex items-center justify-center w-6 h-6 rounded-full"
+                                      :class="{
+                                        'bg-amber-100 text-amber-700 font-bold': ((currentPage - 1) * pageSize + index + 1) === 1,
+                                        'bg-slate-200 text-slate-700 font-bold': ((currentPage - 1) * pageSize + index + 1) === 2,
+                                        'bg-orange-100 text-orange-700 font-bold': ((currentPage - 1) * pageSize + index + 1) === 3,
+                                      }">
+                                    {{ (currentPage - 1) * pageSize + index + 1 }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <div class="text-sm font-medium text-slate-900">{{ item.productName }}</div>
+                                <div class="text-xs text-slate-400">{{ item.date }}</div>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <span class="px-2.5 py-1 inline-flex text-xs leading-4 font-medium rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                    {{ item.category }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-semibold text-slate-900">
+                                ¥{{ item.salesAmount.toLocaleString() }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-slate-600">
+                                {{ item.salesQuantity.toLocaleString() }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-slate-600">
+                                ¥{{ item.averagePrice.toLocaleString() }}
+                            </td>
+                        </tr>
+                        <tr v-if="paginatedData.length === 0">
+                            <td colspan="6" class="px-6 py-12 text-center">
+                                <div class="flex flex-col items-center justify-center text-slate-400">
+                                    <svg class="w-12 h-12 mb-3 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"></path>
+                                    </svg>
+                                    <p class="text-base font-medium text-slate-600">暂无匹配的数据</p>
+                                    <p class="text-sm mt-1">请尝试调整或清除筛选条件</p>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Pagination -->
+            <div class="px-6 py-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50">
+                <div class="text-sm text-slate-600">
+                    显示第 <span class="font-semibold text-slate-900">{{ Math.min((currentPage - 1) * pageSize + 1, totalItems) }}</span>
+                    到 <span class="font-semibold text-slate-900">{{ Math.min(currentPage * pageSize, totalItems) }}</span> 条，
+                    共 <span class="font-semibold text-slate-900">{{ totalItems }}</span> 条记录
+                </div>
+                <div class="flex items-center gap-2">
+                    <button @click="currentPage--" :disabled="currentPage === 1"
+                            class="px-3 py-1.5 border border-slate-300 rounded-md text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1">
+                        上一页
+                    </button>
+                    <span class="text-sm text-slate-600 px-2">
+                        {{ currentPage }} / {{ totalPages || 1 }}
+                    </span>
+                    <button @click="currentPage++" :disabled="currentPage >= totalPages || totalPages === 0"
+                            class="px-3 py-1.5 border border-slate-300 rounded-md text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1">
+                        下一页
+                    </button>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted, watch, nextTick } = Vue;
+
+        const App = {
+            setup() {
+                // Constants
+                const categories = ['智能电子', '潮流服饰', '休闲食品', '品质家居', '办公文具', '美妆个护'];
+
+                // Data Generation
+                const rawData = ref([]);
+
+                const generateMockData = () => {
+                    const data = [];
+                    const today = new Date();
+                    for (let i = 1; i <= 300; i++) {
+                        const cat = categories[Math.floor(Math.random() * categories.length)];
+                        const price = Math.floor(Math.random() * 2000) + 20;
+                        const qty = Math.floor(Math.random() * 800) + 5;
+                        const amount = price * qty;
+
+                        // Random date within the last 180 days
+                        const pastDate = new Date(today.getTime() - Math.floor(Math.random() * 180) * 24 * 60 * 60 * 1000);
+                        const dateStr = pastDate.toISOString().split('T')[0];
+
+                        // Add some interesting product names
+                        const prefixes = ['Pro', 'Max', 'Ultra', 'Plus', 'Mini', 'Lite', 'Classic', 'Premium'];
+                        const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
+
+                        data.push({
+                            id: i,
+                            productName: `${cat.substring(2)} ${prefix} - 限量版 ${i}`,
+                            category: cat,
+                            salesAmount: amount,
+                            salesQuantity: qty,
+                            averagePrice: price,
+                            date: dateStr
+                        });
+                    }
+                    rawData.value = data;
+                };
+
+                // State
+                const filters = ref({
+                    searchName: '',
+                    category: '',
+                    startDate: '',
+                    endDate: ''
+                });
+
+                const sortKey = ref('salesAmount');
+                const sortOrder = ref('desc');
+
+                const currentPage = ref(1);
+                const pageSize = ref(10);
+
+                const chartRef = ref(null);
+                let myChart = null;
+
+                // Computed: Filtered Data
+                const filteredData = computed(() => {
+                    return rawData.value.filter(item => {
+                        const matchName = item.productName.toLowerCase().includes(filters.value.searchName.toLowerCase());
+                        const matchCat = filters.value.category === '' || item.category === filters.value.category;
+                        const matchStart = filters.value.startDate === '' || item.date >= filters.value.startDate;
+                        const matchEnd = filters.value.endDate === '' || item.date <= filters.value.endDate;
+                        return matchName && matchCat && matchStart && matchEnd;
+                    });
+                });
+
+                // Computed: Filtered and Sorted Data (for Table)
+                const filteredAndSortedData = computed(() => {
+                    const data = [...filteredData.value];
+                    data.sort((a, b) => {
+                        let valA = a[sortKey.value];
+                        let valB = b[sortKey.value];
+
+                        if (typeof valA === 'string') valA = valA.toLowerCase();
+                        if (typeof valB === 'string') valB = valB.toLowerCase();
+
+                        if (valA < valB) return sortOrder.value === 'asc' ? -1 : 1;
+                        if (valA > valB) return sortOrder.value === 'asc' ? 1 : -1;
+                        return 0;
+                    });
+                    return data;
+                });
+
+                const totalItems = computed(() => filteredAndSortedData.value.length);
+                const totalPages = computed(() => Math.ceil(totalItems.value / pageSize.value));
+
+                const paginatedData = computed(() => {
+                    const start = (currentPage.value - 1) * pageSize.value;
+                    const end = start + pageSize.value;
+                    return filteredAndSortedData.value.slice(start, end);
+                });
+
+                // Methods
+                const toggleSort = (key) => {
+                    if (sortKey.value === key) {
+                        sortOrder.value = sortOrder.value === 'asc' ? 'desc' : 'asc';
+                    } else {
+                        sortKey.value = key;
+                        // Default to descending for numeric values, ascending for text
+                        sortOrder.value = ['salesAmount', 'salesQuantity', 'averagePrice'].includes(key) ? 'desc' : 'asc';
+                    }
+                    currentPage.value = 1; // Reset to first page on sort
+                };
+
+                const resetFilters = () => {
+                    filters.value = {
+                        searchName: '',
+                        category: '',
+                        startDate: '',
+                        endDate: ''
+                    };
+                    currentPage.value = 1;
+                };
+
+                const exportCSV = () => {
+                    const data = filteredAndSortedData.value;
+                    const headers = ['排名', '商品名称', '分类', '销售额(元)', '销售量', '均价(元)', '最近交易日期'];
+                    const rows = data.map((item, index) => [
+                        index + 1,
+                        `"${item.productName}"`, // Escape commas in name
+                        item.category,
+                        item.salesAmount,
+                        item.salesQuantity,
+                        item.averagePrice,
+                        item.date
+                    ]);
+
+                    // Add BOM for Excel UTF-8 compatibility
+                    let csvContent = "data:text/csv;charset=utf-8,\uFEFF"
+                        + headers.join(",") + "\n"
+                        + rows.map(e => e.join(",")).join("\n");
+
+                    const encodedUri = encodeURI(csvContent);
+                    const link = document.createElement("a");
+                    link.setAttribute("href", encodedUri);
+
+                    // Generate filename with current date
+                    const dateStr = new Date().toISOString().split('T')[0];
+                    link.setAttribute("download", `商品销售报表_${dateStr}.csv`);
+
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                };
+
+                // Chart Logic
+                const initChart = () => {
+                    if (!chartRef.value) return;
+
+                    // Dispose existing instance if it exists
+                    if (myChart) {
+                        myChart.dispose();
+                    }
+
+                    myChart = echarts.init(chartRef.value);
+                    updateChart();
+
+                    // Handle window resize
+                    window.addEventListener('resize', () => {
+                        myChart && myChart.resize();
+                    });
+                };
+
+                const updateChart = () => {
+                    if (!myChart) return;
+
+                    // Get Top 15 by Sales Amount from filtered data
+                    const chartData = [...filteredData.value]
+                        .sort((a, b) => b.salesAmount - a.salesAmount)
+                        .slice(0, 15)
+                        .reverse(); // ECharts horizontal bar renders bottom-to-top by default
+
+                    const option = {
+                        title: {
+                            text: '销售额 Top 15 商品',
+                            left: 'center',
+                            top: 0,
+                            textStyle: {
+                                color: '#1e293b',
+                                fontSize: 16,
+                                fontWeight: 'bold'
+                            }
+                        },
+                        tooltip: {
+                            trigger: 'axis',
+                            axisPointer: { type: 'shadow' },
+                            backgroundColor: 'rgba(255, 255, 255, 0.95)',
+                            borderColor: '#e2e8f0',
+                            textStyle: { color: '#334155' },
+                            formatter: function (params) {
+                                const data = params[0];
+                                return `<div class="font-bold mb-1">${data.name}</div>
+                                        <div class="flex justify-between gap-4">
+                                            <span>销售额:</span>
+                                            <span class="font-semibold text-indigo-600">¥${data.value.toLocaleString()}</span>
+                                        </div>`;
+                            }
+                        },
+                        grid: { left: '2%', right: '6%', bottom: '2%', top: '10%', containLabel: true },
+                        xAxis: {
+                            type: 'value',
+                            name: '销售额',
+                            axisLabel: {
+                                formatter: (value) => {
+                                    if (value >= 10000) return (value / 10000) + '万';
+                                    return value;
+                                },
+                                color: '#64748b'
+                            },
+                            splitLine: {
+                                lineStyle: { type: 'dashed', color: '#f1f5f9' }
+                            }
+                        },
+                        yAxis: {
+                            type: 'category',
+                            data: chartData.map(item => item.productName),
+                            axisLabel: {
+                                color: '#475569',
+                                width: 140,
+                                overflow: 'truncate'
+                            },
+                            axisLine: { lineStyle: { color: '#cbd5e1' } }
+                        },
+                        series: [
+                            {
+                                name: '销售额',
+                                type: 'bar',
+                                data: chartData.map(item => item.salesAmount),
+                                barWidth: '60%',
+                                itemStyle: {
+                                    color: new echarts.graphic.LinearGradient(1, 0, 0, 0, [
+                                        { offset: 0, color: '#6366f1' }, // indigo-500
+                                        { offset: 1, color: '#818cf8' }  // indigo-400
+                                    ]),
+                                    borderRadius: [0, 4, 4, 0]
+                                },
+                                emphasis: {
+                                    itemStyle: {
+                                        color: new echarts.graphic.LinearGradient(1, 0, 0, 0, [
+                                            { offset: 0, color: '#4f46e5' }, // indigo-600
+                                            { offset: 1, color: '#6366f1' }  // indigo-500
+                                        ])
+                                    }
+                                },
+                                label: {
+                                    show: true,
+                                    position: 'right',
+                                    formatter: (params) => {
+                                        if(params.value >= 10000) {
+                                            return (params.value / 10000).toFixed(1) + 'w';
+                                        }
+                                        return params.value.toLocaleString();
+                                    },
+                                    color: '#64748b',
+                                    fontSize: 11
+                                }
+                            }
+                        ]
+                    };
+                    myChart.setOption(option);
+                };
+
+                // Watchers
+                // When filters change, reset page and update chart
+                watch(filters, () => {
+                    currentPage.value = 1;
+                    updateChart();
+                }, { deep: true });
+
+                // Lifecycle
+                onMounted(() => {
+                    generateMockData();
+                    nextTick(() => {
+                        initChart();
+                    });
+                });
+
+                return {
+                    categories,
+                    filters,
+                    sortKey,
+                    sortOrder,
+                    currentPage,
+                    pageSize,
+                    chartRef,
+                    paginatedData,
+                    totalItems,
+                    totalPages,
+                    toggleSort,
+                    resetFilters,
+                    exportCSV
+                };
+            }
+        };
+
+        createApp(App).mount('#app');
+    </script>
+</body>
+</html>

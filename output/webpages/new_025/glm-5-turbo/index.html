@@ -1,0 +1,1312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>服务器监控系统 - 大屏监控</title>
+<script src="https://cdn.bootcdn.net/ajax/libs/Chart.js/4.3.0/chart.umd.min.js"></script>
+<script src="https://unpkg.com/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+<style>
+/* ===== Reset & Base ===== */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+@import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap');
+
+:root {
+  --bg-primary: #0a0e27;
+  --bg-secondary: #111638;
+  --bg-card: rgba(17, 22, 56, 0.85);
+  --bg-card-hover: rgba(25, 32, 78, 0.9);
+  --border-color: rgba(0, 194, 255, 0.15);
+  --border-glow: rgba(0, 194, 255, 0.4);
+  --accent-cyan: #00c2ff;
+  --accent-blue: #3b82f6;
+  --accent-teal: #00e5a0;
+  --accent-purple: #8b5cf6;
+  --accent-orange: #f59e0b;
+  --accent-red: #ef4444;
+  --accent-pink: #ec4899;
+  --text-primary: #e8eaf6;
+  --text-secondary: #8892b0;
+  --text-bright: #ffffff;
+  --green: #00e5a0;
+  --yellow: #f59e0b;
+  --red: #ef4444;
+  --sidebar-w: 72px;
+}
+
+body {
+  font-family: 'Noto Sans SC', 'Rajdhani', sans-serif;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ===== Animated Background ===== */
+.bg-animation {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bg-animation .grid-lines {
+  position: absolute;
+  width: 200%; height: 200%;
+  top: -50%; left: -50%;
+  background-image:
+    linear-gradient(rgba(0,194,255,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,194,255,0.03) 1px, transparent 1px);
+  background-size: 60px 60px;
+  animation: gridMove 20s linear infinite;
+}
+@keyframes gridMove {
+  0% { transform: translate(0, 0); }
+  100% { transform: translate(60px, 60px); }
+}
+.bg-particles {
+  position: absolute;
+  width: 100%; height: 100%;
+}
+.bg-particle {
+  position: absolute;
+  border-radius: 50%;
+  animation: floatParticle linear infinite;
+  opacity: 0;
+}
+@keyframes floatParticle {
+  0% { transform: translateY(100vh) scale(0); opacity: 0; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { transform: translateY(-10vh) scale(1); opacity: 0; }
+}
+
+/* ===== Layout ===== */
+.dashboard {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-height: 100vh;
+}
+
+/* ===== Sidebar ===== */
+.sidebar {
+  width: var(--sidebar-w);
+  background: linear-gradient(180deg, rgba(17,22,56,0.95), rgba(10,14,39,0.98));
+  border-right: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 16px 0;
+  backdrop-filter: blur(20px);
+  position: fixed;
+  top: 0; left: 0; bottom: 0;
+  z-index: 100;
+}
+.sidebar-logo {
+  width: 44px; height: 44px;
+  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 28px;
+  box-shadow: 0 4px 20px rgba(0,194,255,0.3);
+  position: relative;
+}
+.sidebar-logo::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+  z-index: -1;
+  opacity: 0.4;
+  filter: blur(8px);
+}
+.sidebar-logo svg { width: 24px; height: 24px; fill: white; }
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+.sidebar-btn {
+  width: 44px; height: 44px;
+  border: none;
+  background: transparent;
+  border-radius: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: all 0.3s ease;
+  position: relative;
+}
+.sidebar-btn:hover, .sidebar-btn.active {
+  background: rgba(0,194,255,0.1);
+  color: var(--accent-cyan);
+}
+.sidebar-btn.active::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  width: 3px; height: 20px;
+  background: var(--accent-cyan);
+  border-radius: 0 3px 3px 0;
+}
+.sidebar-btn svg { width: 20px; height: 20px; }
+
+.sidebar-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ===== Main Content ===== */
+.main-content {
+  flex: 1;
+  margin-left: var(--sidebar-w);
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 100vh;
+}
+
+/* ===== Header ===== */
+.dash-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 24px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  backdrop-filter: blur(20px);
+}
+.dash-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.dash-title h1 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-teal));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.dash-title .badge {
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(0,229,160,0.15);
+  color: var(--green);
+  border: 1px solid rgba(0,229,160,0.3);
+  animation: pulse-badge 2s ease-in-out infinite;
+}
+@keyframes pulse-badge {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.header-time {
+  font-family: 'Rajdhani', monospace;
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--text-bright);
+  letter-spacing: 2px;
+}
+.header-date {
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-align: right;
+}
+.header-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: rgba(0,229,160,0.1);
+  border: 1px solid rgba(0,229,160,0.2);
+  border-radius: 20px;
+  font-size: 13px;
+  color: var(--green);
+}
+.status-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  animation: blink 1.5s ease-in-out infinite;
+}
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* ===== Summary Strip ===== */
+.summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+.summary-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  padding: 18px 20px;
+  backdrop-filter: blur(20px);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  transition: all 0.3s ease;
+  position: relative;
+  overflow: hidden;
+}
+.summary-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  border-radius: 14px 14px 0 0;
+}
+.summary-card:nth-child(1)::before { background: linear-gradient(90deg, var(--accent-cyan), transparent); }
+.summary-card:nth-child(2)::before { background: linear-gradient(90deg, var(--accent-teal), transparent); }
+.summary-card:nth-child(3)::before { background: linear-gradient(90deg, var(--accent-orange), transparent); }
+.summary-card:nth-child(4)::before { background: linear-gradient(90deg, var(--accent-red), transparent); }
+
+.summary-card:hover {
+  border-color: var(--border-glow);
+  transform: translateY(-2px);
+}
+.summary-icon {
+  width: 48px; height: 48px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  flex-shrink: 0;
+}
+.summary-icon.cyan { background: rgba(0,194,255,0.12); color: var(--accent-cyan); }
+.summary-icon.teal { background: rgba(0,229,160,0.12); color: var(--accent-teal); }
+.summary-icon.orange { background: rgba(245,158,11,0.12); color: var(--accent-orange); }
+.summary-icon.red { background: rgba(239,68,68,0.12); color: var(--accent-red); }
+
+.summary-info { flex: 1; }
+.summary-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+.summary-value {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--text-bright);
+  line-height: 1;
+}
+.summary-change {
+  font-size: 12px;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.summary-change.up { color: var(--green); }
+.summary-change.down { color: var(--red); }
+
+/* ===== Grid Layout ===== */
+.grid-2-1 {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 20px;
+}
+.grid-1-2 {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 20px;
+}
+.grid-equal {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+/* ===== Panel ===== */
+.panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  backdrop-filter: blur(20px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-color);
+}
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.panel-title .dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--accent-cyan);
+}
+.panel-body {
+  padding: 16px 20px;
+  flex: 1;
+}
+
+/* ===== Server Status Grid ===== */
+.server-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.server-node {
+  background: rgba(255,255,255,0.02);
+  border: 1px solid rgba(255,255,255,0.05);
+  border-radius: 12px;
+  padding: 14px;
+  transition: all 0.3s ease;
+  position: relative;
+}
+.server-node:hover {
+  background: rgba(0,194,255,0.05);
+  border-color: var(--border-glow);
+  transform: translateY(-1px);
+}
+.server-node-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.server-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.server-status-indicator {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+}
+.server-status-indicator.online { background: var(--green); box-shadow: 0 0 8px rgba(0,229,160,0.5); }
+.server-status-indicator.warning { background: var(--yellow); box-shadow: 0 0 8px rgba(245,158,11,0.5); }
+.server-status-indicator.offline { background: var(--red); box-shadow: 0 0 8px rgba(239,68,68,0.5); }
+
+.server-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.metric-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.metric-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.metric-value {
+  font-family: 'Rajdhani', monospace;
+  font-size: 13px;
+  font-weight: 600;
+}
+.metric-bar-wrap {
+  flex: 1;
+  height: 4px;
+  background: rgba(255,255,255,0.06);
+  border-radius: 2px;
+  margin: 0 10px;
+  overflow: hidden;
+}
+.metric-bar {
+  height: 100%;
+  border-radius: 2px;
+  transition: width 0.8s ease;
+}
+
+/* ===== Charts ===== */
+.chart-container {
+  position: relative;
+  width: 100%;
+  height: 220px;
+}
+.chart-container.tall { height: 320px; }
+
+/* ===== Alert List ===== */
+.alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 480px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0,194,255,0.2) transparent;
+}
+.alert-list::-webkit-scrollbar { width: 4px; }
+.alert-list::-webkit-scrollbar-track { background: transparent; }
+.alert-list::-webkit-scrollbar-thumb { background: rgba(0,194,255,0.2); border-radius: 2px; }
+
+.alert-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  background: rgba(255,255,255,0.02);
+  border: 1px solid rgba(255,255,255,0.04);
+  border-radius: 10px;
+  transition: all 0.3s ease;
+  animation: slideInRight 0.4s ease;
+}
+@keyframes slideInRight {
+  from { transform: translateX(20px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.alert-item:hover { background: rgba(255,255,255,0.04); }
+.alert-item.critical { border-left: 3px solid var(--red); }
+.alert-item.warning { border-left: 3px solid var(--yellow); }
+.alert-item.info { border-left: 3px solid var(--accent-cyan); }
+
+.alert-icon {
+  width: 32px; height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+.alert-icon.critical { background: rgba(239,68,68,0.15); color: var(--red); }
+.alert-icon.warning { background: rgba(245,158,11,0.15); color: var(--yellow); }
+.alert-icon.info { background: rgba(0,194,255,0.15); color: var(--accent-cyan); }
+
+.alert-content { flex: 1; min-width: 0; }
+.alert-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.alert-title-text {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.alert-time {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-family: 'Rajdhani', monospace;
+}
+.alert-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.alert-tag {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
+}
+.alert-tag.critical { background: rgba(239,68,68,0.15); color: var(--red); }
+.alert-tag.warning { background: rgba(245,158,11,0.15); color: var(--yellow); }
+.alert-tag.info { background: rgba(0,194,255,0.15); color: var(--accent-cyan); }
+
+/* ===== Heatmap ===== */
+.heatmap-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.heatmap-grid {
+  display: grid;
+  grid-template-columns: 80px repeat(24, 1fr);
+  gap: 3px;
+}
+.heatmap-label {
+  display: flex;
+  align-items: center;
+  font-size: 11px;
+  color: var(--text-secondary);
+  padding-right: 8px;
+  justify-content: flex-end;
+}
+.heatmap-cell {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  transition: all 0.3s ease;
+  cursor: pointer;
+  position: relative;
+  min-height: 18px;
+}
+.heatmap-cell:hover {
+  transform: scale(1.3);
+  z-index: 10;
+  box-shadow: 0 0 12px rgba(0,0,0,0.5);
+}
+.heatmap-header {
+  display: flex;
+}
+.heatmap-h-label {
+  flex: 1;
+  text-align: center;
+  font-size: 10px;
+  color: var(--text-secondary);
+  font-family: 'Rajdhani', monospace;
+}
+.heatmap-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.heatmap-legend-bar {
+  display: flex;
+  gap: 2px;
+}
+.heatmap-legend-item {
+  width: 16px; height: 12px;
+  border-radius: 2px;
+}
+
+/* ===== Tooltip ===== */
+.tooltip-box {
+  position: fixed;
+  background: rgba(17,22,56,0.95);
+  border: 1px solid var(--border-glow);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text-bright);
+  pointer-events: none;
+  z-index: 1000;
+  display: none;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+}
+
+/* ===== Mini sparklines ===== */
+.spark-svg { display: block; }
+
+/* ===== Responsive ===== */
+@media (max-width: 1400px) {
+  .server-grid { grid-template-columns: repeat(2, 1fr); }
+  .grid-2-1, .grid-1-2 { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  .summary-strip { grid-template-columns: repeat(2, 1fr); }
+  .grid-equal { grid-template-columns: 1fr; }
+  .server-grid { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+  .main-content { margin-left: 0; }
+}
+
+/* ===== Notification bell ===== */
+.notif-bell {
+  position: relative;
+}
+.notif-count {
+  position: absolute;
+  top: -4px; right: -4px;
+  width: 16px; height: 16px;
+  background: var(--red);
+  border-radius: 50%;
+  font-size: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  font-weight: 700;
+}
+</style>
+</head>
+<body>
+
+<!-- Animated Background -->
+<div class="bg-animation">
+  <div class="grid-lines"></div>
+  <div class="bg-particles" id="particles"></div>
+</div>
+
+<!-- Tooltip -->
+<div class="tooltip-box" id="tooltip"></div>
+
+<!-- Dashboard -->
+<div class="dashboard">
+  <!-- Sidebar -->
+  <nav class="sidebar">
+    <div class="sidebar-logo">
+      <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4V4zm2 2v12h12V6H6zm2 2h3v3H8V8zm5 0h3v3h-3V8zm-5 5h3v3H8v-3zm5 0h3v3h-3v-3z"/></svg>
+    </div>
+    <div class="sidebar-nav">
+      <button class="sidebar-btn active" title="总览">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
+      </button>
+      <button class="sidebar-btn" title="服务器">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 13H4c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-2c0-1.1-.9-2-2-2zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>
+      </button>
+      <button class="sidebar-btn" title="网络">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+      </button>
+      <button class="sidebar-btn" title="告警">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L1 21h22L12 2zm0 3.99L19.53 19H4.47L12 5.99zM11 16h2v2h-2v-2zm0-6h2v4h-2v-4z"/></svg>
+      </button>
+      <button class="sidebar-btn" title="日志">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zM6 20V4h7v5h5v11H6z"/></svg>
+      </button>
+    </div>
+    <div class="sidebar-bottom">
+      <button class="sidebar-btn" title="设置">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Main -->
+  <main class="main-content">
+    <!-- Header -->
+    <header class="dash-header">
+      <div class="dash-title">
+        <h1>服务器监控中心</h1>
+        <span class="badge">LIVE</span>
+      </div>
+      <div class="header-right">
+        <div>
+          <div class="header-time" id="headerTime">--:--:--</div>
+          <div class="header-date" id="headerDate">----/--/--</div>
+        </div>
+        <div class="header-status">
+          <span class="status-dot"></span>
+          系统正常
+        </div>
+        <button class="sidebar-btn notif-bell" title="通知">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+          <span class="notif-count" id="notifCount">3</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Summary -->
+    <section class="summary-strip">
+      <div class="summary-card">
+        <div class="summary-icon cyan">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M20 13H4c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-2c0-1.1-.9-2-2-2zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>
+        </div>
+        <div class="summary-info">
+          <div class="summary-label">服务器总数</div>
+          <div class="summary-value" id="totalServers">12</div>
+          <div class="summary-change up">▲ 全部在线</div>
+        </div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-icon teal">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+        </div>
+        <div class="summary-info">
+          <div class="summary-label">平均可用率</div>
+          <div class="summary-value" id="avgUptime">99.7%</div>
+          <div class="summary-change up">▲ +0.2%</div>
+        </div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-icon orange">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
+        </div>
+        <div class="summary-info">
+          <div class="summary-label">活跃告警</div>
+          <div class="summary-value" id="activeAlerts">3</div>
+          <div class="summary-change down">▼ 需要关注</div>
+        </div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-icon red">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
+        </div>
+        <div class="summary-info">
+          <div class="summary-label">平均响应</div>
+          <div class="summary-value" id="avgResponse">42ms</div>
+          <div class="summary-change up">▲ 正常范围</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 1: Server Status + Alerts -->
+    <section class="grid-2-1">
+      <!-- Server Nodes -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span class="dot"></span>
+            服务器集群状态
+          </div>
+          <span style="font-size:12px;color:var(--text-secondary)">实时刷新 · 5s</span>
+        </div>
+        <div class="panel-body">
+          <div class="server-grid" id="serverGrid"></div>
+        </div>
+      </div>
+
+      <!-- Alerts -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span class="dot" style="background:var(--accent-orange)"></span>
+            告警信息
+          </div>
+          <span style="font-size:12px;color:var(--text-secondary)" id="alertCount">3 条告警</span>
+        </div>
+        <div class="panel-body">
+          <div class="alert-list" id="alertList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 2: CPU Chart + Memory Chart -->
+    <section class="grid-equal">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span class="dot" style="background:var(--accent-cyan)"></span>
+            CPU 使用率趋势
+          </div>
+          <span style="font-size:12px;color:var(--text-secondary)">最近 60 秒</span>
+        </div>
+        <div class="panel-body">
+          <div class="chart-container">
+            <canvas id="cpuChart"></canvas>
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span class="dot" style="background:var(--accent-teal)"></span>
+            内存使用率趋势
+          </div>
+          <span style="font-size:12px;color:var(--text-secondary)">最近 60 秒</span>
+        </div>
+        <div class="panel-body">
+          <div class="chart-container">
+            <canvas id="memChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 3: Response Time Heatmap -->
+    <section>
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span class="dot" style="background:var(--accent-purple)"></span>
+            API 响应时间热力图
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <span style="font-size:12px;color:var(--text-secondary)">最近 7 天</span>
+            <div class="heatmap-legend">
+              <span>快</span>
+              <div class="heatmap-legend-bar" id="heatmapLegend"></div>
+              <span>慢</span>
+            </div>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="heatmap-wrapper">
+            <div class="heatmap-grid" id="heatmapGrid"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+// ============================================
+// Data & Configuration
+// ============================================
+const SERVERS = [
+  { name: 'Web-Prod-01', ip: '10.0.1.11', cpu: 45, mem: 62, disk: 48, net: '1.2Gbps' },
+  { name: 'Web-Prod-02', ip: '10.0.1.12', cpu: 38, mem: 55, disk: 42, net: '980Mbps' },
+  { name: 'API-Node-01', ip: '10.0.2.21', cpu: 72, mem: 78, disk: 65, net: '2.1Gbps' },
+  { name: 'API-Node-02', ip: '10.0.2.22', cpu: 65, mem: 70, disk: 51, net: '1.8Gbps' },
+  { name: 'DB-Master',   ip: '10.0.3.31', cpu: 58, mem: 82, disk: 71, net: '3.2Gbps' },
+  { name: 'DB-Slave-01', ip: '10.0.3.32', cpu: 42, mem: 68, disk: 69, net: '2.8Gbps' },
+  { name: 'Cache-Redis', ip: '10.0.4.41', cpu: 25, mem: 88, disk: 30, net: '4.5Gbps' },
+  { name: 'MQ-Kafka-01', ip: '10.0.5.51', cpu: 55, mem: 60, disk: 44, net: '1.5Gbps' },
+  { name: 'CDN-Edge-01', ip: '10.0.6.61', cpu: 30, mem: 35, disk: 22, net: '5.0Gbps' },
+  { name: 'Monitor-SRV', ip: '10.0.7.71', cpu: 48, mem: 52, disk: 38, net: '500Mbps' },
+  { name: 'Build-Jenkins',ip:'10.0.8.81', cpu: 80, mem: 75, disk: 60, net: '800Mbps' },
+  { name: 'Log-ES-01',   ip: '10.0.9.91', cpu: 60, mem: 85, disk: 72, net: '1.1Gbps' },
+];
+
+const ALERT_TEMPLATES = [
+  { level: 'critical', title: 'CPU 使用率超过 90%', desc: 'DB-Master 节点 CPU 持续高负载，持续时间超过 10 分钟', tag: '性能' },
+  { level: 'critical', title: '内存不足告警', desc: 'Cache-Redis 节点内存使用率达到 92%，存在 OOM 风险', tag: '内存' },
+  { level: 'warning', title: '磁盘空间不足', desc: 'Log-ES-01 数据盘使用率达到 85%，预计 3 天后满', tag: '存储' },
+  { level: 'warning', title: '响应时间上升', desc: 'API-Node-01 平均响应时间从 50ms 上升至 200ms', tag: '性能' },
+  { level: 'warning', title: '网络流量异常', desc: 'CDN-Edge-01 出站流量突增至正常值的 3 倍', tag: '网络' },
+  { level: 'info', title: '服务自动扩容', desc: 'Web 集群已自动扩容 2 个实例，当前实例数: 5', tag: '自动扩缩' },
+  { level: 'info', title: 'SSL 证书即将到期', desc: '*.example.com 证书将于 15 天后到期，请及时续签', tag: '安全' },
+  { level: 'critical', title: '数据库连接池耗尽', desc: 'DB-Master 连接池达到上限 500，部分请求被拒绝', tag: '数据库' },
+  { level: 'warning', title: '日志写入延迟', desc: 'Log-ES-01 写入延迟超过 5s，索引性能下降', tag: '日志' },
+  { level: 'info', title: '定时备份完成', desc: '全量数据库备份已完成，大小 23.5GB，耗时 12 分钟', tag: '备份' },
+  { level: 'critical', title: '服务健康检查失败', desc: 'MQ-Kafka-01 连续 3 次健康检查失败，已自动重启', tag: '可用性' },
+  { level: 'warning', title: 'IP 黑名单触发', desc: '检测到来自 192.168.x.x 的大量异常请求，已临时封禁', tag: '安全' },
+];
+
+const SERVICES = [
+  '/api/users', '/api/orders', '/api/products', '/api/auth',
+  '/api/search', '/api/payments', '/api/notifications', '/api/analytics'
+];
+
+// ============================================
+// Utility Functions
+// ============================================
+function rand(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+function randFloat(min, max) { return Math.random() * (max - min) + min; }
+function pick(arr) { return arr[rand(0, arr.length - 1)]; }
+function pad(n) { return String(n).padStart(2, '0'); }
+
+function getBarColor(val) {
+  if (val < 50) return 'var(--accent-teal)';
+  if (val < 75) return 'var(--accent-orange)';
+  return 'var(--accent-red)';
+}
+
+function getStatus(cpu, mem) {
+  if (cpu > 90 || mem > 90) return 'warning';
+  return 'online';
+}
+
+function nowStr() {
+  const d = new Date();
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function timeAgo(seconds) {
+  if (seconds < 60) return `${seconds}s 前`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m 前`;
+  return `${Math.floor(seconds / 3600)}h 前`;
+}
+
+// ============================================
+// Clock
+// ============================================
+function updateClock() {
+  const d = new Date();
+  const weekDays = ['星期日','星期一','星期二','星期三','星期四','星期五','星期六'];
+  document.getElementById('headerTime').textContent =
+    `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  document.getElementById('headerDate').textContent =
+    `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${weekDays[d.getDay()]}`;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ============================================
+// Background Particles
+// ============================================
+function createParticles() {
+  const container = document.getElementById('particles');
+  for (let i = 0; i < 30; i++) {
+    const p = document.createElement('div');
+    p.className = 'bg-particle';
+    const size = rand(1, 3);
+    const colors = ['rgba(0,194,255,0.4)', 'rgba(0,229,160,0.3)', 'rgba(139,92,246,0.3)'];
+    p.style.cssText = `
+      width:${size}px; height:${size}px;
+      left:${rand(0,100)}%;
+      background:${pick(colors)};
+      animation-duration:${rand(10,25)}s;
+      animation-delay:${rand(0,15)}s;
+    `;
+    container.appendChild(p);
+  }
+}
+createParticles();
+
+// ============================================
+// Server Grid
+// ============================================
+function renderServers() {
+  const grid = document.getElementById('serverGrid');
+  grid.innerHTML = '';
+  SERVERS.forEach((srv, idx) => {
+    // Simulate metric changes
+    srv.cpu = Math.min(99, Math.max(5, srv.cpu + rand(-5, 5)));
+    srv.mem = Math.min(99, Math.max(10, srv.mem + rand(-3, 3)));
+    srv.disk = Math.min(99, Math.max(10, srv.disk + rand(-1, 1)));
+
+    const status = getStatus(srv.cpu, srv.mem);
+    const node = document.createElement('div');
+    node.className = 'server-node';
+    node.innerHTML = `
+      <div class="server-node-header">
+        <span class="server-name">${srv.name}</span>
+        <span class="server-status-indicator ${status}"></span>
+      </div>
+      <div class="server-metrics">
+        <div class="metric-row">
+          <span class="metric-label">CPU</span>
+          <div class="metric-bar-wrap"><div class="metric-bar" style="width:${srv.cpu}%;background:${getBarColor(srv.cpu)}"></div></div>
+          <span class="metric-value" style="color:${getBarColor(srv.cpu)}">${srv.cpu}%</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-label">MEM</span>
+          <div class="metric-bar-wrap"><div class="metric-bar" style="width:${srv.mem}%;background:${getBarColor(srv.mem)}"></div></div>
+          <span class="metric-value" style="color:${getBarColor(srv.mem)}">${srv.mem}%</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-label">DISK</span>
+          <div class="metric-bar-wrap"><div class="metric-bar" style="width:${srv.disk}%;background:${getBarColor(srv.disk)}"></div></div>
+          <span class="metric-value" style="color:${getBarColor(srv.disk)}">${srv.disk}%</span>
+        </div>
+        <div class="metric-row" style="margin-top:2px;">
+          <span class="metric-label" style="color:var(--text-secondary);font-size:10px">${srv.ip}</span>
+          <span class="metric-value" style="color:var(--accent-cyan);font-size:11px">${srv.net}</span>
+        </div>
+      </div>
+    `;
+    grid.appendChild(node);
+  });
+}
+renderServers();
+setInterval(renderServers, 5000);
+
+// ============================================
+// Alerts
+// ============================================
+let alerts = [];
+function generateAlerts() {
+  const count = rand(3, 6);
+  alerts = [];
+  for (let i = 0; i < count; i++) {
+    const tmpl = pick(ALERT_TEMPLATES);
+    alerts.push({
+      ...tmpl,
+      time: rand(10, 7200),
+      id: Date.now() + i
+    });
+  }
+  alerts.sort((a, b) => a.time - b.time);
+}
+
+function renderAlerts() {
+  const list = document.getElementById('alertList');
+  list.innerHTML = '';
+  alerts.forEach((a, idx) => {
+    const item = document.createElement('div');
+    item.className = `alert-item ${a.level}`;
+    const iconSvg = a.level === 'critical'
+      ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>'
+      : a.level === 'warning'
+      ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>'
+      : '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>';
+    item.innerHTML = `
+      <div class="alert-icon ${a.level}">${iconSvg}</div>
+      <div class="alert-content">
+        <div class="alert-title-row">
+          <span class="alert-title-text">${a.title}</span>
+          <span class="alert-time">${timeAgo(a.time)}</span>
+        </div>
+        <div class="alert-desc">${a.desc}</div>
+        <span class="alert-tag ${a.level}">${a.tag}</span>
+      </div>
+    `;
+    list.appendChild(item);
+  });
+  const critCount = alerts.filter(a => a.level === 'critical').length;
+  document.getElementById('alertCount').textContent = `${alerts.length} 条告警`;
+  document.getElementById('activeAlerts').textContent = critCount;
+  document.getElementById('notifCount').textContent = critCount;
+}
+generateAlerts();
+renderAlerts();
+setInterval(() => {
+  generateAlerts();
+  renderAlerts();
+}, 15000);
+
+// ============================================
+// Charts - CPU & Memory
+// ============================================
+function createChartData(labels, datasets) {
+  return { labels, datasets };
+}
+
+const MAX_POINTS = 60;
+const cpuData = [];
+const memData = [];
+const labels = [];
+
+for (let i = MAX_POINTS; i > 0; i--) {
+  labels.push(`-${i}s`);
+  cpuData.push(rand(30, 75));
+  memData.push(rand(40, 80));
+}
+
+const chartOptions = (yMax, color, gradientId) => ({
+  responsive: true,
+  maintainAspectRatio: false,
+  animation: { duration: 400, easing: 'easeInOutQuart' },
+  interaction: { mode: 'index', intersect: false },
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      backgroundColor: 'rgba(17,22,56,0.95)',
+      borderColor: 'rgba(0,194,255,0.3)',
+      borderWidth: 1,
+      titleFont: { family: 'Rajdhani', size: 13 },
+      bodyFont: { family: 'Rajdhani', size: 14 },
+      padding: 10,
+      cornerRadius: 8,
+      callbacks: {
+        label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y}%`
+      }
+    }
+  },
+  scales: {
+    x: {
+      grid: { color: 'rgba(255,255,255,0.03)', drawBorder: false },
+      ticks: {
+        color: 'rgba(136,146,176,0.6)',
+        font: { family: 'Rajdhani', size: 10 },
+        maxTicksLimit: 10
+      }
+    },
+    y: {
+      min: 0, max: yMax,
+      grid: { color: 'rgba(255,255,255,0.03)', drawBorder: false },
+      ticks: {
+        color: 'rgba(136,146,176,0.6)',
+        font: { family: 'Rajdhani', size: 11 },
+        callback: v => v + '%'
+      }
+    }
+  },
+  elements: {
+    point: { radius: 0, hoverRadius: 4 },
+    line: { tension: 0.4, borderWidth: 2 }
+  }
+});
+
+function makeGradient(ctx, color1, color2) {
+  const g = ctx.createLinearGradient(0, 0, 0, 220);
+  g.addColorStop(0, color1);
+  g.addColorStop(1, color2);
+  return g;
+}
+
+const cpuCtx = document.getElementById('cpuChart').getContext('2d');
+const cpuChart = new Chart(cpuCtx, {
+  type: 'line',
+  data: {
+    labels,
+    datasets: [{
+      label: 'CPU',
+      data: cpuData,
+      borderColor: '#00c2ff',
+      backgroundColor: makeGradient(cpuCtx, 'rgba(0,194,255,0.2)', 'rgba(0,194,255,0)'),
+      fill: true,
+    }]
+  },
+  options: chartOptions(100, '#00c2ff', 'cpuGrad')
+});
+
+const memCtx = document.getElementById('memChart').getContext('2d');
+const memChart = new Chart(memCtx, {
+  type: 'line',
+  data: {
+    labels: [...labels],
+    datasets: [{
+      label: '内存',
+      data: memData,
+      borderColor: '#00e5a0',
+      backgroundColor: makeGradient(memCtx, 'rgba(0,229,160,0.2)', 'rgba(0,229,160,0)'),
+      fill: true,
+    }]
+  },
+  options: chartOptions(100, '#00e5a0', 'memGrad')
+});
+
+// Update charts
+setInterval(() => {
+  const newCpu = Math.max(5, Math.min(95, cpuData[cpuData.length-1] + rand(-8, 8)));
+  const newMem = Math.max(10, Math.min(98, memData[memData.length-1] + rand(-5, 5)));
+
+  cpuData.push(newCpu);
+  cpuData.shift();
+  memData.push(newMem);
+  memData.shift();
+
+  // Rotate labels
+  cpuChart.data.labels.push('');
+  cpuChart.data.labels.shift();
+  memChart.data.labels.push('');
+  memChart.data.labels.shift();
+
+  cpuChart.update('none');
+  memChart.update('none');
+}, 1000);
+
+// ============================================
+// Heatmap
+// ============================================
+const DAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+function getHeatColor(val) {
+  // val: 0-1, 0=fast, 1=slow
+  if (val < 0.15) return '#0d2818'; // very fast - dark green
+  if (val < 0.3) return '#145a32';
+  if (val < 0.45) return '#1e8449';
+  if (val < 0.55) return '#f4d03f'; // moderate
+  if (val < 0.7)  return '#e67e22';
+  if (val < 0.85) return '#cb4335';
+  return '#922b21'; // very slow - dark red
+}
+
+function generateHeatmapData() {
+  const data = [];
+  // 7 days x 24 hours
+  const now = new Date();
+  for (let d = 6; d >= 0; d--) {
+    const row = [];
+    for (let h = 0; h < 24; h++) {
+      // Simulate realistic pattern: lower at night, spikes during business hours
+      const isWeekend = ((now.getDay() - d + 7) % 7) === 0 || ((now.getDay() - d + 7) % 7) === 6;
+      let base;
+      if (h < 6) base = randFloat(0.05, 0.15);
+      else if (h < 9) base = randFloat(0.2, 0.4);
+      else if (h < 12) base = isWeekend ? randFloat(0.1, 0.3) : randFloat(0.3, 0.7);
+      else if (h < 14) base = isWeekend ? randFloat(0.1, 0.25) : randFloat(0.4, 0.8);
+      else if (h < 18) base = isWeekend ? randFloat(0.15, 0.35) : randFloat(0.35, 0.65);
+      else if (h < 21) base = randFloat(0.15, 0.35);
+      else base = randFloat(0.05, 0.2);
+
+      // Add some random spikes
+      if (Math.random() < 0.08) base = Math.min(1, base + randFloat(0.3, 0.5));
+
+      row.push(Math.min(1, Math.max(0, base)));
+    }
+    data.push(row);
+  }
+  return data;
+}
+
+function renderHeatmap() {
+  const grid = document.getElementById('heatmapGrid');
+  grid.innerHTML = '';
+
+  // Header row
+  const emptyCorner = document.createElement('div');
+  grid.appendChild(emptyCorner);
+  for (let h = 0; h < 24; h++) {
+    const lbl = document.createElement('div');
+    lbl.className = 'heatmap-h-label';
+    lbl.textContent = `${pad(h)}`;
+    grid.appendChild(lbl);
+  }
+
+  const data = generateHeatmapData();
+  const tooltip = document.getElementById('tooltip');
+
+  for (let d = 0; d < 7; d++) {
+    const dayLabel = document.createElement('div');
+    dayLabel.className = 'heatmap-label';
+    dayLabel.textContent = DAY_NAMES[d];
+    grid.appendChild(dayLabel);
+
+    for (let h = 0; h < 24; h++) {
+      const cell = document.createElement('div');
+      cell.className = 'heatmap-cell';
+      const val = data[d][h];
+      cell.style.background = getHeatColor(val);
+      const respMs = Math.round(20 + val * 480); // 20ms - 500ms
+
+      cell.addEventListener('mouseenter', (e) => {
+        tooltip.style.display = 'block';
+        tooltip.innerHTML = `
+          <div style="font-weight:600;margin-bottom:4px">${DAY_NAMES[d]} ${pad(h)}:00 - ${pad(h+1)}:00</div>
+          <div>平均响应: <span style="color:${val > 0.7 ? 'var(--accent-red)' : val > 0.4 ? 'var(--accent-orange)' : 'var(--accent-teal)'}">${respMs}ms</span></div>
+          <div>请求量: ${rand(500, 5000)} 次</div>
+          <div>错误率: ${(val * 2.5).toFixed(1)}%</div>
+        `;
+      });
+      cell.addEventListener('mousemove', (e) => {
+        tooltip.style.left = (e.clientX + 12) + 'px';
+        tooltip.style.top = (e.clientY - 10) + 'px';
+      });
+      cell.addEventListener('mouseleave', () => {
+        tooltip.style.display = 'none';
+      });
+
+      grid.appendChild(cell);
+    }
+  }
+
+  // Update average response
+  const avgResp = Math.round(30 + Math.random() * 30);
+  document.getElementById('avgResponse').textContent = avgResp + 'ms';
+}
+
+function renderHeatmapLegend() {
+  const bar = document.getElementById('heatmapLegend');
+  bar.innerHTML = '';
+  const steps = [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95];
+  steps.forEach(val => {
+    const item = document.createElement('div');
+    item.className = 'heatmap-legend-item';
+    item.style.background = getHeatColor(val);
+    bar.appendChild(item);
+  });
+}
+
+renderHeatmapLegend();
+renderHeatmap();
+setInterval(renderHeatmap, 30000);
+
+// ============================================
+// Summary Card Animations
+// ============================================
+setInterval(() => {
+  const uptime = (99 + Math.random() * 0.9).toFixed(1);
+  document.getElementById('avgUptime').textContent = uptime + '%';
+}, 8000);
+
+</script>
+</body>
+</html>

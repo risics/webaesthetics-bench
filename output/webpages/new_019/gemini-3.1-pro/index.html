@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>项目甘特图里程碑管理</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Day.js for date manipulation -->
+    <script src="https://cdn.jsdelivr.net/npm/dayjs@1/dayjs.min.js"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f3f4f6;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Gantt Chart specific styles */
+        .gantt-scroll {
+            overflow-x: auto;
+            overflow-y: auto;
+        }
+
+        .gantt-sidebar {
+            width: 320px;
+            flex-shrink: 0;
+            border-right: 1px solid #e5e7eb;
+            background: white;
+            position: sticky;
+            left: 0;
+            z-index: 20;
+        }
+
+        .gantt-timeline {
+            flex-grow: 1;
+            position: relative;
+            min-width: 800px;
+        }
+
+        .gantt-grid-line {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            border-left: 1px dashed #e5e7eb;
+            z-index: 0;
+        }
+
+        .gantt-bar {
+            position: absolute;
+            height: 28px;
+            border-radius: 6px;
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            color: white;
+            font-size: 0.75rem;
+            font-weight: 600;
+            overflow: hidden;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+
+        .gantt-bar:hover {
+            filter: brightness(1.05);
+            transform: translateY(-1px);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.15);
+            z-index: 15;
+        }
+
+        .progress-fill {
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            background-color: rgba(0, 0, 0, 0.25);
+            border-radius: 6px 0 0 6px;
+            z-index: 1;
+        }
+
+        .status-completed { background-color: #10b981; } /* Emerald */
+        .status-in-progress { background-color: #3b82f6; } /* Blue */
+        .status-pending { background-color: #f59e0b; } /* Amber */
+
+        /* Modal transitions */
+        .fade-enter-active, .fade-leave-active {
+            transition: opacity 0.2s ease;
+        }
+        .fade-enter-from, .fade-leave-to {
+            opacity: 0;
+        }
+        .modal-enter-active, .modal-leave-active {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .modal-enter-from, .modal-leave-to {
+            opacity: 0;
+            transform: scale(0.95) translateY(-10px);
+        }
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8;
+        }
+    </style>
+</head>
+<body>
+    <div id="app" class="flex flex-col h-full p-4 lg:p-6 mx-auto w-full max-w-[1600px]">
+        <div class="flex flex-col h-full bg-white rounded-xl shadow-lg border border-gray-200 overflow-hidden relative">
+
+            <!-- Header -->
+            <header class="bg-white border-b border-gray-200 px-6 py-4 flex flex-col md:flex-row justify-between items-center gap-4 z-30 shadow-sm relative">
+                <div>
+                    <h1 class="text-2xl font-bold text-gray-800 flex items-center gap-3">
+                        <div class="bg-blue-100 text-blue-600 p-2 rounded-lg">
+                            <i class="fa-solid fa-layer-group"></i>
+                        </div>
+                        里程碑管理
+                    </h1>
+                    <p class="text-sm text-gray-500 mt-1 ml-11">项目进度监控与时间轴可视化</p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3 w-full md:w-auto">
+                    <div class="relative flex-grow md:flex-grow-0">
+                        <i class="fa-solid fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
+                        <input v-model="searchQuery" type="text" placeholder="搜索里程碑..."
+                               class="pl-9 pr-4 py-2 w-full md:w-64 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-sm">
+                    </div>
+                    <select v-model="filterStatus"
+                            class="border border-gray-300 rounded-lg py-2 px-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white cursor-pointer text-sm">
+                        <option value="all">所有状态</option>
+                        <option value="pending">待开始</option>
+                        <option value="in-progress">进行中</option>
+                        <option value="completed">已完成</option>
+                    </select>
+                    <button @click="openAddModal"
+                            class="bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 shadow-sm whitespace-nowrap ml-auto md:ml-0">
+                        <i class="fa-solid fa-plus"></i> 新增里程碑
+                    </button>
+                </div>
+            </header>
+
+            <!-- Main Content Area -->
+            <div class="flex-grow flex flex-col overflow-hidden relative bg-white">
+                <div class="flex-grow overflow-auto gantt-scroll flex flex-col relative">
+
+                    <!-- Table Header (Sticky) -->
+                    <div class="flex sticky top-0 z-40 bg-gray-50 border-b border-gray-200 shadow-sm min-w-max">
+                        <!-- Sidebar Header -->
+                        <div class="gantt-sidebar px-4 py-3 font-semibold text-gray-700 text-sm flex items-center shadow-[4px_0_8px_rgba(0,0,0,0.03)] box-border">
+                            <div class="w-1/2">里程碑名称</div>
+                            <div class="w-1/4 text-center">状态</div>
+                            <div class="w-1/4 text-center">进度</div>
+                        </div>
+                        <!-- Timeline Header (Months) -->
+                        <div class="gantt-timeline h-12 flex relative bg-gray-50">
+                            <div v-for="month in timelineMonths" :key="month.label"
+                                 class="absolute h-full flex items-center justify-center border-l border-gray-200 text-xs font-bold text-gray-600 tracking-wide"
+                                 :style="{ left: month.left + '%', width: month.width + '%' }">
+                                {{ month.label }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Gantt Body -->
+                    <div class="flex-grow relative flex flex-col min-w-max">
+                        <!-- Vertical Grid Lines -->
+                        <div class="absolute inset-0 flex" style="pointer-events: none;">
+                            <div class="gantt-sidebar border-r-0 bg-transparent"></div>
+                            <div class="gantt-timeline relative">
+                                <div v-for="line in gridLines" :key="line"
+                                     class="gantt-grid-line"
+                                     :style="{ left: line + '%' }"></div>
+                            </div>
+                        </div>
+
+                        <!-- Empty State -->
+                        <div v-if="filteredMilestones.length === 0" class="flex-grow flex items-center justify-center flex-col text-gray-500 py-20 z-10 sticky left-0 right-0 w-full">
+                            <div class="bg-gray-50 p-6 rounded-full mb-4">
+                                <i class="fa-solid fa-folder-open text-4xl text-gray-400"></i>
+                            </div>
+                            <p class="text-lg font-medium text-gray-600">没有找到相关的里程碑</p>
+                            <p class="text-sm text-gray-400 mt-1">尝试调整搜索或筛选条件，或者创建一个新里程碑</p>
+                            <button @click="openAddModal" class="mt-6 px-6 py-2 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors shadow-sm text-sm font-medium">
+                                创建里程碑
+                            </button>
+                        </div>
+
+                        <!-- Milestone Rows -->
+                        <div v-for="(milestone, index) in filteredMilestones" :key="milestone.id"
+                             class="flex gantt-row border-b border-gray-100 hover:bg-blue-50/30 transition-colors z-10 group relative"
+                             :class="{'bg-gray-50/40': index % 2 === 0}">
+
+                            <!-- Sidebar List Cell -->
+                            <div class="gantt-sidebar px-4 py-3 flex items-center gap-2 bg-inherit shadow-[4px_0_8px_rgba(0,0,0,0.02)] group-hover:shadow-[4px_0_8px_rgba(0,0,0,0.05)] transition-shadow box-border">
+                                <div class="w-1/2 flex items-center gap-2 pr-2">
+                                    <div class="w-2 h-2 rounded-full flex-shrink-0" :class="getStatusDotClass(milestone.status)"></div>
+                                    <div class="truncate font-medium text-gray-800 text-sm" :title="milestone.title">
+                                        {{ milestone.title }}
+                                    </div>
+                                </div>
+                                <div class="w-1/4 flex justify-center">
+                                    <span class="text-[10px] px-2 py-1 rounded-md font-medium border" :class="getStatusBadgeClass(milestone.status)">
+                                        {{ getStatusText(milestone.status) }}
+                                    </span>
+                                </div>
+                                <div class="w-1/4 flex justify-center items-center">
+                                    <span class="text-xs font-bold text-gray-700">{{ milestone.progress }}%</span>
+                                </div>
+
+                                <!-- Floating Actions -->
+                                <div class="absolute right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-white/95 backdrop-blur-sm p-1 rounded-lg shadow border border-gray-100">
+                                    <button @click="editMilestone(milestone)" class="text-blue-500 hover:text-blue-700 w-7 h-7 flex items-center justify-center rounded hover:bg-blue-50 transition-colors" title="编辑">
+                                        <i class="fa-solid fa-pen-to-square text-xs"></i>
+                                    </button>
+                                    <button @click="deleteMilestone(milestone.id)" class="text-red-500 hover:text-red-700 w-7 h-7 flex items-center justify-center rounded hover:bg-red-50 transition-colors" title="删除">
+                                        <i class="fa-solid fa-trash-can text-xs"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Gantt Timeline Cell -->
+                            <div class="gantt-timeline h-14 relative border-l border-transparent">
+                                <div class="gantt-bar"
+                                     :class="getStatusClass(milestone.status)"
+                                     :style="getBarStyles(milestone)"
+                                     @click="editMilestone(milestone)">
+
+                                    <!-- Progress fill indicator -->
+                                    <div class="progress-fill" :style="{ width: milestone.progress + '%' }"></div>
+
+                                    <div class="relative z-10 px-3 truncate w-full drop-shadow-md flex justify-between items-center gap-2">
+                                        <span class="truncate">{{ milestone.title }}</span>
+                                        <span class="text-[10px] opacity-90 flex-shrink-0 font-normal">
+                                            {{ formatDateShort(milestone.startDate) }} - {{ formatDateShort(milestone.endDate) }}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Bottom padding -->
+                        <div class="h-6"></div>
+                    </div>
+                </div>
+
+                <!-- Footer Status Bar -->
+                <div class="bg-gray-50 border-t border-gray-200 px-6 py-3 text-sm text-gray-600 flex justify-between items-center z-30">
+                    <div class="font-medium">
+                        共 <span class="font-bold text-gray-900 mx-1">{{ filteredMilestones.length }}</span> 个项目里程碑
+                    </div>
+                    <div class="flex gap-5 text-xs font-medium">
+                        <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-emerald-500 shadow-sm"></span> 已完成</div>
+                        <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-blue-500 shadow-sm"></span> 进行中</div>
+                        <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-amber-500 shadow-sm"></span> 待开始</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal Overlay -->
+        <transition name="fade">
+            <div v-if="isModalOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm" @click="closeModal">
+
+                <transition name="modal" appear>
+                    <div v-if="isModalOpen" class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden transform" @click.stop>
+
+                        <!-- Modal Header -->
+                        <div class="px-6 py-5 border-b border-gray-100 flex justify-between items-center bg-white">
+                            <h3 class="text-xl font-bold text-gray-800 flex items-center gap-2">
+                                <i class="fa-solid fa-flag text-blue-500 text-lg"></i>
+                                {{ editingId ? '编辑里程碑' : '新增里程碑' }}
+                            </h3>
+                            <button @click="closeModal" class="text-gray-400 hover:text-gray-700 hover:bg-gray-100 w-8 h-8 rounded-full flex items-center justify-center transition-colors">
+                                <i class="fa-solid fa-xmark text-lg"></i>
+                            </button>
+                        </div>
+
+                        <!-- Modal Body -->
+                        <div class="p-6 space-y-5">
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1.5">里程碑名称 <span class="text-red-500">*</span></label>
+                                <input v-model="form.title" type="text"
+                                       class="w-full border border-gray-300 rounded-lg py-2.5 px-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-shadow"
+                                       placeholder="例如：系统架构设计">
+                            </div>
+
+                            <div class="flex gap-4">
+                                <div class="w-1/2">
+                                    <label class="block text-sm font-semibold text-gray-700 mb-1.5">开始日期 <span class="text-red-500">*</span></label>
+                                    <input v-model="form.startDate" type="date"
+                                           class="w-full border border-gray-300 rounded-lg py-2.5 px-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-shadow text-gray-700">
+                                </div>
+                                <div class="w-1/2">
+                                    <label class="block text-sm font-semibold text-gray-700 mb-1.5">结束日期 <span class="text-red-500">*</span></label>
+                                    <input v-model="form.endDate" type="date"
+                                           class="w-full border border-gray-300 rounded-lg py-2.5 px-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-shadow text-gray-700">
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1.5">当前状态</label>
+                                <div class="relative">
+                                    <select v-model="form.status"
+                                            class="w-full border border-gray-300 rounded-lg py-2.5 px-3 appearance-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white transition-shadow text-gray-700 cursor-pointer">
+                                        <option value="pending">待开始 (Pending)</option>
+                                        <option value="in-progress">进行中 (In Progress)</option>
+                                        <option value="completed">已完成 (Completed)</option>
+                                    </select>
+                                    <i class="fa-solid fa-chevron-down absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 pointer-events-none"></i>
+                                </div>
+                            </div>
+
+                            <div class="bg-gray-50 p-4 rounded-lg border border-gray-100">
+                                <div class="flex justify-between items-center mb-2">
+                                    <label class="block text-sm font-semibold text-gray-700">完成进度</label>
+                                    <div class="bg-white px-2 py-1 rounded text-sm font-bold text-blue-600 border border-gray-200 shadow-sm">
+                                        {{ form.progress }}%
+                                    </div>
+                                </div>
+                                <input v-model.number="form.progress" type="range" min="0" max="100"
+                                       class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600 outline-none">
+                                <div class="flex justify-between text-xs text-gray-400 mt-2 font-medium">
+                                    <span>0%</span>
+                                    <span>50%</span>
+                                    <span>100%</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Modal Footer -->
+                        <div class="px-6 py-4 border-t border-gray-100 bg-gray-50 flex justify-end gap-3">
+                            <button @click="closeModal" class="px-5 py-2.5 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors font-medium text-sm">
+                                取消
+                            </button>
+                            <button @click="saveMilestone" class="px-5 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm shadow-sm flex items-center gap-2">
+                                <i class="fa-solid fa-check"></i>
+                                保存里程碑
+                            </button>
+                        </div>
+                    </div>
+                </transition>
+            </div>
+        </transition>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, watch } = Vue;
+
+        createApp({
+            setup() {
+                // Initial Dummy Data
+                const milestones = ref([
+                    { id: 1, title: '项目立项与需求调研', startDate: dayjs().subtract(15, 'day').format('YYYY-MM-DD'), endDate: dayjs().subtract(5, 'day').format('YYYY-MM-DD'), status: 'completed', progress: 100 },
+                    { id: 2, title: 'UI/UX 视觉设计', startDate: dayjs().subtract(4, 'day').format('YYYY-MM-DD'), endDate: dayjs().add(10, 'day').format('YYYY-MM-DD'), status: 'in-progress', progress: 65 },
+                    { id: 3, title: '核心框架搭建', startDate: dayjs().subtract(2, 'day').format('YYYY-MM-DD'), endDate: dayjs().add(5, 'day').format('YYYY-MM-DD'), status: 'in-progress', progress: 40 },
+                    { id: 4, title: '前端业务模块开发', startDate: dayjs().add(6, 'day').format('YYYY-MM-DD'), endDate: dayjs().add(25, 'day').format('YYYY-MM-DD'), status: 'pending', progress: 0 },
+                    { id: 5, title: '后端API接口开发', startDate: dayjs().add(5, 'day').format('YYYY-MM-DD'), endDate: dayjs().add(20, 'day').format('YYYY-MM-DD'), status: 'pending', progress: 0 },
+                    { id: 6, title: '系统集成联调', startDate: dayjs().add(26, 'day').format('YYYY-MM-DD'), endDate: dayjs().add(35, 'day').format('YYYY-MM-DD'), status: 'pending', progress: 0 },
+                    { id: 7, title: '内测与Bug修复', startDate: dayjs().add(36, 'day').format('YYYY-MM-DD'), endDate: dayjs().add(45, 'day').format('YYYY-MM-DD'), status: 'pending', progress: 0 },
+                    { id: 8, title: 'V1.0 生产环境发布', startDate: dayjs().add(46, 'day').format('YYYY-MM-DD'), endDate: dayjs().add(48, 'day').format('YYYY-MM-DD'), status: 'pending', progress: 0 },
+                ]);
+
+                // State
+                const filterStatus = ref('all');
+                const searchQuery = ref('');
+                const isModalOpen = ref(false);
+                const editingId = ref(null);
+                const form = ref({
+                    title: '',
+                    startDate: '',
+                    endDate: '',
+                    status: 'pending',
+                    progress: 0
+                });
+
+                // Auto update status based on progress (optional UX enhancement)
+                watch(() => form.value.progress, (newVal) => {
+                    if (newVal === 100 && form.value.status !== 'completed') {
+                        form.value.status = 'completed';
+                    } else if (newVal > 0 && newVal < 100 && form.value.status === 'pending') {
+                        form.value.status = 'in-progress';
+                    } else if (newVal === 0 && form.value.status !== 'pending') {
+                        form.value.status = 'pending';
+                    }
+                });
+
+                // Computed: Filtered list
+                const filteredMilestones = computed(() => {
+                    return milestones.value.filter(m => {
+                        const matchStatus = filterStatus.value === 'all' || m.status === filterStatus.value;
+                        const matchSearch = m.title.toLowerCase().includes(searchQuery.value.toLowerCase());
+                        return matchStatus && matchSearch;
+                    }).sort((a, b) => dayjs(a.startDate).valueOf() - dayjs(b.startDate).valueOf());
+                });
+
+                // Computed: Timeline boundary calculations
+                const timelineRange = computed(() => {
+                    if (filteredMilestones.value.length === 0) {
+                        return { start: dayjs().subtract(7, 'day'), end: dayjs().add(30, 'day'), totalDays: 37 };
+                    }
+
+                    let minDate = dayjs(filteredMilestones.value[0].startDate);
+                    let maxDate = dayjs(filteredMilestones.value[0].endDate);
+
+                    filteredMilestones.value.forEach(m => {
+                        const s = dayjs(m.startDate);
+                        const e = dayjs(m.endDate);
+                        if (s.isBefore(minDate)) minDate = s;
+                        if (e.isAfter(maxDate)) maxDate = e;
+                    });
+
+                    // Add visual padding left and right
+                    minDate = minDate.subtract(7, 'day');
+                    maxDate = maxDate.add(14, 'day');
+
+                    // Ensure minimum visual width
+                    const totalDays = maxDate.diff(minDate, 'day');
+                    if (totalDays < 30) {
+                        maxDate = maxDate.add(30 - totalDays, 'day');
+                    }
+
+                    return {
+                        start: minDate,
+                        end: maxDate,
+                        totalDays: maxDate.diff(minDate, 'day')
+                    };
+                });
+
+                // Computed: Generate Month Headers
+                const timelineMonths = computed(() => {
+                    const months = [];
+                    let current = timelineRange.value.start.startOf('month');
+                    const end = timelineRange.value.end.endOf('month');
+
+                    while (current.isBefore(end) || current.isSame(end, 'month')) {
+                        const startOfMonth = current.isBefore(timelineRange.value.start) ? timelineRange.value.start : current;
+                        const endOfMonth = current.endOf('month').isAfter(timelineRange.value.end) ? timelineRange.value.end : current.endOf('month');
+
+                        const daysInMonthView = endOfMonth.diff(startOfMonth, 'day') + 1;
+                        const offsetDays = startOfMonth.diff(timelineRange.value.start, 'day');
+
+                        months.push({
+                            label: current.format('YYYY年MM月'),
+                            left: (offsetDays / timelineRange.value.totalDays) * 100,
+                            width: (daysInMonthView / timelineRange.value.totalDays) * 100
+                        });
+
+                        current = current.add(1, 'month');
+                    }
+                    return months;
+                });
+
+                // Computed: Vertical Grid Lines (Weekly)
+                const gridLines = computed(() => {
+                    const lines = [];
+                    let current = timelineRange.value.start.startOf('week');
+
+                    while(current.isBefore(timelineRange.value.end)) {
+                         if (current.isAfter(timelineRange.value.start)) {
+                             const offset = current.diff(timelineRange.value.start, 'day');
+                             lines.push((offset / timelineRange.value.totalDays) * 100);
+                         }
+                         current = current.add(7, 'day');
+                    }
+                    return lines;
+                });
+
+                // Methods
+                const getBarStyles = (milestone) => {
+                    const start = dayjs(milestone.startDate);
+                    const end = dayjs(milestone.endDate);
+                    const offsetDays = start.diff(timelineRange.value.start, 'day');
+                    const durationDays = end.diff(start, 'day') + 1;
+
+                    const left = (offsetDays / timelineRange.value.totalDays) * 100;
+                    const width = (durationDays / timelineRange.value.totalDays) * 100;
+
+                    return {
+                        left: `${Math.max(0, left)}%`,
+                        width: `${Math.max(1, width)}%` // Ensure at least 1% width to be visible
+                    };
+                };
+
+                const formatDateShort = (dateStr) => {
+                    return dayjs(dateStr).format('MM/DD');
+                };
+
+                const getStatusClass = (status) => {
+                    switch(status) {
+                        case 'completed': return 'status-completed';
+                        case 'in-progress': return 'status-in-progress';
+                        case 'pending': return 'status-pending';
+                        default: return 'bg-gray-400';
+                    }
+                };
+
+                const getStatusDotClass = (status) => {
+                    switch(status) {
+                        case 'completed': return 'bg-emerald-500';
+                        case 'in-progress': return 'bg-blue-500';
+                        case 'pending': return 'bg-amber-500';
+                        default: return 'bg-gray-400';
+                    }
+                };
+
+                const getStatusText = (status) => {
+                    switch(status) {
+                        case 'completed': return '已完成';
+                        case 'in-progress': return '进行中';
+                        case 'pending': return '待开始';
+                        default: return status;
+                    }
+                };
+
+                const getStatusBadgeClass = (status) => {
+                     switch(status) {
+                        case 'completed': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                        case 'in-progress': return 'bg-blue-50 text-blue-700 border-blue-200';
+                        case 'pending': return 'bg-amber-50 text-amber-700 border-amber-200';
+                        default: return 'bg-gray-50 text-gray-700 border-gray-200';
+                    }
+                };
+
+                const openAddModal = () => {
+                    editingId.value = null;
+                    form.value = {
+                        title: '',
+                        startDate: dayjs().format('YYYY-MM-DD'),
+                        endDate: dayjs().add(7, 'day').format('YYYY-MM-DD'),
+                        status: 'pending',
+                        progress: 0
+                    };
+                    isModalOpen.value = true;
+                };
+
+                const editMilestone = (m) => {
+                    editingId.value = m.id;
+                    form.value = { ...m };
+                    isModalOpen.value = true;
+                };
+
+                const closeModal = () => {
+                    isModalOpen.value = false;
+                };
+
+                const deleteMilestone = (id) => {
+                    if(confirm('警告：此操作不可逆！\n\n确定要删除这个项目里程碑吗？')) {
+                        milestones.value = milestones.value.filter(m => m.id !== id);
+                    }
+                };
+
+                const saveMilestone = () => {
+                    // Validation
+                    if (!form.value.title.trim()) {
+                        alert('错误：请填写里程碑名称！');
+                        return;
+                    }
+                    if (!form.value.startDate || !form.value.endDate) {
+                        alert('错误：请选择开始和结束日期！');
+                        return;
+                    }
+                    if (dayjs(form.value.endDate).isBefore(dayjs(form.value.startDate))) {
+                        alert('错误：结束日期不能早于开始日期！');
+                        return;
+                    }
+
+                    // Save logic
+                    if (editingId.value) {
+                        const index = milestones.value.findIndex(m => m.id === editingId.value);
+                        if (index !== -1) {
+                            milestones.value[index] = { ...form.value, id: editingId.value };
+                        }
+                    } else {
+                        milestones.value.push({
+                            ...form.value,
+                            id: Date.now()
+                        });
+                    }
+                    closeModal();
+                };
+
+                return {
+                    milestones,
+                    filteredMilestones,
+                    filterStatus,
+                    searchQuery,
+                    isModalOpen,
+                    form,
+                    editingId,
+                    timelineRange,
+                    timelineMonths,
+                    gridLines,
+                    getBarStyles,
+                    formatDateShort,
+                    getStatusClass,
+                    getStatusDotClass,
+                    getStatusText,
+                    getStatusBadgeClass,
+                    openAddModal,
+                    editMilestone,
+                    closeModal,
+                    deleteMilestone,
+                    saveMilestone
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

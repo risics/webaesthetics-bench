@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>工单看板系统</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4f46e5',
+                        secondary: '#64748b'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 隐藏滚动条但保持可滚动 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* 拖拽反馈样式 */
+        .ghost-card {
+            opacity: 0.5;
+            background: #f8fafc;
+            border: 2px dashed #cbd5e1;
+        }
+
+        /* 平滑过渡 */
+        .list-enter-active,
+        .list-leave-active {
+            transition: all 0.3s ease;
+        }
+        .list-enter-from,
+        .list-leave-to {
+            opacity: 0;
+            transform: translateY(20px);
+        }
+
+        .modal-enter-active,
+        .modal-leave-active {
+            transition: opacity 0.3s ease;
+        }
+        .modal-enter-from,
+        .modal-leave-to {
+            opacity: 0;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 h-screen overflow-hidden font-sans">
+    <div id="app" class="flex flex-col h-full" v-cloak>
+        <!-- 头部导览 -->
+        <header class="bg-white shadow-sm px-6 py-4 flex items-center justify-between z-10">
+            <div class="flex items-center gap-3">
+                <div class="bg-indigo-600 text-white p-2 rounded-lg">
+                    <i class="fas fa-ticket-alt"></i>
+                </div>
+                <h1 class="text-xl font-bold text-slate-800">工单流转看板</h1>
+            </div>
+            <div class="flex items-center gap-4 text-sm">
+                <div class="flex items-center gap-2 text-slate-500">
+                    <img src="https://ui-avatars.com/api/?name=Admin&background=random" alt="User" class="w-8 h-8 rounded-full">
+                    <span class="font-medium text-slate-700">管理员</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- 工具栏（多条件筛选） -->
+        <div class="px-6 py-4 bg-white border-b border-slate-200 flex flex-wrap gap-4 items-center shadow-sm z-10">
+            <div class="relative flex-1 min-w-[200px] max-w-md">
+                <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400"></i>
+                <input
+                    v-model="filters.search"
+                    type="text"
+                    placeholder="搜索工单标题或编号..."
+                    class="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-shadow"
+                >
+            </div>
+
+            <div class="flex items-center gap-2">
+                <label class="text-sm font-medium text-slate-600">优先级:</label>
+                <select v-model="filters.priority" class="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none cursor-pointer bg-white">
+                    <option value="">全部</option>
+                    <option v-for="p in priorities" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <label class="text-sm font-medium text-slate-600">经办人:</label>
+                <select v-model="filters.assignee" class="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none cursor-pointer bg-white">
+                    <option value="">全部</option>
+                    <option v-for="name in assignees" :key="name" :value="name">{{ name }}</option>
+                </select>
+            </div>
+
+            <div class="ml-auto">
+                <button @click="resetFilters" class="text-sm text-indigo-600 hover:text-indigo-800 font-medium transition-colors">
+                    <i class="fas fa-sync-alt mr-1"></i> 重置筛选
+                </button>
+            </div>
+        </div>
+
+        <!-- 看板区域 -->
+        <main class="flex-1 overflow-x-auto overflow-y-hidden p-6">
+            <div class="flex h-full gap-6 min-w-max items-start">
+                <!-- 状态列 -->
+                <div
+                    v-for="status in statuses"
+                    :key="status.id"
+                    class="flex flex-col bg-slate-100 rounded-xl w-80 max-h-full flex-shrink-0 shadow-sm border border-slate-200"
+                    @dragover.prevent
+                    @dragenter.prevent="dragEnterColumn = status.id"
+                    @dragleave="dragEnterColumn = null"
+                    @drop="onDrop(status.id)"
+                    :class="{'ring-2 ring-indigo-400 bg-slate-200': dragEnterColumn === status.id}"
+                >
+                    <!-- 列头 -->
+                    <div class="p-4 flex items-center justify-between border-b border-slate-200" :class="status.headerColor">
+                        <div class="flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full" :class="status.dotColor"></span>
+                            <h2 class="font-bold text-slate-700">{{ status.name }}</h2>
+                        </div>
+                        <span class="bg-white text-slate-600 text-xs font-bold px-2 py-1 rounded-full shadow-sm">
+                            {{ getTicketsByStatus(status.id).length }}
+                        </span>
+                    </div>
+
+                    <!-- 卡片列表 -->
+                    <div class="p-3 flex-1 overflow-y-auto no-scrollbar flex flex-col gap-3 min-h-[150px]">
+                        <transition-group name="list">
+                            <div
+                                v-for="ticket in getTicketsByStatus(status.id)"
+                                :key="ticket.id"
+                                draggable="true"
+                                @dragstart="onDragStart(ticket.id, $event)"
+                                @dragend="onDragEnd"
+                                @click="openDetails(ticket)"
+                                class="bg-white p-4 rounded-lg shadow-sm border border-slate-200 cursor-pointer hover:shadow-md hover:border-indigo-300 transition-all group"
+                                :class="{'opacity-50 border-dashed': draggedTicketId === ticket.id}"
+                            >
+                                <div class="flex justify-between items-start mb-2">
+                                    <span class="text-xs font-bold text-slate-400 group-hover:text-indigo-500 transition-colors">{{ ticket.id }}</span>
+                                    <span class="text-xs px-2 py-1 rounded font-medium" :class="getPriorityClass(ticket.priority)">
+                                        {{ getPriorityName(ticket.priority) }}
+                                    </span>
+                                </div>
+                                <h3 class="font-medium text-slate-800 text-sm mb-3 leading-snug line-clamp-2">
+                                    {{ ticket.title }}
+                                </h3>
+                                <div class="flex items-center justify-between mt-auto">
+                                    <div class="flex items-center gap-1.5" title="经办人">
+                                        <div class="w-6 h-6 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-xs font-bold uppercase overflow-hidden">
+                                            <img :src="`https://ui-avatars.com/api/?name=${ticket.assignee}&background=random&size=24`" :alt="ticket.assignee">
+                                        </div>
+                                        <span class="text-xs text-slate-500">{{ ticket.assignee }}</span>
+                                    </div>
+                                    <span class="text-xs text-slate-400"><i class="far fa-clock mr-1"></i>{{ ticket.createdAt }}</span>
+                                </div>
+                            </div>
+                        </transition-group>
+
+                        <!-- 空状态展示 -->
+                        <div v-if="getTicketsByStatus(status.id).length === 0" class="flex flex-col items-center justify-center h-24 text-slate-400 border-2 border-dashed border-slate-200 rounded-lg">
+                            <span class="text-sm">拖拽到此列</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- 工单详情模态框 -->
+        <transition name="modal">
+            <div v-if="selectedTicket" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm" @click.self="closeDetails">
+                <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-fade-in-up">
+                    <!-- 模态框头部 -->
+                    <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+                        <div class="flex items-center gap-3">
+                            <span class="bg-indigo-100 text-indigo-700 font-bold px-2 py-1 rounded text-sm">{{ selectedTicket.id }}</span>
+                            <h2 class="text-lg font-bold text-slate-800">{{ selectedTicket.title }}</h2>
+                        </div>
+                        <button @click="closeDetails" class="text-slate-400 hover:text-red-500 transition-colors p-1">
+                            <i class="fas fa-times text-xl"></i>
+                        </button>
+                    </div>
+
+                    <!-- 模态框内容 -->
+                    <div class="p-6 overflow-y-auto flex-1">
+                        <div class="grid grid-cols-3 gap-6 mb-6">
+                            <div class="col-span-2 space-y-6">
+                                <div>
+                                    <h3 class="text-sm font-bold text-slate-500 mb-2 uppercase tracking-wider">工单描述</h3>
+                                    <div class="bg-slate-50 p-4 rounded-lg border border-slate-100 text-slate-700 text-sm whitespace-pre-wrap leading-relaxed">{{ selectedTicket.description }}</div>
+                                </div>
+
+                                <div>
+                                    <h3 class="text-sm font-bold text-slate-500 mb-2 uppercase tracking-wider">操作日志</h3>
+                                    <ul class="space-y-3 relative before:absolute before:inset-0 before:ml-2 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-300 before:to-transparent">
+                                        <li class="relative flex items-center gap-4">
+                                            <div class="w-4 h-4 rounded-full bg-indigo-500 border-2 border-white shadow flex-shrink-0 z-10"></div>
+                                            <div class="bg-white border border-slate-100 p-3 rounded shadow-sm flex-1 text-sm">
+                                                <p><span class="font-semibold">{{ selectedTicket.assignee }}</span> 创建了工单</p>
+                                                <span class="text-xs text-slate-400">{{ selectedTicket.createdAt }}</span>
+                                            </div>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+
+                            <!-- 侧边属性栏 -->
+                            <div class="col-span-1 space-y-4 bg-slate-50 p-4 rounded-lg border border-slate-100 h-fit">
+                                <div>
+                                    <p class="text-xs font-bold text-slate-400 mb-1">当前状态</p>
+                                    <div class="flex items-center gap-2">
+                                        <span class="w-2 h-2 rounded-full" :class="getStatusDotColor(selectedTicket.status)"></span>
+                                        <span class="font-medium text-slate-700">{{ getStatusName(selectedTicket.status) }}</span>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs font-bold text-slate-400 mb-1">优先级</p>
+                                    <span class="inline-block text-xs px-2 py-1 rounded font-medium" :class="getPriorityClass(selectedTicket.priority)">
+                                        {{ getPriorityName(selectedTicket.priority) }}
+                                    </span>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs font-bold text-slate-400 mb-1">经办人</p>
+                                    <div class="flex items-center gap-2">
+                                        <img :src="`https://ui-avatars.com/api/?name=${selectedTicket.assignee}&background=random&size=24`" class="rounded-full w-6 h-6">
+                                        <span class="text-sm font-medium text-slate-700">{{ selectedTicket.assignee }}</span>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs font-bold text-slate-400 mb-1">创建时间</p>
+                                    <p class="text-sm text-slate-700">{{ selectedTicket.createdAt }}</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 模态框底部 -->
+                    <div class="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
+                        <button @click="closeDetails" class="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 font-medium hover:bg-slate-100 transition-colors text-sm">
+                            关闭
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </transition>
+    </div>
+
+    <script>
+        const { createApp, ref, computed } = Vue;
+
+        createApp({
+            setup() {
+                // 基础配置数据
+                const statuses = [
+                    { id: 'todo', name: '待处理', headerColor: 'bg-slate-50', dotColor: 'bg-slate-400' },
+                    { id: 'in-progress', name: '处理中', headerColor: 'bg-blue-50/50', dotColor: 'bg-blue-500' },
+                    { id: 'review', name: '测试/审核', headerColor: 'bg-yellow-50/50', dotColor: 'bg-yellow-500' },
+                    { id: 'done', name: '已完成', headerColor: 'bg-green-50/50', dotColor: 'bg-green-500' }
+                ];
+
+                const priorities = [
+                    { id: 'high', name: '高优先级', class: 'bg-red-100 text-red-700 border border-red-200' },
+                    { id: 'medium', name: '中优先级', class: 'bg-orange-100 text-orange-700 border border-orange-200' },
+                    { id: 'low', name: '低优先级', class: 'bg-green-100 text-green-700 border border-green-200' }
+                ];
+
+                // 模拟数据
+                const initialTickets = [
+                    { id: 'ISSUE-001', title: '生产环境数据库 CPU 负载告警', description: '监控系统提示主数据库节点 CPU 持续 90% 以上超过15分钟。需要排查是否有未加索引的慢查询。', status: 'todo', priority: 'high', assignee: '王建国', createdAt: '2023-10-25' },
+                    { id: 'ISSUE-002', title: '前端首页加载速度优化', description: 'Lighthouse 评分 FCP 超过 3s，需要进行首屏资源打包优化和图片懒加载改造。', status: 'todo', priority: 'medium', assignee: '李思思', createdAt: '2023-10-25' },
+                    { id: 'ISSUE-003', title: '支付网关偶尔超时问题排查', description: '部分用户反馈支付时页面卡住，网关日志显示请求第三方接口有 5% 的超时率。', status: 'in-progress', priority: 'high', assignee: '张伟', createdAt: '2023-10-26' },
+                    { id: 'ISSUE-004', title: '新增用户数据导出功能', description: '在运营后台增加按条件筛选用户并导出 Excel 的功能。', status: 'in-progress', priority: 'low', assignee: '赵敏', createdAt: '2023-10-27' },
+                    { id: 'ISSUE-005', title: '修复移动端导航栏重叠 Bug', description: '在 iPhone 12/13 等刘海屏设备上，顶部导航栏会与系统状态栏重叠。', status: 'review', priority: 'medium', assignee: '李思思', createdAt: '2023-10-24' },
+                    { id: 'ISSUE-006', title: '更新 API 接口文档', description: '将 v2.0 版本新增的接口同步补充到 Swagger 并在开发者中心发布。', status: 'done', priority: 'low', assignee: '王建国', createdAt: '2023-10-20' },
+                    { id: 'ISSUE-007', title: '第三方登录接入微信扫码', description: '当前仅支持账号密码登录，需补充微信开放平台的扫码登录体系。', status: 'todo', priority: 'medium', assignee: '张伟', createdAt: '2023-10-27' }
+                ];
+
+                const tickets = ref([...initialTickets]);
+                const filters = ref({ search: '', priority: '', assignee: '' });
+
+                // 派生状态：去重后的经办人列表
+                const assignees = computed(() => {
+                    const set = new Set(tickets.value.map(t => t.assignee));
+                    return Array.from(set).sort();
+                });
+
+                // 多条件筛选逻辑
+                const filteredTickets = computed(() => {
+                    return tickets.value.filter(t => {
+                        const keyword = filters.value.search.toLowerCase();
+                        const matchSearch = t.title.toLowerCase().includes(keyword) || t.id.toLowerCase().includes(keyword);
+                        const matchPriority = filters.value.priority ? t.priority === filters.value.priority : true;
+                        const matchAssignee = filters.value.assignee ? t.assignee === filters.value.assignee : true;
+                        return matchSearch && matchPriority && matchAssignee;
+                    });
+                });
+
+                const getTicketsByStatus = (statusId) => {
+                    return filteredTickets.value.filter(t => t.status === statusId);
+                };
+
+                const resetFilters = () => {
+                    filters.value = { search: '', priority: '', assignee: '' };
+                };
+
+                // 拖拽相关逻辑
+                const draggedTicketId = ref(null);
+                const dragEnterColumn = ref(null);
+
+                const onDragStart = (id, event) => {
+                    draggedTicketId.value = id;
+                    // 设置拖拽效果
+                    event.dataTransfer.effectAllowed = 'move';
+                    // 兼容 Firefox，必须设置 setData
+                    event.dataTransfer.setData('text/plain', id);
+
+                    // 稍微延迟设置拖拽元素本身的样式，以确保只改变源对象而不改变拖拽中的影子图像
+                    setTimeout(() => {
+                        // 拖拽时的特殊样式由:class控制
+                    }, 0);
+                };
+
+                const onDragEnd = () => {
+                    draggedTicketId.value = null;
+                    dragEnterColumn.value = null;
+                };
+
+                const onDrop = (statusId) => {
+                    if (draggedTicketId.value) {
+                        const ticket = tickets.value.find(t => t.id === draggedTicketId.value);
+                        if (ticket && ticket.status !== statusId) {
+                            ticket.status = statusId;
+                            // 这里可以加入发起后端请求同步状态的逻辑
+                        }
+                    }
+                    draggedTicketId.value = null;
+                    dragEnterColumn.value = null;
+                };
+
+                // 模态框逻辑
+                const selectedTicket = ref(null);
+
+                const openDetails = (ticket) => {
+                    selectedTicket.value = ticket;
+                };
+
+                const closeDetails = () => {
+                    selectedTicket.value = null;
+                };
+
+                // 辅助函数
+                const getPriorityClass = (pid) => {
+                    const p = priorities.find(x => x.id === pid);
+                    return p ? p.class : 'bg-gray-100 text-gray-800';
+                };
+
+                const getPriorityName = (pid) => {
+                    const p = priorities.find(x => x.id === pid);
+                    return p ? p.name : '未知';
+                };
+
+                const getStatusName = (sid) => {
+                    const s = statuses.find(x => x.id === sid);
+                    return s ? s.name : sid;
+                };
+
+                const getStatusDotColor = (sid) => {
+                    const s = statuses.find(x => x.id === sid);
+                    return s ? s.dotColor : 'bg-slate-400';
+                };
+
+                return {
+                    statuses,
+                    priorities,
+                    tickets,
+                    filters,
+                    assignees,
+                    filteredTickets,
+                    getTicketsByStatus,
+                    resetFilters,
+                    draggedTicketId,
+                    dragEnterColumn,
+                    onDragStart,
+                    onDragEnd,
+                    onDrop,
+                    selectedTicket,
+                    openDetails,
+                    closeDetails,
+                    getPriorityClass,
+                    getPriorityName,
+                    getStatusName,
+                    getStatusDotColor
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

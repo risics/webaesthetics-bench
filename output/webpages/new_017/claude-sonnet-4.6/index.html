@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>项目甘特图管理系统</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #222536;
+    --border: #2e3147;
+    --accent: #6c63ff;
+    --accent2: #00d4aa;
+    --accent3: #ff6b6b;
+    --accent4: #ffd93d;
+    --text: #e8eaf0;
+    --text2: #8b92b0;
+    --text3: #5a6080;
+    --milestone: #ff9f43;
+    --shadow: rgba(0,0,0,0.4);
+    --row-h: 44px;
+    --header-h: 56px;
+    --tree-w: 340px;
+  }
+
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── Top Bar ── */
+  .topbar {
+    height: 52px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    gap: 16px;
+    flex-shrink: 0;
+    z-index: 100;
+  }
+  .topbar-logo {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 16px; font-weight: 700; color: var(--accent);
+    letter-spacing: 0.5px;
+  }
+  .topbar-logo svg { width:28px; height:28px; }
+  .topbar-sep { width:1px; height:24px; background: var(--border); }
+  .topbar-title { font-size:14px; color:var(--text2); }
+  .topbar-actions { margin-left: auto; display:flex; gap:8px; }
+  .btn {
+    height: 32px; padding: 0 14px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--surface2);
+    color: var(--text); font-size: 13px; cursor: pointer;
+    display: flex; align-items: center; gap: 6px;
+    transition: all .15s;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #5a52e0; border-color: #5a52e0; color: #fff; }
+
+  /* ── Toolbar ── */
+  .toolbar {
+    height: 44px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .toolbar-group { display:flex; gap:4px; }
+  .toolbar-sep { width:1px; height:20px; background: var(--border); margin: 0 4px; }
+  .tb-btn {
+    height: 28px; padding: 0 10px; border-radius: 5px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--text2); font-size: 12px; cursor: pointer;
+    display: flex; align-items: center; gap: 5px;
+    transition: all .15s;
+    white-space: nowrap;
+  }
+  .tb-btn:hover { background: var(--surface2); color: var(--text); border-color: var(--border); }
+  .tb-btn.active { background: var(--surface2); color: var(--accent); border-color: var(--accent); }
+  .zoom-label { font-size:12px; color:var(--text2); padding:0 4px; }
+  .legend { margin-left: auto; display:flex; gap:12px; align-items:center; }
+  .legend-item { display:flex; gap:5px; align-items:center; font-size:11px; color:var(--text2); }
+  .legend-dot { width:10px; height:10px; border-radius:2px; }
+
+  /* ── Main Layout ── */
+  .main {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* ── Tree Panel ── */
+  .tree-panel {
+    width: var(--tree-w);
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    border-right: 2px solid var(--border);
+    overflow: hidden;
+    position: relative;
+    z-index: 10;
+  }
+  .tree-header {
+    height: var(--header-h);
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .tree-header-col { font-size:12px; font-weight:600; color:var(--text2); text-transform:uppercase; letter-spacing:.5px; }
+  .tree-header-col.task-name { flex:1; }
+  .tree-header-col.task-dur { width:52px; text-align:center; font-size:11px; }
+  .tree-scroll { flex:1; overflow-y: auto; overflow-x: hidden; }
+  .tree-scroll::-webkit-scrollbar { width:4px; }
+  .tree-scroll::-webkit-scrollbar-track { background: transparent; }
+  .tree-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius:2px; }
+
+  .task-row {
+    height: var(--row-h);
+    display: flex;
+    align-items: center;
+    padding: 0 8px 0 0;
+    border-bottom: 1px solid rgba(46,49,71,0.5);
+    cursor: pointer;
+    transition: background .1s;
+    position: relative;
+  }
+  .task-row:hover { background: rgba(108,99,255,0.07); }
+  .task-row.selected { background: rgba(108,99,255,0.13); }
+  .task-row.highlighted { background: rgba(108,99,255,0.06); }
+
+  .task-indent { flex-shrink: 0; }
+  .task-toggle {
+    width: 18px; height: 18px; flex-shrink: 0;
+    display: flex; align-items:center; justify-content:center;
+    border-radius: 3px; cursor: pointer;
+    color: var(--text2); font-size:10px;
+    transition: all .15s;
+  }
+  .task-toggle:hover { background: var(--surface2); color: var(--text); }
+  .task-toggle svg { transition: transform .2s; }
+  .task-toggle.collapsed svg { transform: rotate(-90deg); }
+
+  .task-icon { width:16px; height:16px; flex-shrink:0; margin-right:6px; }
+  .task-name-text {
+    flex:1; font-size:13px; color:var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    line-height: 1;
+  }
+  .task-name-text.milestone { color: var(--milestone); }
+  .task-dur-cell { width:52px; flex-shrink:0; text-align:center; font-size:11px; color:var(--text3); }
+
+  .progress-badge {
+    font-size: 10px; padding: 1px 5px; border-radius: 10px;
+    margin-right: 6px; flex-shrink: 0; font-weight: 600;
+  }
+
+  /* ── Gantt Area ── */
+  .gantt-area {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+  .gantt-scroll-x {
+    flex:1;
+    overflow-x: auto;
+    overflow-y: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .gantt-scroll-x::-webkit-scrollbar { height: 6px; }
+  .gantt-scroll-x::-webkit-scrollbar-track { background: var(--surface); }
+  .gantt-scroll-x::-webkit-scrollbar-thumb { background: var(--border); border-radius:3px; }
+  .gantt-inner {
+    display: flex;
+    flex-direction: column;
+    min-width: max-content;
+    flex: 1;
+  }
+
+  /* ── Gantt Header ── */
+  .gantt-header {
+    height: var(--header-h);
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+  }
+  .gantt-months {
+    display: flex;
+    height: 24px;
+    border-bottom: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .gantt-month {
+    display: flex; align-items: center; padding: 0 8px;
+    font-size: 11px; font-weight: 600; color: var(--text2);
+    border-right: 1px solid var(--border);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .gantt-days {
+    display: flex;
+    height: 32px;
+    overflow: hidden;
+  }
+  .gantt-day {
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; color: var(--text3);
+    border-right: 1px solid rgba(46,49,71,0.4);
+    flex-shrink: 0;
+    position: relative;
+  }
+  .gantt-day.today { color: var(--accent); font-weight: 700; }
+  .gantt-day.weekend { background: rgba(255,107,107,0.04); color: var(--text3); }
+
+  /* ── Gantt Body ── */
+  .gantt-body {
+    flex: 1;
+    position: relative;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .gantt-body::-webkit-scrollbar { width: 4px; }
+  .gantt-body::-webkit-scrollbar-track { background: transparent; }
+  .gantt-body::-webkit-scrollbar-thumb { background: var(--border); border-radius:2px; }
+
+  .gantt-bg-row {
+    height: var(--row-h);
+    display: flex;
+    border-bottom: 1px solid rgba(46,49,71,0.5);
+    position: relative;
+  }
+  .gantt-bg-row:hover { background: rgba(108,99,255,0.04); }
+  .gantt-bg-row.selected { background: rgba(108,99,255,0.09); }
+
+  .gantt-cell {
+    flex-shrink: 0;
+    border-right: 1px solid rgba(46,49,71,0.3);
+    height: 100%;
+  }
+  .gantt-cell.weekend { background: rgba(255,107,107,0.03); }
+  .gantt-cell.today-col { background: rgba(108,99,255,0.05); border-right-color: rgba(108,99,255,0.3); }
+
+  /* ── Today Line ── */
+  .today-line {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 2px;
+    background: var(--accent);
+    opacity: 0.7;
+    z-index: 15;
+    pointer-events: none;
+  }
+  .today-line::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 50%; transform: translateX(-50%);
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+  }
+
+  /* ── Gantt Bars ── */
+  .gantt-bars-layer {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    pointer-events: none;
+  }
+  .gantt-bar-wrap {
+    position: absolute;
+    height: var(--row-h);
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+  }
+  .gantt-bar {
+    position: absolute;
+    height: 24px;
+    border-radius: 5px;
+    cursor: grab;
+    pointer-events: all;
+    display: flex; align-items: center;
+    overflow: hidden;
+    transition: box-shadow .15s, filter .15s;
+    user-select: none;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+  }
+  .gantt-bar:hover {
+    filter: brightness(1.15);
+    box-shadow: 0 3px 12px rgba(0,0,0,0.4);
+    z-index: 5;
+  }
+  .gantt-bar:active { cursor: grabbing; }
+  .gantt-bar.dragging {
+    opacity: 0.9;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+    z-index: 100;
+  }
+
+  .bar-progress {
+    position: absolute;
+    top: 0; left: 0; bottom: 0;
+    border-radius: 5px;
+    opacity: 0.35;
+  }
+  .bar-label {
+    position: relative; z-index:1;
+    font-size: 11px; font-weight: 600;
+    color: rgba(255,255,255,0.9);
+    padding: 0 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+  }
+  .bar-resize-l, .bar-resize-r {
+    position: absolute; top:0; bottom:0;
+    width: 8px; cursor: ew-resize;
+    z-index: 10; pointer-events: all;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .bar-resize-l { left: 0; border-radius:5px 0 0 5px; }
+  .bar-resize-r { right: 0; border-radius:0 5px 5px 0; }
+  .bar-resize-l:hover, .bar-resize-r:hover { background: rgba(255,255,255,0.15); }
+  .bar-resize-l::after, .bar-resize-r::after {
+    content: ''; width:2px; height:12px;
+    background: rgba(255,255,255,0.5); border-radius:1px;
+  }
+
+  /* ── Milestone ── */
+  .milestone-diamond {
+    width: 20px; height: 20px;
+    transform: rotate(45deg);
+    background: var(--milestone);
+    border: 2px solid rgba(255,255,255,0.3);
+    cursor: pointer;
+    pointer-events: all;
+    box-shadow: 0 0 12px rgba(255,159,67,0.5);
+    transition: transform .2s, box-shadow .2s;
+    position: absolute;
+  }
+  .milestone-diamond:hover {
+    transform: rotate(45deg) scale(1.2);
+    box-shadow: 0 0 20px rgba(255,159,67,0.7);
+  }
+
+  /* ── Dependencies (SVG arrows) ── */
+  #dep-svg {
+    position: absolute;
+    top: 0; left: 0;
+    pointer-events: none;
+    z-index: 8;
+    overflow: visible;
+  }
+  .dep-arrow {
+    fill: none;
+    stroke: var(--accent3);
+    stroke-width: 1.5;
+    stroke-dasharray: 5 3;
+    opacity: 0.6;
+    animation: dash-flow 20s linear infinite;
+  }
+  .dep-arrowhead { fill: var(--accent3); opacity: 0.6; }
+  @keyframes dash-flow { to { stroke-dashoffset: -100; } }
+
+  /* ── Tooltip ── */
+  .tooltip {
+    position: fixed;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: var(--text);
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0;
+    transition: opacity .15s;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    min-width: 180px;
+  }
+  .tooltip.visible { opacity: 1; }
+  .tooltip-title { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .tooltip-row { display: flex; justify-content: space-between; gap: 16px; margin-top: 3px; }
+  .tooltip-key { color: var(--text2); }
+  .tooltip-val { color: var(--text); font-weight: 500; }
+  .tooltip-prog-bar {
+    height: 4px; border-radius: 2px; background: var(--border);
+    margin-top: 6px; overflow: hidden;
+  }
+  .tooltip-prog-fill { height: 100%; border-radius: 2px; background: var(--accent2); }
+
+  /* ── Scrollbar sync ── */
+  .sync-scroll { overflow-y: auto; }
+
+  /* ── Status chips ── */
+  .chip {
+    display: inline-flex; align-items:center;
+    height: 16px; padding: 0 5px; border-radius: 3px;
+    font-size: 9px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .4px; flex-shrink: 0; margin-left: 4px;
+  }
+  .chip-done { background: rgba(0,212,170,0.15); color: var(--accent2); }
+  .chip-wip  { background: rgba(108,99,255,0.15); color: var(--accent); }
+  .chip-todo { background: rgba(139,146,176,0.15); color: var(--text2); }
+  .chip-risk { background: rgba(255,107,107,0.15); color: var(--accent3); }
+
+  /* ── Resizer ── */
+  .panel-resizer {
+    position: absolute; right: -4px; top:0; bottom:0;
+    width: 8px; cursor: col-resize; z-index: 50;
+  }
+  .panel-resizer:hover::after, .panel-resizer.active::after {
+    content: ''; position:absolute; left:3px; top:0; bottom:0;
+    width:2px; background: var(--accent); border-radius:1px;
+  }
+
+  /* ── Add Task Modal ── */
+  .modal-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.6);
+    z-index: 1000;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none;
+    transition: opacity .2s;
+  }
+  .modal-overlay.open { opacity: 1; pointer-events: all; }
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    width: 420px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+    transform: translateY(12px);
+    transition: transform .2s;
+  }
+  .modal-overlay.open .modal { transform: translateY(0); }
+  .modal-title { font-size:16px; font-weight:700; margin-bottom:16px; color:var(--text); }
+  .form-group { margin-bottom:14px; }
+  .form-label { font-size:12px; color:var(--text2); margin-bottom:5px; display:block; }
+  .form-input, .form-select {
+    width:100%; height:34px; padding: 0 10px;
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 6px; color: var(--text); font-size:13px;
+    outline: none; transition: border .15s;
+  }
+  .form-input:focus, .form-select:focus { border-color: var(--accent); }
+  .form-select option { background: var(--surface2); }
+  .form-row { display:flex; gap:10px; }
+  .form-row .form-group { flex:1; }
+  .modal-footer { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; }
+
+  /* ── Scrollbar sync helper ── */
+  .gantt-body { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+</style>
+</head>
+<body>
+
+<!-- Top Bar -->
+<div class="topbar">
+  <div class="topbar-logo">
+    <svg viewBox="0 0 28 28" fill="none">
+      <rect x="2" y="2" width="24" height="24" rx="6" fill="#6c63ff" opacity=".15"/>
+      <rect x="6" y="8" width="10" height="3" rx="1.5" fill="#6c63ff"/>
+      <rect x="6" y="13" width="14" height="3" rx="1.5" fill="#00d4aa"/>
+      <rect x="6" y="18" width="8" height="3" rx="1.5" fill="#ff9f43"/>
+    </svg>
+    ProjectFlow
+  </div>
+  <div class="topbar-sep"></div>
+  <div class="topbar-title">电商平台重构项目</div>
+  <div class="topbar-actions">
+    <button class="btn" onclick="openModal()">
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      新建任务
+    </button>
+    <button class="btn primary">导出报告</button>
+  </div>
+</div>
+
+<!-- Toolbar -->
+<div class="toolbar">
+  <div class="toolbar-group">
+    <button class="tb-btn active" id="btn-day" onclick="setZoom('day',this)">日</button>
+    <button class="tb-btn" id="btn-week" onclick="setZoom('week',this)">周</button>
+    <button class="tb-btn" id="btn-month" onclick="setZoom('month',this)">月</button>
+  </div>
+  <div class="toolbar-sep"></div>
+  <button class="tb-btn" onclick="scrollToToday()">
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="4" stroke="currentColor" stroke-width="1.5"/><path d="M6 4v2l1.5 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    今天
+  </button>
+  <button class="tb-btn" onclick="zoomIn()">
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M5 1v8M1 5h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    放大
+  </button>
+  <button class="tb-btn" onclick="zoomOut()">
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M1 6h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    缩小
+  </button>
+  <span class="zoom-label" id="zoom-label">28px/天</span>
+  <div class="toolbar-sep"></div>
+  <button class="tb-btn" onclick="toggleDeps()">
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="2" cy="6" r="1.5" fill="currentColor"/><circle cx="10" cy="6" r="1.5" fill="currentColor"/><path d="M3.5 6h5" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 1"/></svg>
+    依赖关系
+  </button>
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot" style="background:#6c63ff"></div>开发</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#00d4aa"></div>测试</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#ff6b6b"></div>设计</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#ffd93d"></div>运营</div>
+    <div class="legend-item"><div class="legend-dot" style="background:#ff9f43;transform:rotate(45deg)"></div>里程碑</div>
+  </div>
+</div>
+
+<!-- Main -->
+<div class="main">
+  <!-- Tree Panel -->
+  <div class="tree-panel" id="tree-panel">
+    <div class="tree-header">
+      <div class="tree-header-col task-name">任务名称</div>
+      <div class="tree-header-col task-dur">工期</div>
+    </div>
+    <div class="tree-scroll" id="tree-scroll">
+      <div id="task-tree"></div>
+    </div>
+    <div class="panel-resizer" id="panel-resizer"></div>
+  </div>
+
+  <!-- Gantt Area -->
+  <div class="gantt-area" id="gantt-area">
+    <div class="gantt-scroll-x" id="gantt-scroll-x">
+      <div class="gantt-inner" id="gantt-inner">
+        <div class="gantt-header" id="gantt-header">
+          <div class="gantt-months" id="gantt-months"></div>
+          <div class="gantt-days" id="gantt-days"></div>
+        </div>
+        <div class="gantt-body" id="gantt-body">
+          <div id="gantt-rows"></div>
+          <div class="today-line" id="today-line"></div>
+          <div class="gantt-bars-layer" id="gantt-bars-layer">
+            <svg id="dep-svg" width="100%" height="100%"></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Tooltip -->
+<div class="tooltip" id="tooltip"></div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal">
+    <div class="modal-title">新建任务</div>
+    <div class="form-group">
+      <label class="form-label">任务名称</label>
+      <input class="form-input" id="f-name" placeholder="输入任务名称">
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">开始日期</label>
+        <input class="form-input" id="f-start" type="date">
+      </div>
+      <div class="form-group">
+        <label class="form-label">结束日期</label>
+        <input class="form-input" id="f-end" type="date">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">类型</label>
+        <select class="form-select" id="f-type">
+          <option value="task">普通任务</option>
+          <option value="milestone">里程碑</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">父任务</label>
+        <select class="form-select" id="f-parent">
+          <option value="">无（顶级）</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">进度 %</label>
+        <input class="form-input" id="f-progress" type="number" min="0" max="100" value="0">
+      </div>
+      <div class="form-group">
+        <label class="form-label">颜色</label>
+        <select class="form-select" id="f-color">
+          <option value="#6c63ff">紫色(开发)</option>
+          <option value="#00d4aa">青绿(测试)</option>
+          <option value="#ff6b6b">红色(设计)</option>
+          <option value="#ffd93d">黄色(运营)</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeModal()">取消</button>
+      <button class="btn primary" onclick="addTaskFromModal()">创建任务</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════
+//  DATA
+// ═══════════════════════════════════════════════════
+const today = new Date(); today.setHours(0,0,0,0);
+const d = (offset, base = today) => { const r = new Date(base); r.setDate(r.getDate()+offset); return r; };
+const fmt = dt => dt.toISOString().slice(0,10);
+
+let tasks = [
+  { id:1,  parent:null, name:'需求分析与规划',     start:d(-40), end:d(-25), color:'#ff6b6b', progress:100, type:'task',      status:'done', expanded:true },
+  { id:2,  parent:1,    name:'业务需求收集',        start:d(-40), end:d(-34), color:'#ff6b6b', progress:100, type:'task',      status:'done', expanded:false },
+  { id:3,  parent:1,    name:'技术可行性分析',      start:d(-34), end:d(-28), color:'#ff6b6b', progress:100, type:'task',      status:'done', expanded:false },
+  { id:4,  parent:1,    name:'需求评审完成',        start:d(-26), end:d(-26), color:'#ff9f43', progress:100, type:'milestone', status:'done', expanded:false },
+  { id:5,  parent:null, name:'UI/UX 设计',          start:d(-30), end:d(-8),  color:'#ffd93d', progress:85,  type:'task',      status:'wip',  expanded:true },
+  { id:6,  parent:5,    name:'首页 & 导航设计',     start:d(-30), end:d(-20), color:'#ffd93d', progress:100, type:'task',      status:'done', expanded:false },
+  { id:7,  parent:5,    name:'商品详情页',          start:d(-20), end:d(-12), color:'#ffd93d', progress:90,  type:'task',      status:'wip',  expanded:false },
+  { id:8,  parent:5,    name:'购物车 & 结账流程',   start:d(-14), end:d(-6),  color:'#ffd93d', progress:70,  type:'task',      status:'wip',  expanded:false },
+  { id:9,  parent:null, name:'前端开发',            start:d(-22), end:d(18),  color:'#6c63ff', progress:48,  type:'task',      status:'wip',  expanded:true },
+  { id:10, parent:9,    name:'基础框架搭建',        start:d(-22), end:d(-12), color:'#6c63ff', progress:100, type:'task',      status:'done', expanded:false },
+  { id:11, parent:9,    name:'组件库开发',          start:d(-14), end:d(0),   color:'#6c63ff', progress:80,  type:'task',      status:'wip',  expanded:true },
+  { id:12, parent:11,   name:'通用组件',            start:d(-14), end:d(-6),  color:'#6c63ff', progress:100, type:'task',      status:'done', expanded:false },
+  { id:13, parent:11,   name:'业务组件',            start:d(-8),  end:d(4),   color:'#6c63ff', progress:60,  type:'task',      status:'wip',  expanded:false },
+  { id:14, parent:9,    name:'页面集成开发',        start:d(2),   end:d(16),  color:'#6c63ff', progress:0,   type:'task',      status:'todo', expanded:false },
+  { id:15, parent:9,    name:'前端联调完成',        start:d(18),  end:d(18),  color:'#ff9f43', progress:0,   type:'milestone', status:'todo', expanded:false },
+  { id:16, parent:null, name:'后端开发',            start:d(-20), end:d(12),  color:'#6c63ff', progress:55,  type:'task',      status:'wip',  expanded:true },
+  { id:17, parent:16,   name:'数据库设计与迁移',    start:d(-20), end:d(-10), color:'#6c63ff', progress:100, type:'task',      status:'done', expanded:false },
+  { id:18, parent:16,   name:'RESTful API 开发',    start:d(-12), end:d(8),   color:'#6c63ff', progress:65,  type:'task',      status:'wip',  expanded:false },
+  { id:19, parent:16,   name:'性能优化 & 缓存',     start:d(4),   end:d(12),  color:'#6c63ff', progress:0,   type:'task',      status:'todo', expanded:false },
+  { id:20, parent:null, name:'测试阶段',            start:d(10),  end:d(30),  color:'#00d4aa', progress:0,   type:'task',      status:'todo', expanded:true },
+  { id:21, parent:20,   name:'单元测试',            start:d(10),  end:d(17),  color:'#00d4aa', progress:0,   type:'task',      status:'todo', expanded:false },
+  { id:22, parent:20,   name:'集成测试',            start:d(16),  end:d(23),  color:'#00d4aa', progress:0,   type:'task',      status:'todo', expanded:false },
+  { id:23, parent:20,   name:'性能压测',            start:d(22),  end:d(28),  color:'#00d4aa', progress:0,   type:'task',      status:'todo', expanded:false },
+  { id:24, parent:20,   name:'测试通过里程碑',      start:d(30),  end:d(30),  color:'#ff9f43', progress:0,   type:'milestone', status:'todo', expanded:false },
+  { id:25, parent:null, name:'部署上线',            start:d(28),  end:d(36),  color:'#00d4aa', progress:0,   type:'task',      status:'todo', expanded:true },
+  { id:26, parent:25,   name:'预发布环境部署',      start:d(28),  end:d(32),  color:'#00d4aa', progress:0,   type:'task',      status:'todo', expanded:false },
+  { id:27, parent:25,   name:'灰度发布',            start:d(32),  end:d(35),  color:'#00d4aa', progress:0,   type:'task',      status:'todo', expanded:false },
+  { id:28, parent:25,   name:'正式上线',            start:d(36),  end:d(36),  color:'#ff9f43', progress:0,   type:'milestone', status:'todo', expanded:false },
+];
+
+let dependencies = [
+  { from: 4,  to: 9  },
+  { from: 4,  to: 16 },
+  { from: 10, to: 11 },
+  { from: 15, to: 20 },
+  { from: 18, to: 22 },
+  { from: 24, to: 25 },
+];
+
+// ═══════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════
+let dayWidth = 28;
+let selectedId = null;
+let showDeps = true;
+let nextId = 30;
+
+// compute gantt window
+function getWindow() {
+  let mn = new Date(tasks[0].start), mx = new Date(tasks[0].end);
+  tasks.forEach(t => { if(t.start < mn) mn=new Date(t.start); if(t.end > mx) mx=new Date(t.end); });
+  mn.setDate(mn.getDate()-10);
+  mx.setDate(mx.getDate()+14);
+  return { start: mn, end: mx };
+}
+
+let win = getWindow();
+
+function dayOffset(dt) {
+  return Math.round((dt - win.start) / 86400000);
+}
+function totalDays() {
+  return Math.round((win.end - win.start) / 86400000) + 1;
+}
+function dayX(dt) { return dayOffset(dt) * dayWidth; }
+
+// ═══════════════════════════════════════════════════
+//  VISIBLE ROWS (flattened from tree)
+// ═══════════════════════════════════════════════════
+function getVisibleRows() {
+  const result = [];
+  function walk(parentId, depth) {
+    tasks.filter(t => t.parent === parentId).forEach(t => {
+      result.push({ task: t, depth });
+      if (t.type !== 'milestone' && t.expanded) {
+        walk(t.id, depth + 1);
+      }
+    });
+  }
+  walk(null, 0);
+  return result;
+}
+
+// ═══════════════════════════════════════════════════
+//  RENDER TREE
+// ═══════════════════════════════════════════════════
+function chipHtml(status) {
+  const map = { done:'chip-done', wip:'chip-wip', todo:'chip-todo', risk:'chip-risk' };
+  const lbl = { done:'完成', wip:'进行中', todo:'待办', risk:'风险' };
+  return `<span class="chip ${map[status]||'chip-todo'}">${lbl[status]||status}</span>`;
+}
+
+function renderTree() {
+  const rows = getVisibleRows();
+  const container = document.getElementById('task-tree');
+  container.innerHTML = '';
+
+  rows.forEach(({ task: t, depth }) => {
+    const hasChildren = tasks.some(x => x.parent === t.id);
+    const dur = t.type === 'milestone' ? '里程碑' :
+      Math.round((t.end - t.start) / 86400000) + 1 + '天';
+
+    const row = document.createElement('div');
+    row.className = 'task-row' + (selectedId === t.id ? ' selected' : '');
+    row.dataset.id = t.id;
+    row.style.paddingLeft = (8 + depth * 20) + 'px';
+
+    // Toggle button
+    let toggleHtml = `<div style="width:18px;flex-shrink:0"></div>`;
+    if (hasChildren && t.type !== 'milestone') {
+      toggleHtml = `<div class="task-toggle ${t.expanded ? '' : 'collapsed'}" onclick="toggleExpand(${t.id},event)">
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+          <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </div>`;
+    }
+
+    // Icon
+    let iconHtml = '';
+    if (t.type === 'milestone') {
+      iconHtml = `<svg class="task-icon" viewBox="0 0 16 16" fill="${t.color}">
+        <path d="M8 1L15 8L8 15L1 8Z"/>
+      </svg>`;
+    } else if (hasChildren) {
+      iconHtml = `<svg class="task-icon" viewBox="0 0 16 16" fill="${t.color}">
+        <rect x="1" y="4" width="14" height="9" rx="2"/>
+        <path d="M1 7h14" stroke="rgba(0,0,0,0.2)" stroke-width="1"/>
+      </svg>`;
+    } else {
+      iconHtml = `<svg class="task-icon" viewBox="0 0 16 16" fill="${t.color}">
+        <rect x="2" y="5" width="12" height="7" rx="1.5"/>
+      </svg>`;
+    }
+
+    row.innerHTML = `
+      ${toggleHtml}
+      ${iconHtml}
+      <span class="task-name-text ${t.type==='milestone'?'milestone':''}" title="${t.name}">${t.name}</span>
+      ${chipHtml(t.status)}
+      <div class="task-dur-cell">${dur}</div>
+    `;
+
+    row.addEventListener('click', () => selectTask(t.id));
+    container.appendChild(row);
+  });
+}
+
+// ═══════════════════════════════════════════════════
+//  RENDER GANTT HEADER
+// ═══════════════════════════════════════════════════
+function renderHeader() {
+  const days = totalDays();
+  const monthsEl = document.getElementById('gantt-months');
+  const daysEl = document.getElementById('gantt-days');
+  monthsEl.innerHTML = '';
+  daysEl.innerHTML = '';
+
+  // Group days by month
+  const monthGroups = [];
+  let cur = null;
+  for (let i = 0; i < days; i++) {
+    const dt = new Date(win.start); dt.setDate(dt.getDate() + i);
+    const key = dt.getFullYear() + '-' + dt.getMonth();
+    if (!cur || cur.key !== key) {
+      cur = { key, label: dt.toLocaleString('zh-CN',{year:'numeric',month:'long'}), count: 0, first: i };
+      monthGroups.push(cur);
+    }
+    cur.count++;
+  }
+
+  monthGroups.forEach(m => {
+    const el = document.createElement('div');
+    el.className = 'gantt-month';
+    el.style.width = (m.count * dayWidth) + 'px';
+    el.textContent = m.label;
+    monthsEl.appendChild(el);
+  });
+
+  for (let i = 0; i < days; i++) {
+    const dt = new Date(win.start); dt.setDate(dt.getDate() + i);
+    const isToday = dt.getTime() === today.getTime();
+    const dow = dt.getDay();
+    const isWeekend = dow === 0 || dow === 6;
+    const el = document.createElement('div');
+    el.className = 'gantt-day' + (isToday ? ' today' : '') + (isWeekend ? ' weekend' : '');
+    el.style.width = dayWidth + 'px';
+    el.textContent = dayWidth >= 20 ? dt.getDate() : (dt.getDate() % 5 === 0 ? dt.getDate() : '');
+    daysEl.appendChild(el);
+  }
+}
+
+// ═══════════════════════════════════════════════════
+//  RENDER GANTT ROWS (background grid)
+// ═══════════════════════════════════════════════════
+function renderGanttRows() {
+  const rows = getVisibleRows();
+  const days = totalDays();
+  const container = document.getElementById('gantt-rows');
+  container.innerHTML = '';
+  container.style.width = (days * dayWidth) + 'px';
+
+  rows.forEach(({ task: t }) => {
+    const row = document.createElement('div');
+    row.className = 'gantt-bg-row' + (selectedId === t.id ? ' selected' : '');
+    row.dataset.id = t.id;
+    row.style.width = (days * dayWidth) + 'px';
+
+    for (let i = 0; i < days; i++) {
+      const dt = new Date(win.start); dt.setDate(dt.getDate() + i);
+      const dow = dt.getDay();
+      const isWeekend = dow === 0 || dow === 6;
+      const isToday = dt.getTime() === today.getTime();
+      const cell = document.createElement('div');
+      cell.className = 'gantt-cell' + (isWeekend ? ' weekend' : '') + (isToday ? ' today-col' : '');
+      cell.style.width = dayWidth + 'px';
+      row.appendChild(cell);
+    }
+    row.addEventListener('click', () => selectTask(t.id));
+    container.appendChild(row);
+  });
+
+  // Today line
+  const tl = document.getElementById('today-line');
+  const tx = dayX(today) + dayWidth / 2;
+  tl.style.left = tx + 'px';
+  tl.style.height = Math.max(rows.length * 44, 400) + 'px';
+}
+
+// ═══════════════════════════════════════════════════
+//  RENDER BARS
+// ═══════════════════════════════════════════════════
+function renderBars() {
+  const rows = getVisibleRows();
+  const layer = document.getElementById('gantt-bars-layer');
+  // Remove old bars (keep svg)
+  Array.from(layer.children).forEach(c => { if (c.tagName !== 'svg') c.remove(); });
+
+  rows.forEach(({ task: t }, rowIdx) => {
+    const top = rowIdx * 44;
+
+    if (t.type === 'milestone') {
+      const x = dayX(t.start) + dayWidth / 2;
+      const wrap = document.createElement('div');
+      wrap.className = 'gantt-bar-wrap';
+      wrap.style.top = top + 'px';
+      wrap.style.left = '0';
+      wrap.style.width = '100%';
+
+      const diamond = document.createElement('div');
+      diamond.className = 'milestone-diamond';
+      diamond.style.left = (x - 10) + 'px';
+      diamond.style.top = '12px';
+      diamond.dataset.id = t.id;
+
+      diamond.addEventListener('mouseenter', e => showTooltip(e, t));
+      diamond.addEventListener('mouseleave', hideTooltip);
+      diamond.addEventListener('click', () => selectTask(t.id));
+
+      wrap.appendChild(diamond);
+      layer.appendChild(wrap);
+      return;
+    }
+
+    const x = dayX(t.start);
+    const w = Math.max((dayX(t.end) - dayX(t.start)) + dayWidth, dayWidth);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'gantt-bar-wrap';
+    wrap.style.top = top + 'px';
+    wrap.style.left = '0';
+    wrap.style.width = '100%';
+
+    const bar = document.createElement('div');
+    bar.className = 'gantt-bar';
+    bar.style.left = x + 'px';
+    bar.style.width = w + 'px';
+    bar.style.background = `linear-gradient(135deg, ${t.color}dd, ${t.color}99)`;
+    bar.dataset.id = t.id;
+
+    // Progress fill
+    const prog = document.createElement('div');
+    prog.className = 'bar-progress';
+    prog.style.width = t.progress + '%';
+    prog.style.background = '#fff';
+    bar.appendChild(prog);
+
+    // Label
+    if (w > 40) {
+      const lbl = document.createElement('div');
+      lbl.className = 'bar-label';
+      lbl.textContent = t.name;
+      bar.appendChild(lbl);
+    }
+
+    // Resize handles
+    const rl = document.createElement('div');
+    rl.className = 'bar-resize-l';
+    const rr = document.createElement('div');
+    rr.className = 'bar-resize-r';
+    bar.appendChild(rl);
+    bar.appendChild(rr);
+
+    // Drag
+    makeDraggable(bar, t, rl, rr);
+    bar.addEventListener('mouseenter', e => showTooltip(e, t));
+    bar.addEventListener('mouseleave', hideTooltip);
+    bar.addEventListener('click', () => selectTask(t.id));
+
+    wrap.appendChild(bar);
+    layer.appendChild(wrap);
+  });
+
+  renderDeps();
+}
+
+// ═══════════════════════════════════════════════════
+//  DRAG & RESIZE
+// ═══════════════════════════════════════════════════
+function makeDraggable(bar, task, handleL, handleR) {
+  let dragging = false;
+  let resizingL = false, resizingR = false;
+  let startX, origLeft, origWidth;
+  let origStart, origEnd;
+  let ghost = null;
+
+  function startOp(e, mode) {
+    e.stopPropagation();
+    e.preventDefault();
+    dragging = mode === 'drag';
+    resizingL = mode === 'left';
+    resizingR = mode === 'right';
+    startX = e.clientX;
+    origLeft = parseInt(bar.style.left);
+    origWidth = parseInt(bar.style.width);
+    origStart = new Date(task.start);
+    origEnd = new Date(task.end);
+    bar.classList.add('dragging');
+    hideTooltip();
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', endOp);
+  }
+
+  function onMove(e) {
+    const dx = e.clientX - startX;
+    const daysDelta = Math.round(dx / dayWidth);
+
+    if (dragging) {
+      const newStart = new Date(origStart); newStart.setDate(newStart.getDate() + daysDelta);
+      const newEnd   = new Date(origEnd);   newEnd.setDate(newEnd.getDate() + daysDelta);
+      task.start = newStart; task.end = newEnd;
+      bar.style.left = (origLeft + daysDelta * dayWidth) + 'px';
+    } else if (resizingR) {
+      const newEnd = new Date(origEnd); newEnd.setDate(newEnd.getDate() + daysDelta);
+      if (newEnd > task.start) {
+        task.end = newEnd;
+        bar.style.width = Math.max(origWidth + daysDelta * dayWidth, dayWidth) + 'px';
+      }
+    } else if (resizingL) {
+      const newStart = new Date(origStart); newStart.setDate(newStart.getDate() + daysDelta);
+      if (newStart < task.end) {
+        task.start = newStart;
+        bar.style.left = (origLeft + daysDelta * dayWidth) + 'px';
+        bar.style.width = Math.max(origWidth - daysDelta * dayWidth, dayWidth) + 'px';
+      }
+    }
+    renderDeps();
+  }
+
+  function endOp() {
+    bar.classList.remove('dragging');
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', endOp);
+    renderTree(); // update durations
+    renderDeps();
+  }
+
+  bar.addEventListener('mousedown', e => {
+    if (e.target === handleL || e.target === handleR) return;
+    startOp(e, 'drag');
+  });
+  handleL.addEventListener('mousedown', e => startOp(e, 'left'));
+  handleR.addEventListener('mousedown', e => startOp(e, 'right'));
+}
+
+// ═══════════════════════════════════════════════════
+//  DEPENDENCIES
+// ═══════════════════════════════════════════════════
+function renderDeps() {
+  const svg = document.getElementById('dep-svg');
+  svg.innerHTML = '';
+  if (!showDeps) return;
+
+  const rows = getVisibleRows();
+  const rowMap = {};
+  rows.forEach(({ task: t }, i) => { rowMap[t.id] = i; });
+
+  dependencies.forEach(dep => {
+    const fromTask = tasks.find(t => t.id === dep.from);
+    const toTask   = tasks.find(t => t.id === dep.to);
+    if (!fromTask || !toTask) return;
+    if (rowMap[dep.from] === undefined || rowMap[dep.to] === undefined) return;
+
+    const fromRow = rowMap[dep.from];
+    const toRow   = rowMap[dep.to];
+
+    // start point: right edge of from bar
+    let x1, y1, x2, y2;
+    const rowH = 44;
+
+    if (fromTask.type === 'milestone') {
+      x1 = dayX(fromTask.start) + dayWidth / 2 + 10;
+    } else {
+      x1 = dayX(fromTask.end) + dayWidth;
+    }
+    y1 = fromRow * rowH + rowH / 2;
+
+    if (toTask.type === 'milestone') {
+      x2 = dayX(toTask.start) + dayWidth / 2 - 10;
+    } else {
+      x2 = dayX(toTask.start);
+    }
+    y2 = toRow * rowH + rowH / 2;
+
+    // Build path
+    const midX = (x1 + x2) / 2;
+    const d = `M${x1},${y1} C${midX},${y1} ${midX},${y2} ${x2},${y2}`;
+
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('class', 'dep-arrow');
+
+    // Arrowhead
+    const dx = x2 - midX, dy = 0;
+    const angle = Math.atan2(y2 - y1, x2 - x1);
+    const ah = 7;
+    const ax1 = x2 - ah * Math.cos(angle - 0.4);
+    const ay1 = y2 - ah * Math.sin(angle - 0.4);
+    const ax2 = x2 - ah * Math.cos(angle + 0.4);
+    const ay2 = y2 - ah * Math.sin(angle + 0.4);
+
+    const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+    arrow.setAttribute('points', `${x2},${y2} ${ax1},${ay1} ${ax2},${ay2}`);
+    arrow.setAttribute('class', 'dep-arrowhead');
+
+    svg.appendChild(path);
+    svg.appendChild(arrow);
+  });
+}
+
+// ═══════════════════════════════════════════════════
+//  TOOLTIP
+// ═══════════════════════════════════════════════════
+function showTooltip(e, t) {
+  const tip = document.getElementById('tooltip');
+  const dur = t.type === 'milestone' ? '里程碑' :
+    (Math.round((t.end - t.start) / 86400000) + 1) + ' 天';
+  const statusLabel = { done:'已完成', wip:'进行中', todo:'待开始', risk:'存在风险' };
+
+  tip.innerHTML = `
+    <div class="tooltip-title">${t.name}</div>
+    <div class="tooltip-row"><span class="tooltip-key">开始</span><span class="tooltip-val">${fmt(t.start)}</span></div>
+    <div class="tooltip-row"><span class="tooltip-key">结束</span><span class="tooltip-val">${fmt(t.end)}</span></div>
+    <div class="tooltip-row"><span class="tooltip-key">工期</span><span class="tooltip-val">${dur}</span></div>
+    <div class="tooltip-row"><span class="tooltip-key">进度</span><span class="tooltip-val">${t.progress}%</span></div>
+    <div class="tooltip-row"><span class="tooltip-key">状态</span><span class="tooltip-val">${statusLabel[t.status]||t.status}</span></div>
+    ${t.type!=='milestone' ? `<div class="tooltip-prog-bar"><div class="tooltip-prog-fill" style="width:${t.progress}%"></div></div>` : ''}
+  `;
+  tip.classList.add('visible');
+  positionTooltip(e);
+}
+
+function positionTooltip(e) {
+  const tip = document.getElementById('tooltip');
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if (x + 210 > window.innerWidth) x = e.clientX - 210;
+  if (y + 160 > window.innerHeight) y = e.clientY - 160;
+  tip.style.left = x + 'px';
+  tip.style.top = y + 'px';
+}
+
+document.addEventListener('mousemove', e => {
+  const tip = document.getElementById('tooltip');
+  if (tip.classList.contains('visible')) positionTooltip(e);
+});
+
+function hideTooltip() {
+  document.getElementById('tooltip').classList.remove('visible');
+}
+
+// ═══════════════════════════════════════════════════
+//  INTERACTIONS
+// ═══════════════════════════════════════════════════
+function toggleExpand(id, e) {
+  e.stopPropagation();
+  const t = tasks.find(x => x.id === id);
+  if (t) { t.expanded = !t.expanded; render(); }
+}
+
+function selectTask(id) {
+  selectedId = (selectedId === id) ? null : id;
+  render();
+}
+
+function scrollToToday() {
+  const ganttBody = document.getElementById('gantt-scroll-x');
+  const tx = dayX(today);
+  const visW = ganttBody.clientWidth;
+  ganttBody.scrollLeft = Math.max(0, tx - visW / 2 + dayWidth / 2);
+}
+
+function setZoom(mode, btn) {
+  document.querySelectorAll('#btn-day,#btn-week,#btn-month').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (mode === 'day') dayWidth = 28;
+  else if (mode === 'week') dayWidth = 10;
+  else if (mode === 'month') dayWidth = 4;
+  document.getElementById('zoom-label').textContent = dayWidth + 'px/天';
+  render();
+}
+
+function zoomIn()  { dayWidth = Math.min(dayWidth + 6, 80); document.getElementById('zoom-label').textContent = dayWidth+'px/天'; render(); }
+function zoomOut() { dayWidth = Math.max(dayWidth - 6, 4);  document.getElementById('zoom-label').textContent = dayWidth+'px/天'; render(); }
+
+function toggleDeps() { showDeps = !showDeps; renderDeps(); }
+
+// ═══════════════════════════════════════════════════
+//  PANEL RESIZER
+// ═══════════════════════════════════════════════════
+(function() {
+  const panel = document.getElementById('tree-panel');
+  const resizer = document.getElementById('panel-resizer');
+  let dragging = false, startX, startW;
+  resizer.addEventListener('mousedown', e => {
+    dragging = true; startX = e.clientX; startW = panel.offsetWidth;
+    resizer.classList.add('active');
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', end);
+  });
+  function onMove(e) {
+    if (!dragging) return;
+    const w = Math.max(200, Math.min(600, startW + (e.clientX - startX)));
+    panel.style.width = w + 'px';
+    document.documentElement.style.setProperty('--tree-w', w + 'px');
+  }
+  function end() {
+    dragging = false; resizer.classList.remove('active');
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', end);
+  }
+})();
+
+// ═══════════════════════════════════════════════════
+//  SCROLL SYNC
+// ═══════════════════════════════════════════════════
+function syncScroll() {
+  const treeScroll = document.getElementById('tree-scroll');
+  const ganttBody  = document.getElementById('gantt-body');
+  let syncing = false;
+  treeScroll.addEventListener('scroll', () => {
+    if (syncing) return; syncing = true;
+    ganttBody.scrollTop = treeScroll.scrollTop;
+    requestAnimationFrame(() => syncing = false);
+  });
+  ganttBody.addEventListener('scroll', () => {
+    if (syncing) return; syncing = true;
+    treeScroll.scrollTop = ganttBody.scrollTop;
+    requestAnimationFrame(() => syncing = false);
+  });
+}
+
+// ═══════════════════════════════════════════════════
+//  MODAL
+// ═══════════════════════════════════════════════════
+function openModal() {
+  const overlay = document.getElementById('modal-overlay');
+  const parentSel = document.getElementById('f-parent');
+  parentSel.innerHTML = '<option value="">无（顶级）</option>';
+  tasks.forEach(t => {
+    const opt = document.createElement('option');
+    opt.value = t.id;
+    opt.textContent = t.name;
+    parentSel.appendChild(opt);
+  });
+  // default dates
+  document.getElementById('f-start').value = fmt(today);
+  document.getElementById('f-end').value = fmt(d(5));
+  overlay.classList.add('open');
+}
+function closeModal() { document.getElementById('modal-overlay').classList.remove('open'); }
+
+function addTaskFromModal() {
+  const name = document.getElementById('f-name').value.trim();
+  if (!name) { document.getElementById('f-name').focus(); return; }
+  const start = new Date(document.getElementById('f-start').value);
+  const end   = new Date(document.getElementById('f-end').value);
+  const type  = document.getElementById('f-type').value;
+  const pv    = document.getElementById('f-parent').value;
+  const progress = parseInt(document.getElementById('f-progress').value) || 0;
+  const color = document.getElementById('f-color').value;
+  const parent = pv ? parseInt(pv) : null;
+
+  tasks.push({
+    id: nextId++, parent, name,
+    start, end: type === 'milestone' ? start : end,
+    color, progress, type, status: 'todo', expanded: false
+  });
+  // Expand parent
+  if (parent) { const p = tasks.find(t => t.id === parent); if (p) p.expanded = true; }
+  closeModal();
+  win = getWindow();
+  render();
+}
+
+document.getElementById('modal-overlay').addEventListener('click', e => {
+  if (e.target === document.getElementById('modal-overlay')) closeModal();
+});
+
+// ═══════════════════════════════════════════════════
+//  MAIN RENDER
+// ═══════════════════════════════════════════════════
+function render() {
+  win = getWindow();
+  const days = totalDays();
+
+  // set svg size
+  const rows = getVisibleRows();
+  const totalH = rows.length * 44;
+  const totalW = days * dayWidth;
+  const svg = document.getElementById('dep-svg');
+  svg.setAttribute('width', totalW);
+  svg.setAttribute('height', Math.max(totalH, 400));
+
+  document.getElementById('gantt-bars-layer').style.height = totalH + 'px';
+
+  renderHeader();
+  renderGanttRows();
+  renderTree();
+  renderBars();
+}
+
+// ═══════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded', () => {
+  render();
+  syncScroll();
+  setTimeout(scrollToToday, 100);
+});
+</script>
+</body>
+</html>

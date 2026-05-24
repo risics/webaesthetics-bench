@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Excel to Chart - 在线表格转图片工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+        * {
+            font-family: 'Inter', sans-serif;
+        }
+
+        .drag-active {
+            border-color: #3b82f6 !important;
+            background-color: #eff6ff !important;
+        }
+
+        .table-cell {
+            transition: all 0.2s ease;
+        }
+
+        .table-cell:focus {
+            outline: 2px solid #3b82f6;
+            outline-offset: -2px;
+            background-color: #eff6ff;
+        }
+
+        .table-cell:hover {
+            background-color: #f8fafc;
+        }
+
+        .range-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            background: #3b82f6;
+            cursor: pointer;
+            border-radius: 50%;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 400px;
+            width: 100%;
+        }
+
+        .fade-in {
+            animation: fadeIn 0.3s ease-in;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .loading-spinner {
+            border: 3px solid #f3f4f6;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
+        .glass-effect {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <!-- Header -->
+    <header class="gradient-bg text-white shadow-lg">
+        <div class="container mx-auto px-6 py-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-3">
+                    <div class="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center">
+                        <i class="fas fa-chart-line text-xl"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold">Excel to Chart</h1>
+                        <p class="text-sm text-white/80">在线表格转图片工具</p>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <button onclick="showHelp()" class="text-white/80 hover:text-white transition">
+                        <i class="fas fa-question-circle text-xl"></i>
+                    </button>
+                    <a href="https://github.com" target="_blank" class="text-white/80 hover:text-white transition">
+                        <i class="fab fa-github text-xl"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="container mx-auto px-6 py-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- Left Panel: Upload & Data Selection -->
+            <div class="lg:col-span-3 space-y-6">
+                <!-- File Upload -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+                    <h2 class="text-sm font-semibold text-gray-700 mb-4 flex items-center">
+                        <i class="fas fa-upload mr-2 text-blue-500"></i>
+                        文件上传
+                    </h2>
+
+                    <div id="dropZone" class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer transition-all hover:border-blue-400 hover:bg-blue-50">
+                        <i class="fas fa-cloud-upload-alt text-3xl text-gray-400 mb-3"></i>
+                        <p class="text-sm text-gray-600 mb-2">拖拽 Excel 文件到此处</p>
+                        <p class="text-xs text-gray-400">或点击选择文件</p>
+                        <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" class="hidden">
+                    </div>
+
+                    <div class="mt-4 flex gap-2">
+                        <button onclick="loadSampleData()" class="flex-1 py-2 px-3 text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition">
+                            <i class="fas fa-table mr-1"></i> 示例数据
+                        </button>
+                        <button onclick="clearData()" class="flex-1 py-2 px-3 text-xs bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition">
+                            <i class="fas fa-trash-alt mr-1"></i> 清空
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Data Range Selection -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+                    <h2 class="text-sm font-semibold text-gray-700 mb-4 flex items-center">
+                        <i class="fas fa-crosshairs mr-2 text-green-500"></i>
+                        数据范围选择
+                    </h2>
+
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1">数据起始行</label>
+                            <input type="number" id="startRow" value="1" min="1" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-blue-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1">数据结束行</label>
+                            <input type="number" id="endRow" value="" min="1" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-blue-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1">数据起始列</label>
+                            <input type="number" id="startCol" value="1" min="1" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-blue-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1">数据结束列</label>
+                            <input type="number" id="endCol" value="" min="1" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-blue-500">
+                        </div>
+
+                        <div class="flex items-center gap-2 pt-2">
+                            <input type="checkbox" id="hasHeader" checked class="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500">
+                            <label for="hasHeader" class="text-sm text-gray-600">第一行是表头</label>
+                        </div>
+
+                        <button onclick="applyRange()" class="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition">
+                            应用范围
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Axis Selection -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+                    <h2 class="text-sm font-semibold text-gray-700 mb-4 flex items-center">
+                        <i class="fas fa-arrows-alt mr-2 text-purple-500"></i>
+                        坐标轴设置
+                    </h2>
+
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-2">X 轴数据（类别）</label>
+                            <select id="xAxisSelect" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-blue-500">
+                                <option value="">请选择...</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-2">Y 轴数据（数值）</label>
+                            <div id="yAxisContainer" class="space-y-2 max-h-40 overflow-y-auto custom-scrollbar">
+                                <p class="text-xs text-gray-400 italic">请先上传数据</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Center Panel: Data Table -->
+            <div class="lg:col-span-5">
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 h-full flex flex-col">
+                    <div class="p-5 border-b border-gray-100 flex items-center justify-between">
+                        <h2 class="text-sm font-semibold text-gray-700 flex items-center">
+                            <i class="fas fa-table mr-2 text-orange-500"></i>
+                            数据编辑
+                        </h2>
+                        <div class="flex items-center gap-2">
+                            <span id="rowCount" class="text-xs text-gray-500">0 行 × 0 列</span>
+                            <button onclick="addRow()" class="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded transition" title="添加行">
+                                <i class="fas fa-plus"></i>
+                            </button>
+                            <button onclick="addCol()" class="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded transition" title="添加列">
+                                <i class="fas fa-plus-square"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="flex-1 overflow-auto custom-scrollbar p-4">
+                        <div id="tableContainer" class="min-w-full">
+                            <div class="text-center py-12 text-gray-400">
+                                <i class="fas fa-table text-4xl mb-3"></i>
+                                <p class="text-sm">暂无数据，请上传 Excel 文件</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="p-4 border-t border-gray-100 bg-gray-50 rounded-b-xl">
+                        <p class="text-xs text-gray-500">
+                            <i class="fas fa-info-circle mr-1"></i>
+                            点击单元格可直接编辑数据，图表将实时同步更新
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel: Chart Preview -->
+            <div class="lg:col-span-4 space-y-6">
+                <!-- Chart Type Selection -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+                    <h2 class="text-sm font-semibold text-gray-700 mb-4 flex items-center">
+                        <i class="fas fa-chart-pie mr-2 text-indigo-500"></i>
+                        图表类型
+                    </h2>
+
+                    <div class="grid grid-cols-4 gap-2">
+                        <button onclick="setChartType('bar')" class="chart-type-btn p-3 rounded-lg border-2 border-blue-500 bg-blue-50 text-blue-600 transition" data-type="bar">
+                            <i class="fas fa-chart-bar text-lg mb-1 block"></i>
+                            <span class="text-xs">柱状图</span>
+                        </button>
+                        <button onclick="setChartType('line')" class="chart-type-btn p-3 rounded-lg border-2 border-gray-200 text-gray-600 hover:border-blue-300 transition" data-type="line">
+                            <i class="fas fa-chart-line text-lg mb-1 block"></i>
+                            <span class="text-xs">折线图</span>
+                        </button>
+                        <button onclick="setChartType('pie')" class="chart-type-btn p-3 rounded-lg border-2 border-gray-200 text-gray-600 hover:border-blue-300 transition" data-type="pie">
+                            <i class="fas fa-chart-pie text-lg mb-1 block"></i>
+                            <span class="text-xs">饼图</span>
+                        </button>
+                        <button onclick="setChartType('doughnut')" class="chart-type-btn p-3 rounded-lg border-2 border-gray-200 text-gray-600 hover:border-blue-300 transition" data-type="doughnut">
+                            <i class="fas fa-circle-notch text-lg mb-1 block"></i>
+                            <span class="text-xs">环形图</span>
+                        </button>
+                        <button onclick="setChartType('radar')" class="chart-type-btn p-3 rounded-lg border-2 border-gray-200 text-gray-600 hover:border-blue-300 transition" data-type="radar">
+                            <i class="fas fa-bullseye text-lg mb-1 block"></i>
+                            <span class="text-xs">雷达图</span>
+                        </button>
+                        <button onclick="setChartType('polarArea')" class="chart-type-btn p-3 rounded-lg border-2 border-gray-200 text-gray-600 hover:border-blue-300 transition" data-type="polarArea">
+                            <i class="fas fa-snowflake text-lg mb-1 block"></i>
+                            <span class="text-xs">极地图</span>
+                        </button>
+                        <button onclick="setChartType('horizontalBar')" class="chart-type-btn p-3 rounded-lg border-2 border-gray-200 text-gray-600 hover:border-blue-300 transition" data-type="horizontalBar">
+                            <i class="fas fa-chart-bar fa-rotate-90 text-lg mb-1 block"></i>
+                            <span class="text-xs">条形图</span>
+                        </button>
+                        <button onclick="setChartType('area')" class="chart-type-btn p-3 rounded-lg border-2 border-gray-200 text-gray-600 hover:border-blue-300 transition" data-type="area">
+                            <i class="fas fa-chart-area text-lg mb-1 block"></i>
+                            <span class="text-xs">面积图</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Chart Settings -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+                    <h2 class="text-sm font-semibold text-gray-700 mb-4 flex items-center">
+                        <i class="fas fa-cog mr-2 text-gray-500"></i>
+                        图表设置
+                    </h2>
+
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1">图表标题</label>
+                            <input type="text" id="chartTitle" value="数据分析图表" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-blue-500">
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs text-gray-500 mb-1">宽度 (px)</label>
+                                <input type="number" id="chartWidth" value="800" min="200" max="2000" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-gray-500 mb-1">高度 (px)</label>
+                                <input type="number" id="chartHeight" value="400" min="200" max="1200" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-blue-500">
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between">
+                            <label class="text-sm text-gray-600">显示图例</label>
+                            <input type="checkbox" id="showLegend" checked class="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500">
+                        </div>
+
+                        <div class="flex items-center justify-between">
+                            <label class="text-sm text-gray-600">显示数据标签</label>
+                            <input type="checkbox" id="showDataLabels" class="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500">
+                        </div>
+
+                        <div class="flex items-center justify-between">
+                            <label class="text-sm text-gray-600">显示网格线</label>
+                            <input type="checkbox" id="showGrid" checked class="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-2">主题配色</label>
+                            <div class="flex gap-2">
+                                <button onclick="setColorTheme('default')" class="w-8 h-8 rounded-full bg-gradient-to-br from-blue-400 to-blue-600 ring-2 ring-offset-2 ring-blue-500"></button>
+                                <button onclick="setColorTheme('warm')" class="w-8 h-8 rounded-full bg-gradient-to-br from-orange-400 to-red-600"></button>
+                                <button onclick="setColorTheme('cool')" class="w-8 h-8 rounded-full bg-gradient-to-br from-green-400 to-teal-600"></button>
+                                <button onclick="setColorTheme('pastel')" class="w-8 h-8 rounded-full bg-gradient-to-br from-pink-300 to-purple-400"></button>
+                                <button onclick="setColorTheme('dark')" class="w-8 h-8 rounded-full bg-gradient-to-br from-gray-600 to-gray-800"></button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Chart Preview -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-sm font-semibold text-gray-700 flex items-center">
+                            <i class="fas fa-eye mr-2 text-teal-500"></i>
+                            图表预览
+                        </h2>
+                        <button onclick="refreshChart()" class="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded transition">
+                            <i class="fas fa-sync-alt"></i>
+                        </button>
+                    </div>
+
+                    <div id="chartWrapper" class="chart-container bg-gray-50 rounded-lg border border-gray-100 flex items-center justify-center">
+                        <div class="text-center text-gray-400">
+                            <i class="fas fa-chart-bar text-4xl mb-2"></i>
+                            <p class="text-sm">图表预览区域</p>
+                        </div>
+                    </div>
+
+                    <div class="mt-4 flex gap-2">
+                        <button onclick="downloadChart('png')" class="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition flex items-center justify-center">
+                            <i class="fas fa-download mr-2"></i> 下载 PNG
+                        </button>
+                        <button onclick="downloadChart('jpg')" class="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-medium transition flex items-center justify-center">
+                            <i class="fas fa-download mr-2"></i> 下载 JPG
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Help Modal -->
+    <div id="helpModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50">
+        <div class="bg-white rounded-xl max-w-2xl w-full mx-4 max-h-[80vh] overflow-auto">
+            <div class="p-6 border-b border-gray-100">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-lg font-semibold text-gray-800">使用帮助</h3>
+                    <button onclick="closeHelp()" class="text-gray-400 hover:text-gray-600">
+                        <i class="fas fa-times text-xl"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="p-6 space-y-4">
+                <div class="flex items-start gap-3">
+                    <div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0">
+                        <span class="text-blue-600 font-semibold text-sm">1</span>
+                    </div>
+                    <div>
+                        <h4 class="font-medium text-gray-800">上传 Excel 文件</h4>
+                        <p class="text-sm text-gray-600 mt-1">支持 .xlsx、.xls 和 .csv 格式。拖拽文件到上传区域或点击选择文件。</p>
+                    </div>
+                </div>
+                <div class="flex items-start gap-3">
+                    <div class="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
+                        <span class="text-green-600 font-semibold text-sm">2</span>
+                    </div>
+                    <div>
+                        <h4 class="font-medium text-gray-800">选择数据范围</h4>
+                        <p class="text-sm text-gray-600 mt-1">设置数据的起始和结束行列，勾选"第一行是表头"如果数据包含列标题。</p>
+                    </div>
+                </div>
+                <div class="flex items-start gap-3">
+                    <div class="w-8 h-8 bg-purple-100 rounded-full flex items-center justify-center flex-shrink-0">
+                        <span class="text-purple-600 font-semibold text-sm">3</span>
+                    </div>
+                    <div>
+                        <h4 class="font-medium text-gray-800">设置坐标轴</h4>
+                        <p class="text-sm text-gray-600 mt-1">选择 X 轴数据（通常是类别或标签）和 Y 轴数据（数值系列）。</p>
+                    </div>
+                </div>
+                <div class="flex items-start gap-3">
+                    <div class="w-8 h-8 bg-orange-100 rounded-full flex items-center justify-center flex-shrink-0">
+                        <span class="text-orange-600 font-semibold text-sm">4</span>
+                    </div>
+                    <div>
+                        <h4 class="font-medium text-gray-800">选择图表类型</h4>
+                        <p class="text-sm text-gray-600 mt-1">根据数据特点选择合适的图表类型：柱状图、折线图、饼图等。</p>
+                    </div>
+                </div>
+                <div class="flex items-start gap-3">
+                    <div class="w-8 h-8 bg-pink-100 rounded-full flex items-center justify-center flex-shrink-0">
+                        <span class="text-pink-600 font-semibold text-sm">5</span>
+                    </div>
+                    <div>
+                        <h4 class="font-medium text-gray-800">编辑和同步</h4>
+                        <p class="text-sm text-gray-600 mt-1">直接在表格中编辑数据，图表将实时更新。完成后下载为图片。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-6 right-6 bg-gray-800 text-white px-6 py-3 rounded-lg shadow-lg transform translate-y-20 opacity-0 transition-all duration-300 z-50">
+        <span id="toastMessage">操作成功</span>
+    </div>
+
+    <script>
+        // Global state
+        let rawData = [];
+        let headers = [];
+        let currentChart = null;
+        let currentChartType = 'bar';
+        let colorTheme = 'default';
+
+        const colorThemes = {
+            default: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316'],
+            warm: ['#f97316', '#ef4444', '#f59e0b', '#dc2626', '#ea580c', '#fb923c', '#fca5a5', '#fdba74'],
+            cool: ['#06b6d4', '#10b981', '#3b82f6', '#0ea5e9', '#14b8a6', '#6366f1', '#8b5cf6', '#a855f7'],
+            pastel: ['#fca5a5', '#fdba74', '#fcd34d', '#86efac', '#93c5fd', '#c4b5fd', '#f0abfc', '#fda4af'],
+            dark: ['#374151', '#4b5563', '#6b7280', '#9ca3af', '#1f2937', '#111827', '#7c3aed', '#db2777']
+        };
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            setupDragAndDrop();
+            setupEventListeners();
+        });
+
+        function setupDragAndDrop() {
+            const dropZone = document.getElementById('dropZone');
+            const fileInput = document.getElementById('fileInput');
+
+            dropZone.addEventListener('click', () => fileInput.click());
+
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.classList.add('drag-active');
+            });
+
+            dropZone.addEventListener('dragleave', () => {
+                dropZone.classList.remove('drag-active');
+            });
+
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('drag-active');
+                const files = e.dataTransfer.files;
+                if (files.length > 0) {
+                    handleFile(files[0]);
+                }
+            });
+
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files.length > 0) {
+                    handleFile(e.target.files[0]);
+                }
+            });
+        }
+
+        function setupEventListeners() {
+            document.getElementById('chartTitle').addEventListener('input', debounce(refreshChart, 300));
+            document.getElementById('chartWidth').addEventListener('change', updateChartSize);
+            document.getElementById('chartHeight').addEventListener('change', updateChartSize);
+            document.getElementById('showLegend').addEventListener('change', refreshChart);
+            document.getElementById('showDataLabels').addEventListener('change', refreshChart);
+            document.getElementById('showGrid').addEventListener('change', refreshChart);
+            document.getElementById('xAxisSelect').addEventListener('change', refreshChart);
+        }
+
+        function handleFile(file) {
+            showToast('正在读取文件...');
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
+
+                    if (jsonData.length === 0) {
+                        showToast('文件为空');
+                        return;
+                    }
+
+                    loadData(jsonData);
+                    showToast('文件读取成功');
+                } catch (error) {
+                    showToast('文件读取失败：' + error.message);
+                    console.error(error);
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function loadData(data) {
+            rawData = data;
+
+            // Update row/col inputs
+            document.getElementById('startRow').value = 1;
+            document.getElementById('endRow').value = data.length;
+            document.getElementById('startCol').value = 1;
+            document.getElementById('endCol').value = Math.max(...data.map(row => row.length));
+
+            renderTable();
+            updateAxisOptions();
+            applyRange();
+        }
+
+        function loadSampleData() {
+            const sampleData = [
+                ['月份', '销售额', '利润', '客户数'],
+                ['1月', 12000, 3500, 150],
+                ['2月', 15000, 4200, 180],
+                ['3月', 18000, 5100, 220],
+                ['4月', 14000, 3800, 190],
+                ['5月', 22000, 6500, 280],
+                ['6月', 25000, 7200, 310]
+            ];
+            loadData(sampleData);
+            showToast('已加载示例数据');
+        }
+
+        function clearData() {
+            rawData = [];
+            headers = [];
+            document.getElementById('tableContainer').innerHTML = `
+                <div class="text-center py-12 text-gray-400">
+                    <i class="fas fa-table text-4xl mb-3"></i>
+                    <p class="text-sm">暂无数据，请上传 Excel 文件</p>
+                </div>
+            `;
+            document.getElementById('rowCount').textContent = '0 行 × 0 列';
+            document.getElementById('xAxisSelect').innerHTML = '<option value="">请选择...</option>';
+            document.getElementById('yAxisContainer').innerHTML = '<p class="text-xs text-gray-400 italic">请先上传数据</p>';
+
+            if (currentChart) {
+                currentChart.destroy();
+                currentChart = null;
+            }
+
+            document.getElementById('chartWrapper').innerHTML = `
+                <div class="text-center text-gray-400">
+                    <i class="fas fa-chart-bar text-4xl mb-2"></i>
+                    <p class="text-sm">图表预览区域</p>
+                </div>
+            `;
+
+            showToast('数据已清空');
+        }
+
+        function renderTable() {
+            if (rawData.length === 0) return;
+
+            const startRow = parseInt(document.getElementById('startRow').value) - 1;
+            const endRow = parseInt(document.getElementById('endRow').value);
+            const startCol = parseInt(document.getElementById('startCol').value) - 1;
+            const endCol = parseInt(document.getElementById('endCol').value);
+            const hasHeader = document.getElementById('hasHeader').checked;
+
+            const displayData = rawData.slice(startRow, endRow).map(row =>
+                row.slice(startCol, endCol)
+            );
+
+            if (displayData.length === 0) return;
+
+            headers = hasHeader ? displayData[0] : displayData[0].map((_, i) => `列 ${i + 1}`);
+            const bodyData = hasHeader ? displayData.slice(1) : displayData;
+
+            let html = '<table class="w-full border-collapse">';
+
+            // Header
+            html += '<thead><tr>';
+            headers.forEach((header, i) => {
+                html += `<th class="border border-gray-200 px-3 py-2 text-left text-xs font-semibold text-gray-600 bg-gray-50 min-w-[100px]">${header}</th>`;
+            });
+            html += '</tr></thead>';
+
+            // Body
+            html += '<tbody>';
+            bodyData.forEach((row, rowIdx) => {
+                html += '<tr>';
+                row.forEach((cell, colIdx) => {
+                    const value = cell !== undefined ? cell : '';
+                    html += `<td class="border border-gray-200 px-3 py-2 text-sm text-gray-700 table-cell" contenteditable="true" onblur="updateCell(${rowIdx}, ${colIdx}, this)" data-row="${rowIdx}" data-col="${colIdx}">${value}</td>`;
+                });
+                html += '</tr>';
+            });
+            html += '</tbody></table>';
+
+            document.getElementById('tableContainer').innerHTML = html;
+            document.getElementById('rowCount').textContent = `${bodyData.length} 行 × ${headers.length} 列`;
+        }
+
+        function updateCell(rowIdx, colIdx, element) {
+            const startRow = parseInt(document.getElementById('startRow').value);
+            const startCol = parseInt(document.getElementById('startCol').value);
+            const hasHeader = document.getElementById('hasHeader').checked;
+
+            const actualRow = startRow - 1 + rowIdx + (hasHeader ? 1 : 0);
+            const actualCol = startCol - 1 + colIdx;
+
+            if (!rawData[actualRow]) rawData[actualRow] = [];
+            rawData[actualRow][actualCol] = element.textContent;
+
+            refreshChart();
+        }
+
+        function addRow() {
+            if (rawData.length === 0) {
+                rawData = [['']];
+            } else {
+                const newRow = new Array(rawData[0].length).fill('');
+                rawData.push(newRow);
+            }
+            document.getElementById('endRow').value = rawData.length;
+            renderTable();
+            refreshChart();
+        }
+
+        function addCol() {
+            if (rawData.length === 0) {
+                rawData = [['']];
+            } else {
+                rawData.forEach(row => row.push(''));
+            }
+            document.getElementById('endCol').value = rawData[0].length;
+            renderTable();
+            updateAxisOptions();
+            refreshChart();
+        }
+
+        function applyRange() {
+            renderTable();
+            updateAxisOptions();
+            refreshChart();
+        }
+
+        function updateAxisOptions() {
+            const xSelect = document.getElementById('xAxisSelect');
+            const yContainer = document.getElementById('yAxisContainer');
+
+            if (headers.length === 0) {
+                xSelect.innerHTML = '<option value="">请选择...</option>';
+                yContainer.innerHTML = '<p class="text-xs text-gray-400 italic">请先上传数据</p>';
+                return;
+            }
+
+            // Update X axis options
+            let xHtml = '<option value="">请选择...</option>';
+            headers.forEach((header, i) => {
+                xHtml += `<option value="${i}">${header}</option>`;
+            });
+            xSelect.innerHTML = xHtml;
+
+            // Update Y axis checkboxes
+            let yHtml = '';
+            headers.forEach((header, i) => {
+                yHtml += `
+                    <label class="flex items-center gap-2 p-2 rounded hover:bg-gray-50 cursor-pointer">
+                        <input type="checkbox" class="y-axis-checkbox w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500" value="${i}" ${i > 0 ? 'checked' : ''}>
+                        <span class="text-sm text-gray-700">${header}</span>
+                    </label>
+                `;
+            });
+            yContainer.innerHTML = yHtml;
+
+            // Add change listeners
+            document.querySelectorAll('.y-axis-checkbox').forEach(cb => {
+                cb.addEventListener('change', refreshChart);
+            });
+        }
+
+        function setChartType(type) {
+            currentChartType = type;
+
+            // Update UI
+            document.querySelectorAll('.chart-type-btn').forEach(btn => {
+                if (btn.dataset.type === type) {
+                    btn.classList.remove('border-gray-200', 'text-gray-600');
+                    btn.classList.add('border-blue-500', 'bg-blue-50', 'text-blue-600');
+                } else {
+                    btn.classList.remove('border-blue-500', 'bg-blue-50', 'text-blue-600');
+                    btn.classList.add('border-gray-200', 'text-gray-600');
+                }
+            });
+
+            refreshChart();
+        }
+
+        function setColorTheme(theme) {
+            colorTheme = theme;
+            refreshChart();
+        }
+
+        function updateChartSize() {
+            const width = document.getElementById('chartWidth').value;
+            const height = document.getElementById('chartHeight').value;
+            document.getElementById('chartWrapper').style.width = width + 'px';
+            document.getElementById('chartWrapper').style.height = height + 'px';
+            refreshChart();
+        }
+
+        function refreshChart() {
+            const xAxisIdx = document.getElementById('xAxisSelect').value;
+            const yAxisCheckboxes = document.querySelectorAll('.y-axis-checkbox:checked');
+
+            if (!xAxisIdx || yAxisCheckboxes.length === 0 || rawData.length === 0) {
+                return;
+            }
+
+            const startRow = parseInt(document.getElementById('startRow').value) - 1;
+            const endRow = parseInt(document.getElementById('endRow').value);
+            const hasHeader = document.getElementById('hasHeader').checked;
+
+            const displayData = rawData.slice(startRow, endRow);
+            const dataBody = hasHeader ? displayData.slice(1) : displayData;
+
+            // Prepare data
+            const labels = dataBody.map(row => row[xAxisIdx]);
+            const datasets = [];
+            const colors = colorThemes[colorTheme];
+
+            yAxisCheckboxes.forEach((cb, idx) => {
+                const colIdx = cb.value;
+                if (colIdx === xAxisIdx) return;
+
+                const data = dataBody.map(row => parseFloat(row[colIdx]) || 0);
+                const color = colors[idx % colors.length];
+
+                datasets.push({
+                    label: headers[colIdx],
+                    data: data,
+                    backgroundColor: currentChartType === 'line' || currentChartType === 'area' ? color + '40' : color,
+                    borderColor: color,
+                    borderWidth: 2,
+                    fill: currentChartType === 'area',
+                    tension: 0.3
+                });
+            });
+
+            if (datasets.length === 0) return;
+
+            // Chart configuration
+            const ctx = document.getElementById('chartCanvas')?.getContext('2d');
+            if (currentChart) {
+                currentChart.destroy();
+            }
+
+            // Create canvas if not exists
+            let canvas = document.getElementById('chartCanvas');
+            if (!canvas) {
+                document.getElementById('chartWrapper').innerHTML = '<canvas id="chartCanvas"></canvas>';
+                canvas = document.getElementById('chartCanvas');
+            }
+
+            const showLegend = document.getElementById('showLegend').checked;
+            const showGrid = document.getElementById('showGrid').checked;
+
+            let chartType = currentChartType;
+            if (currentChartType === 'area') {
+                chartType = 'line';
+            } else if (currentChartType === 'horizontalBar') {
+                chartType = 'bar';
+            }
+
+            const config = {
+                type: chartType,
+                data: {
+                    labels: labels,
+                    datasets: datasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    indexAxis: currentChartType === 'horizontalBar' ? 'y' : 'x',
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: document.getElementById('chartTitle').value,
+                            font: { size: 16, weight: 'bold' },
+                            padding: 20
+                        },
+                        legend: {
+                            display: showLegend,
+                            position: 'bottom'
+                        }
+                    },
+                    scales: chartType === 'pie' || chartType === 'doughnut' || chartType === 'polarArea' || chartType === 'radar' ? {} : {
+                        x: {
+                            display: showGrid,
+                            grid: { display: showGrid }
+                        },
+                        y: {
+                            display: showGrid,
+                            grid: { display: showGrid },
+                            beginAtZero: true
+                        }
+                    }
+                }
+            };
+
+            currentChart = new Chart(canvas, config);
+        }
+
+        function downloadChart(format) {
+            if (!currentChart) {
+                showToast('请先生成图表');
+                return;
+            }
+
+            const canvas = document.getElementById('chartCanvas');
+            const link = document.createElement('a');
+            link.download = `chart_${Date.now()}.${format}`;
+            link.href = canvas.toDataURL(`image/${format === 'jpg' ? 'jpeg' : 'png'}`, 1.0);
+            link.click();
+
+            showToast(`图表已下载为 ${format.toUpperCase()}`);
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMessage').textContent = message;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        function showHelp() {
+            document.getElementById('helpModal').classList.remove('hidden');
+            document.getElementById('helpModal').classList.add('flex');
+        }
+
+        function closeHelp() {
+            document.getElementById('helpModal').classList.add('hidden');
+            document.getElementById('helpModal').classList.remove('flex');
+        }
+
+        function debounce(func, wait) {
+            let timeout;
+            return function executedFunction(...args) {
+                const later = () => {
+                    clearTimeout(timeout);
+                    func(...args);
+                };
+                clearTimeout(timeout);
+                timeout = setTimeout(later, wait);
+            };
+        }
+
+        // Close modal on outside click
+        document.getElementById('helpModal').addEventListener('click', (e) => {
+            if (e.target === document.getElementById('helpModal')) {
+                closeHelp();
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kanban Board - Task Management</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        .scrollbar-thin::-webkit-scrollbar { height: 8px; width: 8px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: rgba(0,0,0,0.1); border-radius: 4px; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 4px; }
+        .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.3); }
+        .glass { background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); }
+        .glass-strong { background: rgba(30,30,40,0.95); backdrop-filter: blur(20px); }
+        .dragging { opacity: 0.5; transform: rotate(3deg); }
+        .drag-over { background: rgba(59,130,246,0.2); border: 2px dashed #3b82f6; }
+        .card-hover:hover { transform: translateY(-2px); box-shadow: 0 10px 40px rgba(0,0,0,0.3); }
+        .tag-animated { animation: tagPop 0.3s ease-out; }
+        @keyframes tagPop { 0% { transform: scale(0); } 80% { transform: scale(1.1); } 100% { transform: scale(1); } }
+        .modal-enter { animation: modalIn 0.3s ease-out; }
+        @keyframes modalIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+        .column-enter { animation: columnIn 0.4s ease-out; }
+        @keyframes columnIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 min-h-screen text-white overflow-hidden">
+    <!-- Header -->
+    <header class="glass border-b border-white/10 px-6 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg">
+                <i data-lucide="layout-kanban" class="w-5 h-5"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">KanbanFlow</h1>
+                <p class="text-xs text-gray-400">Task Management</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-4">
+            <!-- Search -->
+            <div class="relative">
+                <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                <input type="text" id="searchInput" placeholder="Search cards..."
+                    class="pl-10 pr-4 py-2 bg-white/5 border border-white/10 rounded-lg focus:outline-none focus:border-blue-500 w-64 transition-all">
+            </div>
+
+            <!-- View Toggle -->
+            <button id="viewToggleBtn" class="flex items-center gap-2 px-4 py-2 bg-white/5 border border-white/10 rounded-lg hover:bg-white/10 transition-colors">
+                <i data-lucide="archive" class="w-4 h-4"></i>
+                <span id="viewToggleText">Archive</span>
+            </button>
+
+            <!-- Add Column -->
+            <button id="addColumnBtn" class="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-lg shadow-blue-500/25">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Add Column</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex h-[calc(100vh-80px)]">
+        <!-- Sidebar -->
+        <aside class="w-64 glass border-r border-white/10 p-4 flex flex-col gap-4">
+            <div>
+                <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Boards</h3>
+                <button class="w-full flex items-center gap-3 px-3 py-2 bg-blue-600/20 border border-blue-500/30 rounded-lg text-blue-400">
+                    <i data-lucide="layout-grid" class="w-4 h-4"></i>
+                    <span>Main Board</span>
+                </button>
+            </div>
+
+            <div>
+                <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Filters</h3>
+                <div class="space-y-2">
+                    <button class="w-full flex items-center gap-3 px-3 py-2 hover:bg-white/5 rounded-lg text-sm text-gray-300 transition-colors" onclick="filterByTag('all')">
+                        <i data-lucide="layers" class="w-4 h-4"></i>
+                        <span>All Cards</span>
+                    </button>
+                    <button class="w-full flex items-center gap-3 px-3 py-2 hover:bg-white/5 rounded-lg text-sm text-gray-300 transition-colors" onclick="filterByTag('bug')">
+                        <div class="w-3 h-3 rounded-full bg-red-500"></div>
+                        <span>Bugs</span>
+                    </button>
+                    <button class="w-full flex items-center gap-3 px-3 py-2 hover:bg-white/5 rounded-lg text-sm text-gray-300 transition-colors" onclick="filterByTag('feature')">
+                        <div class="w-3 h-3 rounded-full bg-green-500"></div>
+                        <span>Features</span>
+                    </button>
+                    <button class="w-full flex items-center gap-3 px-3 py-2 hover:bg-white/5 rounded-lg text-sm text-gray-300 transition-colors" onclick="filterByTag('design')">
+                        <div class="w-3 h-3 rounded-full bg-purple-500"></div>
+                        <span>Design</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="mt-auto">
+                <div class="p-4 bg-gradient-to-br from-purple-600/20 to-blue-600/20 rounded-xl border border-white/10">
+                    <h4 class="font-semibold mb-1">Pro Tip</h4>
+                    <p class="text-xs text-gray-400">Drag cards between columns to update their status</p>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Board Area -->
+        <div class="flex-1 overflow-x-auto overflow-y-hidden scrollbar-thin">
+            <div id="boardContainer" class="flex gap-6 p-6 h-full items-start min-w-max">
+                <!-- Columns will be rendered here -->
+            </div>
+        </div>
+    </main>
+
+    <!-- Card Edit Modal -->
+    <div id="cardModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden items-center justify-center">
+        <div class="glass-strong border border-white/10 rounded-2xl w-full max-w-lg p-6 modal-enter shadow-2xl">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-xl font-bold">Edit Card</h2>
+                <button onclick="closeCardModal()" class="p-2 hover:bg-white/10 rounded-lg transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-400 mb-2">Title</label>
+                    <input type="text" id="cardTitle" class="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-lg focus:outline-none focus:border-blue-500 transition-colors" placeholder="Card title...">
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-400 mb-2">Description</label>
+                    <textarea id="cardDescription" rows="4" class="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-lg focus:outline-none focus:border-blue-500 transition-colors resize-none" placeholder="Add a description..."></textarea>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-400 mb-2">Tags</label>
+                    <div id="tagContainer" class="flex flex-wrap gap-2 mb-3">
+                        <!-- Tags will be rendered here -->
+                    </div>
+                    <div class="flex gap-2">
+                        <select id="tagSelect" class="flex-1 px-4 py-2 bg-white/5 border border-white/10 rounded-lg focus:outline-none focus:border-blue-500">
+                            <option value="">Select a tag...</option>
+                            <option value="bug">Bug</option>
+                            <option value="feature">Feature</option>
+                            <option value="design">Design</option>
+                            <option value="urgent">Urgent</option>
+                            <option value="low-priority">Low Priority</option>
+                        </select>
+                        <button onclick="addTagFromSelect()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex gap-3 mt-6">
+                <button onclick="archiveCard()" id="archiveActionBtn" class="px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg transition-colors">
+                    Archive
+                </button>
+                <button onclick="deleteCard()" class="px-4 py-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 border border-red-500/30 rounded-lg transition-colors">
+                    Delete
+                </button>
+                <div class="flex-1"></div>
+                <button onclick="closeCardModal()" class="px-4 py-2 hover:bg-white/10 rounded-lg transition-colors">Cancel</button>
+                <button onclick="saveCard()" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-lg shadow-blue-500/25">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Column Edit Modal -->
+    <div id="columnModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden items-center justify-center">
+        <div class="glass-strong border border-white/10 rounded-2xl w-full max-w-md p-6 modal-enter shadow-2xl">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-xl font-bold">Edit Column</h2>
+                <button onclick="closeColumnModal()" class="p-2 hover:bg-white/10 rounded-lg transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-400 mb-2">Column Name</label>
+                <input type="text" id="columnName" class="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-lg focus:outline-none focus:border-blue-500 transition-colors" placeholder="Column name...">
+            </div>
+
+            <div class="flex gap-3 mt-6">
+                <button onclick="deleteColumn()" class="px-4 py-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 border border-red-500/30 rounded-lg transition-colors">
+                    Delete Column
+                </button>
+                <div class="flex-1"></div>
+                <button onclick="closeColumnModal()" class="px-4 py-2 hover:bg-white/10 rounded-lg transition-colors">Cancel</button>
+                <button onclick="saveColumn()" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-lg shadow-blue-500/25">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Column Modal -->
+    <div id="addColumnModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 hidden items-center justify-center">
+        <div class="glass-strong border border-white/10 rounded-2xl w-full max-w-md p-6 modal-enter shadow-2xl">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-xl font-bold">Add Column</h2>
+                <button onclick="closeAddColumnModal()" class="p-2 hover:bg-white/10 rounded-lg transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-400 mb-2">Column Name</label>
+                <input type="text" id="newColumnName" class="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-lg focus:outline-none focus:border-blue-500 transition-colors" placeholder="Enter column name...">
+            </div>
+
+            <div class="flex gap-3 mt-6 justify-end">
+                <button onclick="closeAddColumnModal()" class="px-4 py-2 hover:bg-white/10 rounded-lg transition-colors">Cancel</button>
+                <button onclick="createColumn()" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-lg shadow-blue-500/25">Create</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // State
+        let boardData = [
+            {
+                id: 'col-1',
+                title: 'To Do',
+                cards: [
+                    { id: 'card-1', title: 'Design system architecture', description: 'Create comprehensive architecture diagram', tags: ['design', 'urgent'] },
+                    { id: 'card-2', title: 'Setup CI/CD pipeline', description: 'Configure GitHub Actions', tags: ['feature'] }
+                ]
+            },
+            {
+                id: 'col-2',
+                title: 'In Progress',
+                cards: [
+                    { id: 'card-3', title: 'Implement authentication', description: 'Add OAuth2 and JWT support', tags: ['feature', 'urgent'] }
+                ]
+            },
+            {
+                id: 'col-3',
+                title: 'Review',
+                cards: [
+                    { id: 'card-4', title: 'Fix navigation bug', description: 'Mobile menu not working on iOS', tags: ['bug'] }
+                ]
+            },
+            {
+                id: 'col-4',
+                title: 'Done',
+                cards: [
+                    { id: 'card-5', title: 'Update documentation', description: 'API docs for v2.0', tags: ['low-priority'] }
+                ]
+            }
+        ];
+
+        let archivedCards = [];
+        let currentView = 'board'; // 'board' or 'archive'
+        let currentCard = null;
+        let currentColumnId = null;
+        let editingColumnId = null;
+        let draggedCard = null;
+        let draggedFromColumn = null;
+        let searchQuery = '';
+        let activeTagFilter = 'all';
+
+        // Tag colors
+        const tagColors = {
+            'bug': 'bg-red-500/20 text-red-400 border-red-500/30',
+            'feature': 'bg-green-500/20 text-green-400 border-green-500/30',
+            'design': 'bg-purple-500/20 text-purple-400 border-purple-500/30',
+            'urgent': 'bg-orange-500/20 text-orange-400 border-orange-500/30',
+            'low-priority': 'bg-gray-500/20 text-gray-400 border-gray-500/30'
+        };
+
+        // Render board
+        function renderBoard() {
+            const container = document.getElementById('boardContainer');
+            container.innerHTML = '';
+
+            if (currentView === 'archive') {
+                renderArchive(container);
+            } else {
+                renderKanban(container);
+            }
+            lucide.createIcons();
+        }
+
+        function renderKanban(container) {
+            boardData.forEach((column, colIndex) => {
+                const columnEl = document.createElement('div');
+                columnEl.className = 'column-enter w-80 flex-shrink-0';
+
+                // Filter cards based on search and tag
+                const filteredCards = column.cards.filter(card => {
+                    const matchesSearch = !searchQuery ||
+                        card.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        card.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        card.tags.some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase()));
+
+                    const matchesTag = activeTagFilter === 'all' || card.tags.includes(activeTagFilter);
+
+                    return matchesSearch && matchesTag;
+                });
+
+                columnEl.innerHTML = `
+                    <div class="glass border border-white/10 rounded-xl p-4">
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="flex items-center gap-2">
+                                <h3 class="font-semibold text-white/90">${column.title}</h3>
+                                <span class="text-xs text-gray-400 bg-white/5 px-2 py-0.5 rounded-full">${filteredCards.length}</span>
+                            </div>
+                            <button onclick="openColumnModal('${column.id}')" class="p-1 hover:bg-white/10 rounded transition-colors">
+                                <i data-lucide="more-horizontal" class="w-4 h-4 text-gray-400"></i>
+                            </button>
+                        </div>
+
+                        <div class="space-y-3 max-h-[calc(100vh-200px)] overflow-y-auto scrollbar-thin pr-1"
+                             ondrop="drop(event, '${column.id}')"
+                             ondragover="allowDrop(event)"
+                             ondragenter="dragEnter(event)"
+                             ondragleave="dragLeave(event)">
+                            ${filteredCards.map(card => `
+                                <div draggable="true"
+                                     ondragstart="dragStart(event, '${card.id}', '${column.id}')"
+                                     onclick="openCardModal('${card.id}', '${column.id}')"
+                                     class="card-hover bg-white/5 border border-white/10 rounded-lg p-4 cursor-pointer transition-all group">
+                                    <div class="flex flex-wrap gap-1.5 mb-2">
+                                        ${card.tags.map(tag => `
+                                            <span class="text-xs px-2 py-0.5 rounded-full border ${tagColors[tag] || 'bg-blue-500/20 text-blue-400 border-blue-500/30'}">${tag}</span>
+                                        `).join('')}
+                                    </div>
+                                    <h4 class="font-medium text-sm mb-1 group-hover:text-blue-400 transition-colors">${card.title}</h4>
+                                    <p class="text-xs text-gray-400 line-clamp-2">${card.description}</p>
+                                </div>
+                            `).join('')}
+                        </div>
+
+                        <button onclick="createNewCard('${column.id}')"
+                                class="w-full mt-3 flex items-center justify-center gap-2 py-2 border border-dashed border-white/20 rounded-lg text-gray-400 hover:text-white hover:border-white/40 hover:bg-white/5 transition-all">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                            <span class="text-sm">Add Card</span>
+                        </button>
+                    </div>
+                `;
+                container.appendChild(columnEl);
+            });
+        }
+
+        function renderArchive(container) {
+            const archiveEl = document.createElement('div');
+            archiveEl.className = 'w-full max-w-4xl mx-auto';
+
+            // Filter archived cards
+            const filteredArchived = archivedCards.filter(card => {
+                const matchesSearch = !searchQuery ||
+                    card.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                    card.description.toLowerCase().includes(searchQuery.toLowerCase());
+
+                const matchesTag = activeTagFilter === 'all' || card.tags.includes(activeTagFilter);
+
+                return matchesSearch && matchesTag;
+            });
+
+            archiveEl.innerHTML = `
+                <div class="glass border border-white/10 rounded-xl p-6">
+                    <div class="flex items-center justify-between mb-6">
+                        <div>
+                            <h2 class="text-xl font-bold">Archived Cards</h2>
+                            <p class="text-sm text-gray-400 mt-1">${filteredArchived.length} archived items</p>
+                        </div>
+                        <button onclick="clearArchive()" class="px-4 py-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 border border-red-500/30 rounded-lg transition-colors text-sm">
+                            Clear All
+                        </button>
+                    </div>
+
+                    ${filteredArchived.length === 0 ? `
+                        <div class="text-center py-12 text-gray-400">
+                            <i data-lucide="archive" class="w-12 h-12 mx-auto mb-4 opacity-50"></i>
+                            <p>No archived cards</p>
+                        </div>
+                    ` : `
+                        <div class="space-y-3">
+                            ${filteredArchived.map(card => `
+                                <div class="flex items-center gap-4 bg-white/5 border border-white/10 rounded-lg p-4 group hover:bg-white/10 transition-colors">
+                                    <div class="flex-1">
+                                        <div class="flex flex-wrap gap-1.5 mb-2">
+                                            ${card.tags.map(tag => `
+                                                <span class="text-xs px-2 py-0.5 rounded-full border ${tagColors[tag] || 'bg-blue-500/20 text-blue-400 border-blue-500/30'}">${tag}</span>
+                                            `).join('')}
+                                        </div>
+                                        <h4 class="font-medium">${card.title}</h4>
+                                        <p class="text-sm text-gray-400">${card.description}</p>
+                                    </div>
+                                    <button onclick="restoreCard('${card.id}')" class="px-4 py-2 bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 border border-blue-500/30 rounded-lg transition-colors text-sm">
+                                        Restore
+                                    </button>
+                                    <button onclick="permanentlyDeleteCard('${card.id}')" class="p-2 hover:bg-red-600/20 text-red-400 rounded-lg transition-colors">
+                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                    </button>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `}
+                </div>
+            `;
+            container.appendChild(archiveEl);
+        }
+
+        // Drag and Drop
+        function dragStart(event, cardId, columnId) {
+            draggedCard = cardId;
+            draggedFromColumn = columnId;
+            event.target.classList.add('dragging');
+            event.dataTransfer.effectAllowed = 'move';
+        }
+
+        function allowDrop(event) {
+            event.preventDefault();
+        }
+
+        function dragEnter(event) {
+            event.preventDefault();
+            const dropZone = event.currentTarget;
+            dropZone.classList.add('drag-over');
+        }
+
+        function dragLeave(event) {
+            const dropZone = event.currentTarget;
+            dropZone.classList.remove('drag-over');
+        }
+
+        function drop(event, targetColumnId) {
+            event.preventDefault();
+            const dropZone = event.currentTarget;
+            dropZone.classList.remove('drag-over');
+
+            if (!draggedCard || !draggedFromColumn) return;
+
+            // Find the card
+            const sourceColumn = boardData.find(col => col.id === draggedFromColumn);
+            const cardIndex = sourceColumn.cards.findIndex(card => card.id === draggedCard);
+            const card = sourceColumn.cards[cardIndex];
+
+            // Remove from source
+            sourceColumn.cards.splice(cardIndex, 1);
+
+            // Add to target
+            const targetColumn = boardData.find(col => col.id === targetColumnId);
+            targetColumn.cards.push(card);
+
+            // Reset
+            draggedCard = null;
+            draggedFromColumn = null;
+
+            renderBoard();
+        }
+
+        // Card Modal
+        function openCardModal(cardId, columnId) {
+            currentColumnId = columnId;
+
+            if (cardId) {
+                const column = boardData.find(col => col.id === columnId);
+                currentCard = column.cards.find(card => card.id === cardId);
+                document.getElementById('cardTitle').value = currentCard.title;
+                document.getElementById('cardDescription').value = currentCard.description;
+                document.getElementById('archiveActionBtn').textContent = 'Archive';
+            } else {
+                currentCard = { id: 'card-' + Date.now(), title: '', description: '', tags: [] };
+                document.getElementById('cardTitle').value = '';
+                document.getElementById('cardDescription').value = '';
+                document.getElementById('archiveActionBtn').textContent = 'Archive';
+            }
+
+            renderTags();
+            document.getElementById('cardModal').classList.remove('hidden');
+            document.getElementById('cardModal').classList.add('flex');
+        }
+
+        function closeCardModal() {
+            document.getElementById('cardModal').classList.add('hidden');
+            document.getElementById('cardModal').classList.remove('flex');
+            currentCard = null;
+            currentColumnId = null;
+        }
+
+        function renderTags() {
+            const container = document.getElementById('tagContainer');
+            container.innerHTML = currentCard.tags.map((tag, index) => `
+                <span class="tag-animated inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full border ${tagColors[tag] || 'bg-blue-500/20 text-blue-400 border-blue-500/30'}">
+                    ${tag}
+                    <button onclick="removeTag(${index})" class="hover:text-white">
+                        <i data-lucide="x" class="w-3 h-3"></i>
+                    </button>
+                </span>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        function addTagFromSelect() {
+            const select = document.getElementById('tagSelect');
+            const tag = select.value;
+            if (tag && !currentCard.tags.includes(tag)) {
+                currentCard.tags.push(tag);
+                renderTags();
+            }
+            select.value = '';
+        }
+
+        function removeTag(index) {
+            currentCard.tags.splice(index, 1);
+            renderTags();
+        }
+
+        function saveCard() {
+            const title = document.getElementById('cardTitle').value.trim();
+            const description = document.getElementById('cardDescription').value.trim();
+
+            if (!title) return;
+
+            currentCard.title = title;
+            currentCard.description = description;
+
+            const column = boardData.find(col => col.id === currentColumnId);
+            const existingIndex = column.cards.findIndex(card => card.id === currentCard.id);
+
+            if (existingIndex === -1) {
+                column.cards.push(currentCard);
+            } else {
+                column.cards[existingIndex] = currentCard;
+            }
+
+            closeCardModal();
+            renderBoard();
+        }
+
+        function deleteCard() {
+            const column = boardData.find(col => col.id === currentColumnId);
+            column.cards = column.cards.filter(card => card.id !== currentCard.id);
+            closeCardModal();
+            renderBoard();
+        }
+
+        function archiveCard() {
+            if (!currentCard.id.includes('new-')) {
+                const column = boardData.find(col => col.id === currentColumnId);
+                column.cards = column.cards.filter(card => card.id !== currentCard.id);
+                archivedCards.push(currentCard);
+            }
+            closeCardModal();
+            renderBoard();
+        }
+
+        function restoreCard(cardId) {
+            const cardIndex = archivedCards.findIndex(card => card.id === cardId);
+            if (cardIndex > -1) {
+                const card = archivedCards[cardIndex];
+                archivedCards.splice(cardIndex, 1);
+                boardData[0].cards.push(card);
+                renderBoard();
+            }
+        }
+
+        function permanentlyDeleteCard(cardId) {
+            archivedCards = archivedCards.filter(card => card.id !== cardId);
+            renderBoard();
+        }
+
+        function clearArchive() {
+            if (confirm('Are you sure you want to delete all archived cards?')) {
+                archivedCards = [];
+                renderBoard();
+            }
+        }
+
+        // Column Modal
+        function openColumnModal(columnId) {
+            editingColumnId = columnId;
+            const column = boardData.find(col => col.id === columnId);
+            document.getElementById('columnName').value = column.title;
+            document.getElementById('columnModal').classList.remove('hidden');
+            document.getElementById('columnModal').classList.add('flex');
+        }
+
+        function closeColumnModal() {
+            document.getElementById('columnModal').classList.add('hidden');
+            document.getElementById('columnModal').classList.remove('flex');
+            editingColumnId = null;
+        }
+
+        function saveColumn() {
+            const name = document.getElementById('columnName').value.trim();
+            if (!name) return;
+
+            const column = boardData.find(col => col.id === editingColumnId);
+            column.title = name;
+
+            closeColumnModal();
+            renderBoard();
+        }
+
+        function deleteColumn() {
+            if (confirm('Are you sure you want to delete this column and all its cards?')) {
+                boardData = boardData.filter(col => col.id !== editingColumnId);
+                closeColumnModal();
+                renderBoard();
+            }
+        }
+
+        // Add Column Modal
+        document.getElementById('addColumnBtn').addEventListener('click', () => {
+            document.getElementById('addColumnModal').classList.remove('hidden');
+            document.getElementById('addColumnModal').classList.add('flex');
+            document.getElementById('newColumnName').value = '';
+            document.getElementById('newColumnName').focus();
+        });
+
+        function closeAddColumnModal() {
+            document.getElementById('addColumnModal').classList.add('hidden');
+            document.getElementById('addColumnModal').classList.remove('flex');
+        }
+
+        function createColumn() {
+            const name = document.getElementById('newColumnName').value.trim();
+            if (!name) return;
+
+            boardData.push({
+                id: 'col-' + Date.now(),
+                title: name,
+                cards: []
+            });
+
+            closeAddColumnModal();
+            renderBoard();
+        }
+
+        // Create new card
+        function createNewCard(columnId) {
+            openCardModal(null, columnId);
+        }
+
+        // View Toggle
+        document.getElementById('viewToggleBtn').addEventListener('click', () => {
+            currentView = currentView === 'board' ? 'archive' : 'board';
+            document.getElementById('viewToggleText').textContent = currentView === 'board' ? 'Archive' : 'Board';
+            renderBoard();
+        });
+
+        // Search
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+            searchQuery = e.target.value;
+            renderBoard();
+        });
+
+        // Tag Filter
+        function filterByTag(tag) {
+            activeTagFilter = tag;
+            renderBoard();
+        }
+
+        // Initialize
+        renderBoard();
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeCardModal();
+                closeColumnModal();
+                closeAddColumnModal();
+            }
+        });
+    </script>
+</body>
+</html>

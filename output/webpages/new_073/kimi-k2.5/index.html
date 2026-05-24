@@ -1,0 +1,1046 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DBMS Studio - 数据库管理系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
+    <script src="https://cdn.bootcdn.net/ajax/libs/prism/1.29.0/prism.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/prism/1.29.0/components/prism-sql.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap');
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #e2e8f0;
+            overflow: hidden;
+        }
+
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        /* Tree Node Styles */
+        .tree-node {
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .tree-node:hover {
+            background-color: rgba(59, 130, 246, 0.1);
+        }
+
+        .tree-node.active {
+            background-color: rgba(59, 130, 246, 0.2);
+        }
+
+        /* Tab Styles */
+        .tab {
+            transition: all 0.2s ease;
+        }
+
+        .tab.active {
+            background-color: #1e293b;
+            border-bottom: 2px solid #3b82f6;
+        }
+
+        /* SQL Editor */
+        .sql-editor {
+            background-color: #1e1e1e;
+            min-height: 120px;
+            max-height: 300px;
+            overflow: auto;
+        }
+
+        /* Table Styles */
+        .data-table {
+            border-collapse: collapse;
+        }
+
+        .data-table th {
+            background-color: #1e293b;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        .data-table th:hover {
+            background-color: #334155;
+        }
+
+        .data-table tr:hover {
+            background-color: rgba(59, 130, 246, 0.05);
+        }
+
+        /* Resize Handle */
+        .resize-handle {
+            cursor: row-resize;
+            background-color: #334155;
+            transition: background-color 0.2s;
+        }
+
+        .resize-handle:hover {
+            background-color: #3b82f6;
+        }
+
+        /* Loading Animation */
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading {
+            animation: spin 1s linear infinite;
+        }
+
+        /* Panel Toggle */
+        .panel-collapsed {
+            height: 40px !important;
+            overflow: hidden;
+        }
+
+        /* Search Highlight */
+        .highlight {
+            background-color: rgba(234, 179, 8, 0.3);
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col">
+    <!-- Header -->
+    <header class="bg-slate-800 border-b border-slate-700 h-12 flex items-center justify-between px-4 shrink-0">
+        <div class="flex items-center gap-3">
+            <i data-lucide="database" class="w-5 h-5 text-blue-400"></i>
+            <span class="font-semibold text-white">DBMS Studio</span>
+            <span class="text-slate-400 text-sm">|</span>
+            <span id="connection-name" class="text-slate-300 text-sm">localhost:3306</span>
+        </div>
+        <div class="flex items-center gap-2">
+            <button onclick="newConnection()" class="flex items-center gap-2 px-3 py-1.5 text-sm bg-slate-700 hover:bg-slate-600 rounded transition-colors">
+                <i data-lucide="plug" class="w-4 h-4"></i>
+                新建连接
+            </button>
+            <button onclick="showSettings()" class="flex items-center gap-2 px-3 py-1.5 text-sm bg-slate-700 hover:bg-slate-600 rounded transition-colors">
+                <i data-lucide="settings" class="w-4 h-4"></i>
+                设置
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="flex-1 flex overflow-hidden">
+        <!-- Left Sidebar - Object Tree -->
+        <aside id="sidebar" class="w-64 bg-slate-900 border-r border-slate-700 flex flex-col shrink-0">
+            <!-- Sidebar Header -->
+            <div class="h-10 border-b border-slate-700 flex items-center justify-between px-3 bg-slate-800">
+                <span class="text-sm font-medium text-slate-300">数据库对象</span>
+                <div class="flex gap-1">
+                    <button onclick="refreshTree()" class="p-1 hover:bg-slate-700 rounded" title="刷新">
+                        <i data-lucide="refresh-cw" class="w-4 h-4 text-slate-400"></i>
+                    </button>
+                    <button onclick="collapseAll()" class="p-1 hover:bg-slate-700 rounded" title="全部折叠">
+                        <i data-lucide="chevrons-down" class="w-4 h-4 text-slate-400"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Search -->
+            <div class="p-2 border-b border-slate-700">
+                <div class="relative">
+                    <i data-lucide="search" class="w-4 h-4 absolute left-2 top-1/2 -translate-y-1/2 text-slate-500"></i>
+                    <input type="text" id="tree-search" placeholder="搜索对象..."
+                        class="w-full pl-8 pr-3 py-1.5 bg-slate-800 border border-slate-600 rounded text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500">
+                </div>
+            </div>
+
+            <!-- Tree Content -->
+            <div id="tree-content" class="flex-1 overflow-y-auto p-2">
+                <!-- Tree will be rendered here -->
+            </div>
+        </aside>
+
+        <!-- Center - Query Editor -->
+        <main class="flex-1 flex flex-col min-w-0 bg-slate-950">
+            <!-- Query Tabs -->
+            <div id="query-tabs" class="h-10 bg-slate-900 border-b border-slate-700 flex overflow-x-auto">
+                <!-- Tabs will be rendered here -->
+            </div>
+
+            <!-- Toolbar -->
+            <div class="h-12 bg-slate-800 border-b border-slate-700 flex items-center justify-between px-3">
+                <div class="flex items-center gap-2">
+                    <button onclick="executeQuery()" id="execute-btn" class="flex items-center gap-2 px-4 py-1.5 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded transition-colors">
+                        <i data-lucide="play" class="w-4 h-4"></i>
+                        执行 (F5)
+                    </button>
+                    <button onclick="executeSelected()" class="flex items-center gap-2 px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm rounded transition-colors">
+                        <i data-lucide="play-circle" class="w-4 h-4"></i>
+                        执行选中
+                    </button>
+                    <button onclick="formatSQL()" class="flex items-center gap-2 px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm rounded transition-colors">
+                        <i data-lucide="align-left" class="w-4 h-4"></i>
+                        格式化
+                    </button>
+                    <div class="h-6 w-px bg-slate-600 mx-1"></div>
+                    <button onclick="clearEditor()" class="p-1.5 hover:bg-slate-700 rounded text-slate-400 hover:text-slate-200">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+                <div class="flex items-center gap-3 text-sm text-slate-400">
+                    <span id="cursor-position">行 1, 列 1</span>
+                    <span class="text-slate-600">|</span>
+                    <span id="query-time">-- ms</span>
+                </div>
+            </div>
+
+            <!-- SQL Editor Area -->
+            <div class="flex-1 flex flex-col min-h-0">
+                <div class="flex-1 relative">
+                    <textarea id="sql-input"
+                        class="w-full h-full bg-[#1e1e1e] text-slate-200 font-mono text-sm p-4 resize-none outline-none border-none"
+                        placeholder="-- 在此输入 SQL 查询
+-- 示例: SELECT * FROM users LIMIT 10;"
+                        spellcheck="false"></textarea>
+                </div>
+            </div>
+
+            <!-- Resize Handle -->
+            <div class="resize-handle h-1 hover:h-2" onmousedown="startResize(event)"></div>
+
+            <!-- Results Panel -->
+            <div id="results-panel" class="h-80 bg-slate-900 border-t border-slate-700 flex flex-col">
+                <!-- Results Tabs -->
+                <div class="h-9 bg-slate-800 border-b border-slate-700 flex items-center px-2 gap-1">
+                    <button onclick="switchResultTab('grid')" id="tab-grid" class="tab active px-3 py-1.5 text-sm text-slate-300 hover:text-white rounded-t flex items-center gap-1.5">
+                        <i data-lucide="grid" class="w-4 h-4"></i>
+                        结果
+                    </button>
+                    <button onclick="switchResultTab('messages')" id="tab-messages" class="tab px-3 py-1.5 text-sm text-slate-300 hover:text-white rounded-t flex items-center gap-1.5">
+                        <i data-lucide="message-square" class="w-4 h-4"></i>
+                        消息
+                    </button>
+                    <button onclick="switchResultTab('history')" id="tab-history" class="tab px-3 py-1.5 text-sm text-slate-300 hover:text-white rounded-t flex items-center gap-1.5">
+                        <i data-lucide="history" class="w-4 h-4"></i>
+                        历史
+                    </button>
+                    <div class="flex-1"></div>
+                    <button onclick="toggleResultsPanel()" class="p-1 hover:bg-slate-700 rounded text-slate-400">
+                        <i data-lucide="chevron-down" id="collapse-icon" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <!-- Results Content -->
+                <div id="results-content" class="flex-1 overflow-auto">
+                    <!-- Grid View -->
+                    <div id="view-grid" class="h-full">
+                        <div id="results-grid" class="h-full overflow-auto">
+                            <div class="flex items-center justify-center h-full text-slate-500">
+                                <div class="text-center">
+                                    <i data-lucide="inbox" class="w-12 h-12 mx-auto mb-3 opacity-50"></i>
+                                    <p>执行查询以查看结果</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Messages View -->
+                    <div id="view-messages" class="h-full hidden p-4 font-mono text-sm overflow-auto">
+                        <div id="messages-content" class="text-slate-400">
+                            等待执行查询...
+                        </div>
+                    </div>
+
+                    <!-- History View -->
+                    <div id="view-history" class="h-full hidden overflow-auto">
+                        <table class="w-full text-sm">
+                            <thead>
+                                <tr class="border-b border-slate-700">
+                                    <th class="text-left p-3 text-slate-400 font-medium">时间</th>
+                                    <th class="text-left p-3 text-slate-400 font-medium">查询</th>
+                                    <th class="text-left p-3 text-slate-400 font-medium">耗时</th>
+                                    <th class="text-left p-3 text-slate-400 font-medium">行数</th>
+                                </tr>
+                            </thead>
+                            <tbody id="history-list">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Status Bar -->
+                <div class="h-7 bg-slate-800 border-t border-slate-700 flex items-center justify-between px-3 text-xs text-slate-400">
+                    <div class="flex items-center gap-4">
+                        <span id="result-count">0 行</span>
+                        <span id="execution-time">--</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="server-version">MySQL 8.0.32</span>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- New Connection Modal -->
+    <div id="connection-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50">
+        <div class="bg-slate-800 rounded-lg shadow-xl w-96 p-6">
+            <h3 class="text-lg font-semibold mb-4">新建连接</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm text-slate-400 mb-1">主机</label>
+                    <input type="text" id="conn-host" value="localhost" class="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded text-sm">
+                </div>
+                <div>
+                    <label class="block text-sm text-slate-400 mb-1">端口</label>
+                    <input type="text" id="conn-port" value="3306" class="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded text-sm">
+                </div>
+                <div>
+                    <label class="block text-sm text-slate-400 mb-1">用户名</label>
+                    <input type="text" id="conn-user" value="root" class="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded text-sm">
+                </div>
+                <div>
+                    <label class="block text-sm text-slate-400 mb-1">密码</label>
+                    <input type="password" id="conn-pass" placeholder="••••••" class="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded text-sm">
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 mt-6">
+                <button onclick="closeConnectionModal()" class="px-4 py-2 text-sm text-slate-400 hover:text-white">取消</button>
+                <button onclick="saveConnection()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded">连接</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // State
+        let tabs = [];
+        let activeTabId = null;
+        let tabCounter = 1;
+        let queryHistory = [];
+        let treeData = [];
+        let currentResultTab = 'grid';
+        let sortColumn = null;
+        let sortDirection = 'asc';
+        let currentResults = [];
+        let currentColumns = [];
+
+        // Mock Database Structure
+        const mockDatabases = [
+            {
+                name: 'production_db',
+                type: 'database',
+                expanded: true,
+                children: [
+                    {
+                        name: 'Tables',
+                        type: 'folder',
+                        expanded: false,
+                        children: [
+                            { name: 'users', type: 'table', columns: ['id', 'username', 'email', 'created_at', 'status'] },
+                            { name: 'orders', type: 'table', columns: ['id', 'user_id', 'total', 'status', 'created_at'] },
+                            { name: 'products', type: 'table', columns: ['id', 'name', 'price', 'stock', 'category_id'] },
+                            { name: 'categories', type: 'table', columns: ['id', 'name', 'description'] },
+                            { name: 'order_items', type: 'table', columns: ['id', 'order_id', 'product_id', 'quantity', 'price'] }
+                        ]
+                    },
+                    {
+                        name: 'Views',
+                        type: 'folder',
+                        expanded: false,
+                        children: [
+                            { name: 'v_active_users', type: 'view' },
+                            { name: 'v_monthly_sales', type: 'view' }
+                        ]
+                    },
+                    {
+                        name: 'Stored Procedures',
+                        type: 'folder',
+                        expanded: false,
+                        children: [
+                            { name: 'sp_getUserOrders', type: 'procedure' },
+                            { name: 'sp_updateInventory', type: 'procedure' }
+                        ]
+                    }
+                ]
+            },
+            {
+                name: 'analytics_db',
+                type: 'database',
+                expanded: false,
+                children: [
+                    {
+                        name: 'Tables',
+                        type: 'folder',
+                        expanded: false,
+                        children: [
+                            { name: 'events', type: 'table', columns: ['id', 'event_type', 'user_id', 'timestamp', 'data'] },
+                            { name: 'metrics', type: 'table', columns: ['id', 'metric_name', 'value', 'recorded_at'] }
+                        ]
+                    }
+                ]
+            }
+        ];
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            treeData = [...mockDatabases];
+            renderTree();
+            addTab();
+            loadHistory();
+            setupKeyboardShortcuts();
+            setupTreeSearch();
+            setupEditorTracking();
+        });
+
+        // Tree Functions
+        function renderTree() {
+            const container = document.getElementById('tree-content');
+            container.innerHTML = renderTreeNodes(treeData, 0);
+            lucide.createIcons();
+        }
+
+        function renderTreeNodes(nodes, level) {
+            return nodes.map(node => {
+                const indent = level * 16;
+                const hasChildren = node.children && node.children.length > 0;
+                const icon = getNodeIcon(node.type, node.expanded);
+
+                let html = `
+                    <div class="tree-node flex items-center py-1 px-2 rounded text-sm"
+                         style="padding-left: ${indent + 8}px"
+                         onclick="handleNodeClick(event, '${node.name}')"
+                         ondblclick="handleNodeDblClick(event, '${node.name}')">
+                        ${hasChildren ? `
+                            <span class="mr-1 text-slate-500" onclick="toggleNode(event, '${node.name}')">
+                                <i data-lucide="${node.expanded ? 'chevron-down' : 'chevron-right'}" class="w-4 h-4"></i>
+                            </span>
+                        ` : '<span class="w-5"></span>'}
+                        <i data-lucide="${icon}" class="w-4 h-4 mr-2 ${getNodeColor(node.type)}"></i>
+                        <span class="text-slate-300">${node.name}</span>
+                    </div>
+                `;
+
+                if (hasChildren && node.expanded) {
+                    html += renderTreeNodes(node.children, level + 1);
+                }
+
+                return html;
+            }).join('');
+        }
+
+        function getNodeIcon(type, expanded) {
+            switch(type) {
+                case 'database': return 'database';
+                case 'folder': return expanded ? 'folder-open' : 'folder';
+                case 'table': return 'table';
+                case 'view': return 'eye';
+                case 'procedure': return 'code';
+                default: return 'circle';
+            }
+        }
+
+        function getNodeColor(type) {
+            switch(type) {
+                case 'database': return 'text-blue-400';
+                case 'folder': return 'text-yellow-400';
+                case 'table': return 'text-green-400';
+                case 'view': return 'text-purple-400';
+                case 'procedure': return 'text-orange-400';
+                default: return 'text-slate-400';
+            }
+        }
+
+        function toggleNode(event, name) {
+            event.stopPropagation();
+            const node = findNode(treeData, name);
+            if (node) {
+                node.expanded = !node.expanded;
+                renderTree();
+            }
+        }
+
+        function findNode(nodes, name) {
+            for (let node of nodes) {
+                if (node.name === name) return node;
+                if (node.children) {
+                    const found = findNode(node.children, name);
+                    if (found) return found;
+                }
+            }
+            return null;
+        }
+
+        function handleNodeClick(event, name) {
+            event.stopPropagation();
+            document.querySelectorAll('.tree-node').forEach(n => n.classList.remove('active'));
+            event.currentTarget.classList.add('active');
+        }
+
+        function handleNodeDblClick(event, name) {
+            event.stopPropagation();
+            const node = findNode(treeData, name);
+            if (node) {
+                if (node.children) {
+                    node.expanded = !node.expanded;
+                    renderTree();
+                } else if (node.type === 'table') {
+                    const sql = `SELECT * FROM \`${name}\` LIMIT 100;`;
+                    setEditorContent(sql);
+                }
+            }
+        }
+
+        function refreshTree() {
+            const icon = document.querySelector('[title="刷新"] i');
+            icon.classList.add('loading');
+            setTimeout(() => {
+                icon.classList.remove('loading');
+                renderTree();
+            }, 500);
+        }
+
+        function collapseAll() {
+            function collapse(nodes) {
+                nodes.forEach(node => {
+                    if (node.children) {
+                        node.expanded = false;
+                        collapse(node.children);
+                    }
+                });
+            }
+            collapse(treeData);
+            renderTree();
+        }
+
+        function setupTreeSearch() {
+            const searchInput = document.getElementById('tree-search');
+            searchInput.addEventListener('input', (e) => {
+                const term = e.target.value.toLowerCase();
+                if (!term) {
+                    renderTree();
+                    return;
+                }
+
+                // Highlight matching nodes
+                document.querySelectorAll('.tree-node').forEach(node => {
+                    const text = node.textContent.toLowerCase();
+                    if (text.includes(term)) {
+                        node.classList.add('highlight');
+                        node.style.display = 'flex';
+                    } else {
+                        node.classList.remove('highlight');
+                        node.style.display = 'none';
+                    }
+                });
+            });
+        }
+
+        // Tab Functions
+        function addTab() {
+            const id = tabCounter++;
+            const tab = {
+                id: id,
+                name: `查询 ${id}`,
+                content: ''
+            };
+            tabs.push(tab);
+            setActiveTab(id);
+            renderTabs();
+        }
+
+        function closeTab(event, id) {
+            event.stopPropagation();
+            const index = tabs.findIndex(t => t.id === id);
+            tabs = tabs.filter(t => t.id !== id);
+
+            if (tabs.length === 0) {
+                addTab();
+            } else if (activeTabId === id) {
+                setActiveTab(tabs[Math.min(index, tabs.length - 1)].id);
+            }
+
+            renderTabs();
+        }
+
+        function setActiveTab(id) {
+            // Save current content
+            if (activeTabId) {
+                const currentTab = tabs.find(t => t.id === activeTabId);
+                if (currentTab) {
+                    currentTab.content = document.getElementById('sql-input').value;
+                }
+            }
+
+            activeTabId = id;
+            const tab = tabs.find(t => t.id === id);
+            if (tab) {
+                document.getElementById('sql-input').value = tab.content;
+            }
+            renderTabs();
+        }
+
+        function renderTabs() {
+            const container = document.getElementById('query-tabs');
+            container.innerHTML = `
+                <button onclick="addTab()" class="shrink-0 px-3 h-full hover:bg-slate-800 flex items-center text-slate-400 hover:text-white border-r border-slate-700">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                </button>
+                ${tabs.map(tab => `
+                    <div class="tab shrink-0 h-full px-4 flex items-center gap-2 cursor-pointer border-r border-slate-700 ${tab.id === activeTabId ? 'active' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'}"
+                         onclick="setActiveTab(${tab.id})">
+                        <span class="text-sm">${tab.name}</span>
+                        <button onclick="closeTab(event, ${tab.id})" class="hover:bg-slate-600 rounded p-0.5">
+                            <i data-lucide="x" class="w-3 h-3"></i>
+                        </button>
+                    </div>
+                `).join('')}
+            `;
+            lucide.createIcons();
+        }
+
+        // Query Execution
+        function executeQuery() {
+            const sql = document.getElementById('sql-input').value.trim();
+            if (!sql) {
+                showMessage('请输入 SQL 查询', 'warning');
+                return;
+            }
+
+            const startTime = performance.now();
+            document.getElementById('execute-btn').disabled = true;
+            document.getElementById('execute-btn').innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 loading"></i> 执行中...';
+            lucide.createIcons();
+
+            setTimeout(() => {
+                const result = generateMockResults(sql);
+                const endTime = performance.now();
+                const duration = (endTime - startTime).toFixed(2);
+
+                currentResults = result.data;
+                currentColumns = result.columns;
+
+                renderResults(result.columns, result.data);
+                showMessage(`查询成功执行。返回 ${result.data.length} 行。耗时 ${duration} ms`, 'success');
+
+                document.getElementById('query-time').textContent = `${duration} ms`;
+                document.getElementById('result-count').textContent = `${result.data.length} 行`;
+                document.getElementById('execution-time').textContent = new Date().toLocaleTimeString();
+
+                // Add to history
+                addToHistory(sql, duration, result.data.length);
+
+                document.getElementById('execute-btn').disabled = false;
+                document.getElementById('execute-btn').innerHTML = '<i data-lucide="play" class="w-4 h-4"></i> 执行 (F5)';
+                lucide.createIcons();
+
+                switchResultTab('grid');
+            }, 300 + Math.random() * 700);
+        }
+
+        function executeSelected() {
+            const textarea = document.getElementById('sql-input');
+            const selectedText = textarea.value.substring(textarea.selectionStart, textarea.selectionEnd);
+            if (selectedText.trim()) {
+                const originalContent = textarea.value;
+                textarea.value = selectedText;
+                executeQuery();
+                textarea.value = originalContent;
+            } else {
+                executeQuery();
+            }
+        }
+
+        function generateMockResults(sql) {
+            const lowerSql = sql.toLowerCase();
+
+            // Parse table name
+            let tableName = 'results';
+            const match = sql.match(/from\s+(\w+)/i);
+            if (match) {
+                tableName = match[1];
+            }
+
+            // Generate columns based on table
+            let columns = [];
+            let data = [];
+
+            if (tableName === 'users' || lowerSql.includes('user')) {
+                columns = ['id', 'username', 'email', 'created_at', 'status'];
+                data = Array.from({ length: 25 }, (_, i) => ({
+                    id: i + 1,
+                    username: `user${i + 1}`,
+                    email: `user${i + 1}@example.com`,
+                    created_at: new Date(Date.now() - Math.random() * 10000000000).toISOString().slice(0, 19).replace('T', ' '),
+                    status: Math.random() > 0.3 ? 'active' : 'inactive'
+                }));
+            } else if (tableName === 'orders' || lowerSql.includes('order')) {
+                columns = ['id', 'user_id', 'total', 'status', 'created_at'];
+                data = Array.from({ length: 20 }, (_, i) => ({
+                    id: i + 1,
+                    user_id: Math.floor(Math.random() * 100) + 1,
+                    total: (Math.random() * 1000).toFixed(2),
+                    status: ['pending', 'completed', 'cancelled'][Math.floor(Math.random() * 3)],
+                    created_at: new Date(Date.now() - Math.random() * 10000000000).toISOString().slice(0, 19).replace('T', ' ')
+                }));
+            } else if (tableName === 'products' || lowerSql.includes('product')) {
+                columns = ['id', 'name', 'price', 'stock', 'category_id'];
+                const productNames = ['Laptop', 'Mouse', 'Keyboard', 'Monitor', 'Headphones', 'Webcam', 'Speaker', 'Tablet', 'Phone', 'Charger'];
+                data = Array.from({ length: 15 }, (_, i) => ({
+                    id: i + 1,
+                    name: `${productNames[i % productNames.length]} ${Math.floor(i / 10) + 1}`,
+                    price: (Math.random() * 500 + 50).toFixed(2),
+                    stock: Math.floor(Math.random() * 1000),
+                    category_id: Math.floor(Math.random() * 5) + 1
+                }));
+            } else {
+                columns = ['id', 'name', 'value', 'created_at'];
+                data = Array.from({ length: 10 }, (_, i) => ({
+                    id: i + 1,
+                    name: `Item ${i + 1}`,
+                    value: Math.floor(Math.random() * 1000),
+                    created_at: new Date(Date.now() - Math.random() * 10000000000).toISOString().slice(0, 19).replace('T', ' ')
+                }));
+            }
+
+            // Handle LIMIT
+            const limitMatch = sql.match(/limit\s+(\d+)/i);
+            if (limitMatch) {
+                data = data.slice(0, parseInt(limitMatch[1]));
+            }
+
+            return { columns, data };
+        }
+
+        function renderResults(columns, data) {
+            if (data.length === 0) {
+                document.getElementById('results-grid').innerHTML = `
+                    <div class="flex items-center justify-center h-full text-slate-500">
+                        <p>查询未返回任何数据</p>
+                    </div>
+                `;
+                return;
+            }
+
+            let html = '<table class="data-table w-full text-sm text-left">';
+
+            // Header
+            html += '<thead><tr>';
+            columns.forEach(col => {
+                const sortIcon = sortColumn === col ?
+                    (sortDirection === 'asc' ? '↑' : '↓') : '';
+                html += `
+                    <th class="p-3 border-b border-slate-700 text-slate-300 font-medium cursor-pointer select-none"
+                        onclick="sortResults('${col}')">
+                        ${col} ${sortIcon}
+                    </th>
+                `;
+            });
+            html += '</tr></thead>';
+
+            // Body
+            html += '<tbody>';
+            data.forEach((row, idx) => {
+                html += `<tr class="border-b border-slate-800 ${idx % 2 === 0 ? 'bg-slate-900/50' : ''}">`;
+                columns.forEach(col => {
+                    const value = row[col];
+                    let displayValue = value;
+                    let cellClass = 'p-3 text-slate-300';
+
+                    if (col === 'id') {
+                        cellClass += ' font-mono text-blue-400';
+                    } else if (typeof value === 'number' || !isNaN(parseFloat(value))) {
+                        cellClass += ' font-mono text-right';
+                    } else if (col === 'status') {
+                        const statusColors = {
+                            'active': 'text-green-400',
+                            'inactive': 'text-slate-400',
+                            'pending': 'text-yellow-400',
+                            'completed': 'text-green-400',
+                            'cancelled': 'text-red-400'
+                        };
+                        cellClass += ` ${statusColors[value] || 'text-slate-300'}`;
+                    }
+
+                    html += `<td class="${cellClass}">${displayValue}</td>`;
+                });
+                html += '</tr>';
+            });
+            html += '</tbody></table>';
+
+            document.getElementById('results-grid').innerHTML = html;
+        }
+
+        function sortResults(column) {
+            if (sortColumn === column) {
+                sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+            } else {
+                sortColumn = column;
+                sortDirection = 'asc';
+            }
+
+            currentResults.sort((a, b) => {
+                let valA = a[column];
+                let valB = b[column];
+
+                if (typeof valA === 'string') valA = valA.toLowerCase();
+                if (typeof valB === 'string') valB = valB.toLowerCase();
+
+                if (valA < valB) return sortDirection === 'asc' ? -1 : 1;
+                if (valA > valB) return sortDirection === 'asc' ? 1 : -1;
+                return 0;
+            });
+
+            renderResults(currentColumns, currentResults);
+        }
+
+        function switchResultTab(tab) {
+            currentResultTab = tab;
+
+            // Update tab styles
+            document.querySelectorAll('#results-panel .tab').forEach(t => {
+                t.classList.remove('active');
+            });
+            document.getElementById(`tab-${tab}`).classList.add('active');
+
+            // Show/hide content
+            ['grid', 'messages', 'history'].forEach(t => {
+                document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+            });
+        }
+
+        function showMessage(text, type = 'info') {
+            const colors = {
+                success: 'text-green-400',
+                warning: 'text-yellow-400',
+                error: 'text-red-400',
+                info: 'text-slate-400'
+            };
+
+            const timestamps = new Date().toLocaleTimeString();
+            document.getElementById('messages-content').innerHTML += `
+                <div class="mb-1 ${colors[type]}">[${timestamps}] ${text}</div>
+            `;
+        }
+
+        // History
+        function addToHistory(sql, time, rows) {
+            const entry = {
+                time: new Date().toLocaleString(),
+                sql: sql.length > 50 ? sql.substring(0, 50) + '...' : sql,
+                fullSql: sql,
+                duration: time + ' ms',
+                rows: rows
+            };
+
+            queryHistory.unshift(entry);
+            if (queryHistory.length > 100) {
+                queryHistory.pop();
+            }
+
+            renderHistory();
+            saveHistory();
+        }
+
+        function renderHistory() {
+            const tbody = document.getElementById('history-list');
+            tbody.innerHTML = queryHistory.map(h => `
+                <tr class="border-b border-slate-800 hover:bg-slate-800/50 cursor-pointer" onclick="loadHistoryQuery('${encodeURIComponent(h.fullSql)}')">
+                    <td class="p-3 text-slate-400 font-mono text-xs">${h.time}</td>
+                    <td class="p-3 text-slate-300 font-mono text-xs">${escapeHtml(h.sql)}</td>
+                    <td class="p-3 text-slate-400">${h.duration}</td>
+                    <td class="p-3 text-slate-400">${h.rows}</td>
+                </tr>
+            `).join('');
+        }
+
+        function loadHistoryQuery(sql) {
+            setEditorContent(decodeURIComponent(sql));
+            switchResultTab('grid');
+        }
+
+        function saveHistory() {
+            localStorage.setItem('dbms_query_history', JSON.stringify(queryHistory.slice(0, 50)));
+        }
+
+        function loadHistory() {
+            const saved = localStorage.getItem('dbms_query_history');
+            if (saved) {
+                queryHistory = JSON.parse(saved);
+                renderHistory();
+            }
+        }
+
+        // Editor Functions
+        function setEditorContent(sql) {
+            document.getElementById('sql-input').value = sql;
+        }
+
+        function clearEditor() {
+            if (confirm('确定要清空编辑器内容吗？')) {
+                document.getElementById('sql-input').value = '';
+                const tab = tabs.find(t => t.id === activeTabId);
+                if (tab) {
+                    tab.content = '';
+                }
+            }
+        }
+
+        function formatSQL() {
+            const sql = document.getElementById('sql-input').value;
+            // Simple formatting
+            const formatted = sql
+                .replace(/\s+/g, ' ')
+                .replace(/\s*,\s*/g, ', ')
+                .replace(/\s*\(\s*/g, ' (')
+                .replace(/\s*\)\s*/g, ') ')
+                .replace(/\b(SELECT|FROM|WHERE|AND|OR|ORDER BY|GROUP BY|HAVING|JOIN|LEFT|RIGHT|INNER|OUTER|ON|LIMIT|INSERT|UPDATE|DELETE|VALUES|SET)\b/gi, '\n$1')
+                .trim();
+
+            document.getElementById('sql-input').value = formatted;
+        }
+
+        function setupEditorTracking() {
+            const textarea = document.getElementById('sql-input');
+            textarea.addEventListener('click', updateCursorPosition);
+            textarea.addEventListener('keyup', updateCursorPosition);
+            textarea.addEventListener('scroll', syncScroll);
+        }
+
+        function updateCursorPosition() {
+            const textarea = document.getElementById('sql-input');
+            const cursorPosition = textarea.selectionStart;
+            const text = textarea.value.substring(0, cursorPosition);
+            const lines = text.split('\n');
+            const currentLine = lines.length;
+            const currentColumn = lines[lines.length - 1].length + 1;
+
+            document.getElementById('cursor-position').textContent = `行 ${currentLine}, 列 ${currentColumn}`;
+        }
+
+        function syncScroll() {
+            // Sync scroll between textarea and pre
+        }
+
+        // Panel Resize
+        let isResizing = false;
+
+        function startResize(e) {
+            isResizing = true;
+            document.body.style.cursor = 'row-resize';
+            document.addEventListener('mousemove', handleResize);
+            document.addEventListener('mouseup', stopResize);
+        }
+
+        function handleResize(e) {
+            if (!isResizing) return;
+            const container = document.querySelector('main');
+            const rect = container.getBoundingClientRect();
+            const newHeight = rect.bottom - e.clientY;
+            const panel = document.getElementById('results-panel');
+            panel.style.height = Math.max(100, Math.min(newHeight, 500)) + 'px';
+        }
+
+        function stopResize() {
+            isResizing = false;
+            document.body.style.cursor = '';
+            document.removeEventListener('mousemove', handleResize);
+            document.removeEventListener('mouseup', stopResize);
+        }
+
+        function toggleResultsPanel() {
+            const panel = document.getElementById('results-panel');
+            const icon = document.getElementById('collapse-icon');
+            panel.classList.toggle('panel-collapsed');
+            icon.setAttribute('data-lucide', panel.classList.contains('panel-collapsed') ? 'chevron-up' : 'chevron-down');
+            lucide.createIcons();
+        }
+
+        // Keyboard Shortcuts
+        function setupKeyboardShortcuts() {
+            document.addEventListener('keydown', (e) => {
+                // F5 to execute
+                if (e.key === 'F5') {
+                    e.preventDefault();
+                    executeQuery();
+                }
+
+                // Ctrl+Enter to execute selected
+                if (e.ctrlKey && e.key === 'Enter') {
+                    e.preventDefault();
+                    executeSelected();
+                }
+
+                // Ctrl+T new tab
+                if (e.ctrlKey && e.key === 't') {
+                    e.preventDefault();
+                    addTab();
+                }
+
+                // Ctrl+W close tab
+                if (e.ctrlKey && e.key === 'w') {
+                    e.preventDefault();
+                    if (tabs.length > 1) {
+                        closeTab({ stopPropagation: () => {} }, activeTabId);
+                    }
+                }
+            });
+        }
+
+        // Connection Modal
+        function newConnection() {
+            document.getElementById('connection-modal').classList.remove('hidden');
+            document.getElementById('connection-modal').classList.add('flex');
+        }
+
+        function closeConnectionModal() {
+            document.getElementById('connection-modal').classList.add('hidden');
+            document.getElementById('connection-modal').classList.remove('flex');
+        }
+
+        function saveConnection() {
+            const host = document.getElementById('conn-host').value;
+            const port = document.getElementById('conn-port').value;
+            document.getElementById('connection-name').textContent = `${host}:${port}`;
+            closeConnectionModal();
+            showMessage(`已连接到 ${host}:${port}`, 'success');
+        }
+
+        function showSettings() {
+            alert('设置功能开发中...');
+        }
+
+        // Utility
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>

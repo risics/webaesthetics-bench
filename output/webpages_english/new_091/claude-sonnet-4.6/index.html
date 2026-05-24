@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2048</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:         #faf8ef;
+      --grid-bg:    #bbada0;
+      --cell-bg:    #cdc1b4;
+      --text-dark:  #776e65;
+      --text-light: #f9f6f2;
+      --accent:     #8f7a66;
+      --btn:        #8f7a66;
+      --btn-h:      #7a6658;
+      --overlay:    rgba(238, 228, 218, 0.75);
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text-dark);
+      font-family: "Clear Sans", "Helvetica Neue", Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100dvh;
+      padding: 20px 16px 48px;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    /* ── Header ─────────────────────────────────────── */
+    header {
+      width: 100%;
+      max-width: 500px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      gap: 12px;
+    }
+
+    .logo {
+      font-size: clamp(3rem, 11vw, 4.5rem);
+      font-weight: 800;
+      color: var(--text-dark);
+      line-height: 1;
+    }
+
+    .scores {
+      display: flex;
+      gap: 8px;
+    }
+
+    .score-box {
+      position: relative;
+      background: var(--accent);
+      color: var(--text-light);
+      border-radius: 6px;
+      padding: 6px 14px;
+      text-align: center;
+      min-width: 74px;
+      overflow: visible;
+    }
+
+    .score-box .lbl {
+      font-size: 0.6rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .1em;
+      opacity: .8;
+    }
+
+    .score-box .val {
+      font-size: 1.4rem;
+      font-weight: 800;
+      line-height: 1.2;
+    }
+
+    @keyframes scoreUp {
+      0%   { opacity: 1; transform: translateY(0); }
+      100% { opacity: 0; transform: translateY(-26px); }
+    }
+
+    .score-delta {
+      position: absolute;
+      top: -2px;
+      right: 6px;
+      font-size: .95rem;
+      font-weight: 800;
+      color: var(--text-dark);
+      pointer-events: none;
+      animation: scoreUp .65s ease forwards;
+    }
+
+    /* ── Sub-header ─────────────────────────────────── */
+    .sub {
+      width: 100%;
+      max-width: 500px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+      gap: 10px;
+    }
+
+    .tagline {
+      font-size: .88rem;
+      opacity: .7;
+    }
+
+    .btn {
+      background: var(--btn);
+      color: var(--text-light);
+      border: none;
+      border-radius: 5px;
+      padding: 9px 18px;
+      font-size: .82rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      cursor: pointer;
+      transition: background .15s;
+    }
+
+    .btn:hover, .btn:focus-visible { background: var(--btn-h); outline: none; }
+
+    /* ── Grid container ─────────────────────────────── */
+    #board {
+      position: relative;
+      width: min(100%, 500px);
+      aspect-ratio: 1;
+      background: var(--grid-bg);
+      border-radius: 10px;
+      /* padding / gap set by JS via CSS vars */
+      --pad: 12px;
+      --gap: 12px;
+      padding: var(--pad);
+    }
+
+    /* 16 background cells */
+    .bg-cell {
+      position: absolute;
+      background: var(--cell-bg);
+      border-radius: 5px;
+    }
+
+    /* ── Tiles ──────────────────────────────────────── */
+    .tile {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 5px;
+      font-weight: 800;
+      line-height: 1;
+      transition: top .1s ease, left .1s ease;
+      z-index: 2;
+    }
+
+    @keyframes tileAppear {
+      0%   { transform: scale(0);    opacity: 0; }
+      60%  { transform: scale(1.12); opacity: 1; }
+      100% { transform: scale(1);    opacity: 1; }
+    }
+
+    @keyframes tileMerge {
+      0%   { transform: scale(1);    }
+      40%  { transform: scale(1.2);  }
+      100% { transform: scale(1);    }
+    }
+
+    .tile.appear { animation: tileAppear .16s ease forwards; }
+    .tile.merged { animation: tileMerge  .16s ease forwards; }
+
+    /* tile colours */
+    .t2    { background: #eee4da; color: #776e65; }
+    .t4    { background: #ede0c8; color: #776e65; }
+    .t8    { background: #f2b179; color: #f9f6f2; }
+    .t16   { background: #f59563; color: #f9f6f2; }
+    .t32   { background: #f67c5f; color: #f9f6f2; }
+    .t64   { background: #f65e3b; color: #f9f6f2; }
+    .t128  { background: #edcf72; color: #f9f6f2; box-shadow: 0 0 22px 4px rgba(237,207,114,.55); }
+    .t256  { background: #edcc61; color: #f9f6f2; box-shadow: 0 0 26px 6px rgba(237,204,97,.6); }
+    .t512  { background: #edc850; color: #f9f6f2; box-shadow: 0 0 30px 6px rgba(237,200,80,.65); }
+    .t1024 { background: #edc53f; color: #f9f6f2; box-shadow: 0 0 34px 8px rgba(237,197,63,.7); }
+    .t2048 { background: #edc22e; color: #f9f6f2; box-shadow: 0 0 40px 10px rgba(237,194,46,.85); }
+    .tsuper { background: #3c3a32; color: #f9f6f2; box-shadow: 0 0 44px 12px rgba(60,58,50,.75); }
+
+    /* ── Overlays ────────────────────────────────────── */
+    .overlay {
+      display: none;
+      position: absolute;
+      inset: 0;
+      border-radius: 10px;
+      background: var(--overlay);
+      backdrop-filter: blur(3px);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      z-index: 20;
+    }
+
+    .overlay.show { display: flex; }
+
+    .overlay h2 {
+      font-size: clamp(1.9rem, 7.5vw, 3rem);
+      font-weight: 800;
+      color: var(--text-dark);
+    }
+
+    .overlay p {
+      font-size: .95rem;
+      color: var(--text-dark);
+      opacity: .8;
+      text-align: center;
+      padding: 0 24px;
+    }
+
+    .overlay .btn-row { display: flex; gap: 10px; }
+
+    /* ── How-to ─────────────────────────────────────── */
+    .howto {
+      width: 100%;
+      max-width: 500px;
+      margin-top: 22px;
+      font-size: .82rem;
+      line-height: 1.65;
+      opacity: .65;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">2048</div>
+  <div class="scores">
+    <div class="score-box" id="sbox">
+      <div class="lbl">Score</div>
+      <div class="val" id="sval">0</div>
+    </div>
+    <div class="score-box">
+      <div class="lbl">Best</div>
+      <div class="val" id="bval">0</div>
+    </div>
+  </div>
+</header>
+
+<div class="sub">
+  <span class="tagline">Join the numbers — reach <strong>2048!</strong></span>
+  <button class="btn" id="btnNew">New Game</button>
+</div>
+
+<div id="board">
+  <!-- bg cells & tiles injected by JS -->
+  <div class="overlay" id="ovWin">
+    <h2>You Win!</h2>
+    <p>You reached 2048! Keep going for a higher score.</p>
+    <div class="btn-row">
+      <button class="btn" id="btnKeep">Keep Going</button>
+      <button class="btn" id="btnNewW">New Game</button>
+    </div>
+  </div>
+  <div class="overlay" id="ovLose">
+    <h2>Game Over</h2>
+    <p>No more moves available. Better luck next time!</p>
+    <button class="btn" id="btnNewL">Try Again</button>
+  </div>
+</div>
+
+<p class="howto">
+  <strong>How to play:</strong> Use the <strong>arrow keys</strong> (or <strong>swipe</strong> on mobile)
+  to slide tiles. When two tiles with the same number touch, they <strong>merge</strong>!
+</p>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ─── Constants ───────────────────────────────────── */
+  var N       = 4;
+  var WIN_VAL = 2048;
+  var LS_KEY  = '2048hi';
+
+  /* ─── State ───────────────────────────────────────── */
+  var board;       // N×N numbers
+  var score;
+  var best = +(localStorage.getItem(LS_KEY) || 0);
+  var won;         // won once flag (suppress repeat overlay)
+  var dead;        // game over
+
+  /* ─── DOM ─────────────────────────────────────────── */
+  var boardEl  = document.getElementById('board');
+  var sval     = document.getElementById('sval');
+  var bval     = document.getElementById('bval');
+  var sbox     = document.getElementById('sbox');
+  var ovWin    = document.getElementById('ovWin');
+  var ovLose   = document.getElementById('ovLose');
+
+  /* ─── Metrics (pixel layout) ──────────────────────── */
+  var pad, gap, cell;
+
+  function recalc() {
+    var w = boardEl.offsetWidth;
+    pad  = Math.round(w * 0.026);
+    gap  = pad;
+    cell = (w - pad * 2 - gap * (N - 1)) / N;
+  }
+
+  function pos(r, c) {
+    return { top: pad + r * (cell + gap), left: pad + c * (cell + gap) };
+  }
+
+  function tileFS(v) {
+    var d = String(v).length;
+    var f = d <= 2 ? 0.42 : d === 3 ? 0.34 : d === 4 ? 0.26 : 0.2;
+    return Math.round(cell * f);
+  }
+
+  function tileClass(v) {
+    if (v <= 2048) return 't' + v;
+    return 'tsuper';
+  }
+
+  /* ─── Background cells ────────────────────────────── */
+  function buildBgCells() {
+    // clear old bg cells
+    boardEl.querySelectorAll('.bg-cell').forEach(function (el) { el.remove(); });
+    recalc();
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        var el = document.createElement('div');
+        el.className = 'bg-cell';
+        var p = pos(r, c);
+        el.style.cssText = 'width:' + cell + 'px;height:' + cell + 'px;top:' + p.top + 'px;left:' + p.left + 'px;';
+        boardEl.appendChild(el);
+      }
+    }
+  }
+
+  /* ─── Tile elements ───────────────────────────────── */
+  // tileMap: key "r,c" → DOM element
+  var tileMap = {};
+
+  function clearTiles() {
+    boardEl.querySelectorAll('.tile').forEach(function (el) { el.remove(); });
+    tileMap = {};
+  }
+
+  function makeTileEl(r, c, v, anim) {
+    var el = document.createElement('div');
+    el.className = 'tile ' + tileClass(v) + (anim ? ' appear' : '');
+    var p = pos(r, c);
+    applyTileStyle(el, p.top, p.left, v);
+    boardEl.appendChild(el);
+    if (anim) {
+      el.addEventListener('animationend', function () {
+        el.classList.remove('appear', 'merged');
+      }, { once: true });
+    }
+    return el;
+  }
+
+  function applyTileStyle(el, top, left, v) {
+    el.style.cssText = [
+      'width:'     + cell + 'px',
+      'height:'    + cell + 'px',
+      'top:'       + top  + 'px',
+      'left:'      + left + 'px',
+      'font-size:' + tileFS(v) + 'px',
+    ].join(';');
+    el.textContent = v;
+  }
+
+  /* ─── Full re-render (new game / resize) ──────────── */
+  function renderAll() {
+    recalc();
+    clearTiles();
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        if (board[r][c]) {
+          var el = makeTileEl(r, c, board[r][c], false);
+          tileMap[r + ',' + c] = el;
+        }
+      }
+    }
+  }
+
+  /* ─── Game logic helpers ──────────────────────────── */
+  function emptyBoard() {
+    var g = [];
+    for (var i = 0; i < N; i++) { g.push([]); for (var j = 0; j < N; j++) g[i].push(0); }
+    return g;
+  }
+
+  function emptyCells() {
+    var a = [];
+    for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) if (!board[r][c]) a.push([r, c]);
+    return a;
+  }
+
+  function spawnTile(animate) {
+    var empty = emptyCells();
+    if (!empty.length) return;
+    var rc = empty[Math.floor(Math.random() * empty.length)];
+    var r = rc[0], c = rc[1];
+    board[r][c] = Math.random() < 0.9 ? 2 : 4;
+    recalc();
+    var el = makeTileEl(r, c, board[r][c], animate);
+    tileMap[r + ',' + c] = el;
+  }
+
+  function canMove() {
+    if (emptyCells().length) return true;
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        var v = board[r][c];
+        if (c + 1 < N && board[r][c + 1] === v) return true;
+        if (r + 1 < N && board[r + 1][c] === v) return true;
+      }
+    }
+    return false;
+  }
+
+  /* ─── Slide one row left ──────────────────────────── */
+  // Returns {result, gain, moves: [{from, to, isMerge}]}
+  function slideLeft(row, rowIdx, getTile, setTile) {
+    // `row` is an array of N values
+    // `rowIdx` is the logical row index (for coordinate mapping)
+    // getTile / setTile are coordinate adapters per direction
+    var vals = [];
+    for (var i = 0; i < N; i++) if (row[i]) vals.push({ v: row[i], src: i });
+
+    var result  = new Array(N).fill(0);
+    var gain    = 0;
+    var moves   = [];
+    var merged  = new Set();
+    var dest    = 0;
+
+    for (var i = 0; i < vals.length; i++) {
+      if (!merged.has(i) && i + 1 < vals.length && vals[i].v === vals[i + 1].v) {
+        // merge i+1 into i
+        var newV = vals[i].v * 2;
+        result[dest] = newV;
+        gain += newV;
+        moves.push({ fromCol: vals[i].src,     toCol: dest, value: newV,        isMerge: true,  isAbsorb: false });
+        moves.push({ fromCol: vals[i + 1].src, toCol: dest, value: vals[i].v,   isMerge: false, isAbsorb: true  });
+        merged.add(i + 1);
+        dest++;
+      } else if (!merged.has(i)) {
+        result[dest] = vals[i].v;
+        moves.push({ fromCol: vals[i].src, toCol: dest, value: vals[i].v, isMerge: false, isAbsorb: false });
+        dest++;
+      }
+    }
+
+    return { result: result, gain: gain, moves: moves };
+  }
+
+  /* ─── Apply a move direction ──────────────────────── */
+  // dir: 0=left,1=right,2=up,3=down
+  function applyDir(dir) {
+    var changed   = false;
+    var scoreGain = 0;
+    var allMoves  = []; // {fromR,fromC,toR,toC,value,isMerge,isAbsorb}
+
+    // We iterate "lines" depending on direction:
+    // left/right → iterate rows; up/down → iterate cols
+    // We either reverse the array or transpose for simplicity.
+
+    var lines = N; // number of lines
+    for (var li = 0; li < lines; li++) {
+      var row = [];
+      for (var ci = 0; ci < N; ci++) {
+        if (dir === 0) row.push(board[li][ci]);
+        else if (dir === 1) row.push(board[li][N - 1 - ci]);
+        else if (dir === 2) row.push(board[ci][li]);
+        else                row.push(board[N - 1 - ci][li]);
+      }
+
+      var res = slideLeft(row, li, null, null);
+      if (res.result.some(function (v, i) { return v !== row[i]; })) changed = true;
+      scoreGain += res.gain;
+
+      // Write back
+      for (var ci = 0; ci < N; ci++) {
+        if (dir === 0) board[li][ci]         = res.result[ci];
+        else if (dir === 1) board[li][N-1-ci] = res.result[ci];
+        else if (dir === 2) board[ci][li]     = res.result[ci];
+        else                board[N-1-ci][li] = res.result[ci];
+      }
+
+      // Convert logical "col in rotated row" back to actual [r,c]
+      for (var mi = 0; mi < res.moves.length; mi++) {
+        var m = res.moves[mi];
+        var fromRC = logicalToRC(dir, li, m.fromCol);
+        var toRC   = logicalToRC(dir, li, m.toCol);
+        allMoves.push({
+          fromR: fromRC[0], fromC: fromRC[1],
+          toR:   toRC[0],   toC:   toRC[1],
+          value: m.value, isMerge: m.isMerge, isAbsorb: m.isAbsorb,
+        });
+      }
+    }
+
+    return { changed: changed, scoreGain: scoreGain, moves: allMoves };
+  }
+
+  function logicalToRC(dir, li, ci) {
+    if (dir === 0) return [li, ci];
+    if (dir === 1) return [li, N - 1 - ci];
+    if (dir === 2) return [ci, li];
+    return [N - 1 - ci, li];
+  }
+
+  /* ─── Animate a move ──────────────────────────────── */
+  function animateMoves(moves) {
+    recalc();
+
+    // Build old tileMap snapshot (so we can look up by old coords)
+    var oldMap = {};
+    for (var key in tileMap) oldMap[key] = tileMap[key];
+    var newMap = {};
+
+    // Track which old positions we've consumed (absorbed tiles need special care)
+    var consumed = {};
+
+    // First pass: move non-absorbed tiles (the "keeper" and ordinary moves)
+    for (var i = 0; i < moves.length; i++) {
+      var m = moves[i];
+      if (m.isAbsorb) continue;
+
+      var fromKey = m.fromR + ',' + m.fromC;
+      var toKey   = m.toR   + ',' + m.toC;
+      var el = oldMap[fromKey];
+      if (!el) continue;
+
+      var p = pos(m.toR, m.toC);
+      el.style.top  = p.top  + 'px';
+      el.style.left = p.left + 'px';
+
+      if (m.isMerge) {
+        // Update tile display after it lands
+        (function (el, m) {
+          setTimeout(function () {
+            el.className = 'tile ' + tileClass(m.value) + ' merged';
+            el.textContent = m.value;
+            el.style.fontSize = tileFS(m.value) + 'px';
+            el.addEventListener('animationend', function () {
+              el.classList.remove('merged');
+            }, { once: true });
+          }, 105);
+        }(el, m));
+      }
+
+      consumed[fromKey] = true;
+      newMap[toKey] = el;
+    }
+
+    // Second pass: move absorbed tiles (slide them to the merge target, then remove)
+    for (var i = 0; i < moves.length; i++) {
+      var m = moves[i];
+      if (!m.isAbsorb) continue;
+
+      var fromKey = m.fromR + ',' + m.fromC;
+      var el = oldMap[fromKey];
+      if (!el || consumed[fromKey]) continue;
+
+      var p = pos(m.toR, m.toC);
+      el.style.top  = p.top  + 'px';
+      el.style.left = p.left + 'px';
+      el.style.zIndex = 1; // go under the merged tile
+
+      consumed[fromKey] = true;
+      (function (el) {
+        setTimeout(function () { el.remove(); }, 160);
+      }(el));
+    }
+
+    tileMap = newMap;
+  }
+
+  /* ─── Score display ───────────────────────────────── */
+  function addScore(gain) {
+    score += gain;
+    if (score > best) {
+      best = score;
+      localStorage.setItem(LS_KEY, best);
+    }
+    sval.textContent = score;
+    bval.textContent = best;
+
+    if (gain > 0) {
+      var d = document.createElement('div');
+      d.className = 'score-delta';
+      d.textContent = '+' + gain;
+      sbox.appendChild(d);
+      d.addEventListener('animationend', function () { d.remove(); }, { once: true });
+    }
+  }
+
+  /* ─── New game ────────────────────────────────────── */
+  function newGame() {
+    score = 0;
+    won   = false;
+    dead  = false;
+    board = emptyBoard();
+    sval.textContent = 0;
+    bval.textContent = best;
+    ovWin.classList.remove('show');
+    ovLose.classList.remove('show');
+    buildBgCells();
+    clearTiles();
+    spawnTile(false);
+    spawnTile(false);
+  }
+
+  /* ─── Move handler ────────────────────────────────── */
+  function move(dir) {
+    if (dead) return;
+
+    var res = applyDir(dir);
+    if (!res.changed) return;
+
+    animateMoves(res.moves);
+    addScore(res.scoreGain);
+
+    // Spawn new tile after animation settles
+    setTimeout(function () {
+      spawnTile(true);
+
+      // Win?
+      if (!won) {
+        for (var r = 0; r < N; r++) {
+          for (var c = 0; c < N; c++) {
+            if (board[r][c] === WIN_VAL) {
+              won = true;
+              setTimeout(function () { ovWin.classList.add('show'); }, 200);
+              return;
+            }
+          }
+        }
+      }
+
+      // Lose?
+      if (!canMove()) {
+        dead = true;
+        setTimeout(function () { ovLose.classList.add('show'); }, 200);
+      }
+    }, 120);
+  }
+
+  /* ─── Keyboard ────────────────────────────────────── */
+  document.addEventListener('keydown', function (e) {
+    var map = { ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3 };
+    if (e.key in map) { e.preventDefault(); move(map[e.key]); }
+  });
+
+  /* ─── Touch swipe ─────────────────────────────────── */
+  var tx0, ty0;
+  boardEl.addEventListener('touchstart', function (e) {
+    tx0 = e.touches[0].clientX;
+    ty0 = e.touches[0].clientY;
+  }, { passive: true });
+  boardEl.addEventListener('touchend', function (e) {
+    var dx = e.changedTouches[0].clientX - tx0;
+    var dy = e.changedTouches[0].clientY - ty0;
+    var ax = Math.abs(dx), ay = Math.abs(dy);
+    if (Math.max(ax, ay) < 22) return;
+    move(ax > ay ? (dx < 0 ? 0 : 1) : (dy < 0 ? 2 : 3));
+  }, { passive: true });
+
+  /* ─── Buttons ─────────────────────────────────────── */
+  document.getElementById('btnNew').addEventListener('click', newGame);
+  document.getElementById('btnKeep').addEventListener('click', function () {
+    ovWin.classList.remove('show');
+  });
+  document.getElementById('btnNewW').addEventListener('click', newGame);
+  document.getElementById('btnNewL').addEventListener('click', newGame);
+
+  /* ─── Resize ──────────────────────────────────────── */
+  var resizeTimer;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      buildBgCells();
+      renderAll();
+    }, 120);
+  });
+
+  /* ─── Boot ────────────────────────────────────────── */
+  bval.textContent = best;
+  requestAnimationFrame(function () { newGame(); });
+
+}());
+</script>
+</body>
+</html>

@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StreamSync - 协作音乐播放器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+        }
+
+        .lyrics-container {
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+        .lyrics-container::-webkit-scrollbar {
+            display: none;
+        }
+
+        .lyric-line {
+            transition: all 0.3s ease;
+        }
+        .lyric-line.active {
+            color: #818cf8;
+            font-size: 1.25rem;
+            font-weight: bold;
+            transform: scale(1.05);
+        }
+
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .avatar-group {
+            display: flex;
+            flex-direction: row-reverse;
+        }
+        .avatar-group img {
+            border: 2px solid #1e293b;
+            margin-left: -0.75rem;
+        }
+
+        /* 播放列表动画 */
+        .list-move, /* 对移动中的元素应用过渡 */
+        .list-enter-active,
+        .list-leave-active {
+            transition: all 0.5s ease;
+        }
+        .list-enter-from,
+        .list-leave-to {
+            opacity: 0;
+            transform: translateX(30px);
+        }
+        /* 确保将离开的元素从文档流中删除以便能够正确地计算移动的动画 */
+        .list-leave-active {
+            position: absolute;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col">
+    <div id="app" class="h-full flex flex-col">
+        <!-- 顶部导航栏 -->
+        <header class="glass-panel px-6 py-4 flex items-center justify-between z-20">
+            <div class="flex items-center gap-3 text-indigo-400">
+                <i class="fas fa-music text-2xl"></i>
+                <h1 class="text-xl font-bold tracking-wider">StreamSync</h1>
+            </div>
+
+            <!-- 搜索带自动完成 -->
+            <div class="relative w-96">
+                <div class="relative">
+                    <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
+                    <input
+                        v-model="searchQuery"
+                        @input="handleSearch"
+                        @focus="showSearchDropdown = true"
+                        @blur="hideSearch"
+                        type="text"
+                        placeholder="搜索曲目、歌手..."
+                        class="w-full bg-slate-800 border border-slate-700 rounded-full py-2 pl-10 pr-4 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-colors text-sm"
+                    >
+                </div>
+
+                <!-- 搜索结果下拉框 -->
+                <div v-if="showSearchDropdown && (searchQuery.length > 0 || searchResults.length > 0)"
+                     class="absolute top-full mt-2 w-full bg-slate-800 border border-slate-700 rounded-xl shadow-2xl overflow-hidden z-50">
+                    <div v-if="searchResults.length === 0" class="p-4 text-center text-gray-400 text-sm">
+                        未找到结果
+                    </div>
+                    <ul v-else class="max-h-80 overflow-y-auto">
+                        <li v-for="track in searchResults" :key="track.id"
+                            @mousedown="addAndPlay(track)"
+                            class="p-3 hover:bg-slate-700 flex items-center gap-3 cursor-pointer transition-colors border-b border-slate-700/50 last:border-0">
+                            <img :src="track.cover" class="w-10 h-10 rounded object-cover shadow-md">
+                            <div class="flex-1 min-w-0">
+                                <div class="text-sm font-medium text-white truncate">{{ track.title }}</div>
+                                <div class="text-xs text-gray-400 truncate">{{ track.artist }}</div>
+                            </div>
+                            <button class="w-8 h-8 rounded-full bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500 hover:text-white flex items-center justify-center transition-colors">
+                                <i class="fas fa-plus text-xs"></i>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-4">
+                <div class="text-xs text-gray-400 flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+                    3 人在线协作
+                </div>
+                <div class="avatar-group">
+                    <img src="https://i.pravatar.cc/150?u=1" class="w-8 h-8 rounded-full z-30 relative" title="User 1">
+                    <img src="https://i.pravatar.cc/150?u=2" class="w-8 h-8 rounded-full z-20 relative" title="User 2">
+                    <img src="https://i.pravatar.cc/150?u=3" class="w-8 h-8 rounded-full z-10 relative" title="User 3">
+                </div>
+            </div>
+        </header>
+
+        <!-- 主要内容区 -->
+        <main class="flex-1 flex overflow-hidden">
+            <!-- 左侧：播放器和歌词 -->
+            <div class="flex-1 flex flex-col p-6 gap-6 relative overflow-hidden">
+                <!-- 背景模糊封面 -->
+                <div class="absolute inset-0 z-0 opacity-20 pointer-events-none transition-all duration-1000"
+                     :style="{ backgroundImage: currentTrack ? `url(${currentTrack.cover})` : 'none', backgroundSize: 'cover', backgroundPosition: 'center', filter: 'blur(50px)' }">
+                </div>
+
+                <!-- 歌曲信息和波形区 -->
+                <div class="glass-panel rounded-2xl p-6 flex flex-col gap-6 z-10 shadow-2xl">
+                    <div class="flex gap-6 items-center">
+                        <div class="relative group">
+                            <img :src="currentTrack ? currentTrack.cover : 'https://via.placeholder.com/200?text=No+Track'"
+                                 class="w-40 h-40 rounded-xl object-cover shadow-lg transition-transform duration-500"
+                                 :class="{'scale-105': isPlaying, 'animate-[spin_20s_linear_infinite] rounded-full': isPlaying && useVinylStyle}">
+                            <div v-if="!currentTrack" class="absolute inset-0 flex items-center justify-center text-gray-500">
+                                <i class="fas fa-music text-4xl"></i>
+                            </div>
+                        </div>
+                        <div class="flex-1">
+                            <h2 class="text-3xl font-bold mb-2 text-white">{{ currentTrack ? currentTrack.title : '未选择曲目' }}</h2>
+                            <p class="text-lg text-indigo-300 mb-6">{{ currentTrack ? currentTrack.artist : '-' }}</p>
+
+                            <!-- 波形容器 -->
+                            <div id="waveform" class="w-full h-20 mb-2 rounded bg-slate-900/50"></div>
+
+                            <div class="flex justify-between text-xs text-gray-400 font-mono">
+                                <span>{{ formatTime(currentTime) }}</span>
+                                <span>{{ formatTime(duration) }}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 播放控制 -->
+                    <div class="flex items-center justify-between pt-4 border-t border-slate-700/50">
+                        <div class="flex items-center gap-4 text-gray-400">
+                            <button class="hover:text-white transition-colors"><i class="fas fa-random"></i></button>
+                            <button class="hover:text-white transition-colors"><i class="fas fa-redo"></i></button>
+                        </div>
+
+                        <div class="flex items-center gap-6">
+                            <button @click="prevTrack" class="w-10 h-10 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-white transition-colors">
+                                <i class="fas fa-step-backward"></i>
+                            </button>
+                            <button @click="togglePlay" class="w-16 h-16 rounded-full bg-indigo-600 hover:bg-indigo-500 hover:scale-105 flex items-center justify-center text-white shadow-lg shadow-indigo-500/30 transition-all">
+                                <i :class="isPlaying ? 'fas fa-pause text-2xl' : 'fas fa-play text-2xl ml-1'"></i>
+                            </button>
+                            <button @click="nextTrack" class="w-10 h-10 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-white transition-colors">
+                                <i class="fas fa-step-forward"></i>
+                            </button>
+                        </div>
+
+                        <div class="flex items-center gap-3 w-32">
+                            <i class="fas fa-volume-up text-gray-400 text-sm"></i>
+                            <input type="range" min="0" max="1" step="0.01" v-model="volume" @input="updateVolume"
+                                   class="w-full h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 歌词区 -->
+                <div class="glass-panel rounded-2xl p-8 flex-1 z-10 overflow-hidden relative shadow-2xl flex flex-col items-center">
+                    <h3 class="absolute top-4 left-6 text-sm font-semibold text-slate-400 tracking-wider uppercase flex items-center gap-2">
+                        <i class="fas fa-align-center"></i> 同步歌词
+                    </h3>
+
+                    <div v-if="!currentTrack" class="flex-1 flex items-center justify-center text-gray-500">
+                        播放音乐以查看歌词
+                    </div>
+                    <div v-else-if="!currentTrack.lyrics || currentTrack.lyrics.length === 0" class="flex-1 flex items-center justify-center text-gray-500">
+                        暂无歌词数据
+                    </div>
+                    <div v-else class="lyrics-container w-full h-full overflow-y-auto pt-20 pb-40 text-center relative" ref="lyricsContainer">
+                        <div v-for="(line, index) in currentTrack.lyrics" :key="index"
+                             class="lyric-line py-3 px-4 text-slate-400 text-lg cursor-pointer hover:text-slate-300"
+                             :class="{ 'active': activeLyricIndex === index }"
+                             :ref="el => { if (el) lyricRefs[index] = el }"
+                             @click="seekToLyric(line.time)">
+                            {{ line.text }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧：协作播放列表 -->
+            <div class="w-96 glass-panel border-l border-slate-700/50 flex flex-col z-20 shadow-[-10px_0_30px_rgba(0,0,0,0.3)]">
+                <div class="p-6 border-b border-slate-700/50 flex justify-between items-center bg-slate-800/50">
+                    <h3 class="font-bold text-lg flex items-center gap-2">
+                        <i class="fas fa-list text-indigo-400"></i>
+                        协作播放列表
+                    </h3>
+                    <span class="bg-indigo-500/20 text-indigo-400 text-xs py-1 px-2 rounded-full font-medium">
+                        {{ playlist.length }} 首
+                    </span>
+                </div>
+
+                <div class="flex-1 overflow-y-auto p-4 relative">
+                    <div v-if="playlist.length === 0" class="h-full flex flex-col items-center justify-center text-gray-500 gap-4">
+                        <i class="fas fa-inbox text-4xl mb-2 opacity-50"></i>
+                        <p>列表为空</p>
+                        <p class="text-sm">搜索并添加曲目</p>
+                    </div>
+
+                    <transition-group name="list" tag="ul" class="relative space-y-2">
+                        <li v-for="(item, index) in playlist" :key="item.playlistId"
+                            class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-xl p-3 flex gap-3 transition-all group w-full cursor-pointer"
+                            :class="{'ring-2 ring-indigo-500 bg-slate-700': currentTrack && currentTrack.playlistId === item.playlistId}"
+                            @click="playTrack(item, index)">
+
+                            <!-- 拖拽把手 (视觉占位) -->
+                            <div class="flex flex-col items-center justify-center text-slate-600 hover:text-slate-400 cursor-grab opacity-0 group-hover:opacity-100 transition-opacity">
+                                <i class="fas fa-grip-vertical"></i>
+                            </div>
+
+                            <div class="relative w-12 h-12 flex-shrink-0">
+                                <img :src="item.cover" class="w-full h-full rounded shadow-md object-cover">
+                                <div v-if="currentTrack && currentTrack.playlistId === item.playlistId && isPlaying"
+                                     class="absolute inset-0 bg-black/40 rounded flex items-center justify-center">
+                                    <div class="flex gap-1 items-end h-4">
+                                        <span class="w-1 bg-indigo-400 animate-[bounce_0.8s_infinite] h-full"></span>
+                                        <span class="w-1 bg-indigo-400 animate-[bounce_1s_infinite_0.2s] h-3/4"></span>
+                                        <span class="w-1 bg-indigo-400 animate-[bounce_0.9s_infinite_0.4s] h-full"></span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="flex-1 min-w-0 flex flex-col justify-center">
+                                <div class="text-sm font-semibold text-white truncate group-hover:text-indigo-300 transition-colors">{{ item.title }}</div>
+                                <div class="text-xs text-gray-400 truncate">{{ item.artist }}</div>
+                                <div class="text-[10px] text-indigo-400/70 mt-1 flex items-center gap-1">
+                                    <img :src="item.addedByAvatar" class="w-3 h-3 rounded-full">
+                                    {{ item.addedByName }} 添加
+                                </div>
+                            </div>
+
+                            <div class="flex flex-col items-center justify-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <button @click.stop="removeFromPlaylist(index)" class="w-6 h-6 rounded-full text-red-400 hover:bg-red-400/20 flex items-center justify-center" title="移除">
+                                    <i class="fas fa-trash text-xs"></i>
+                                </button>
+                            </div>
+                        </li>
+                    </transition-group>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted, computed, watch, nextTick, onBeforeUnmount } = Vue;
+
+        // 模拟全库歌曲数据
+        const databaseTracks = [
+            {
+                id: 1,
+                title: "A Night to Remember",
+                artist: "Synthwave Master",
+                url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
+                cover: "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?ixlib=rb-4.0.3&auto=format&fit=crop&w=200&q=80",
+                lyrics: [
+                    { time: 0, text: "(Electronic Intro)" },
+                    { time: 14, text: "Walking through the neon streets" },
+                    { time: 20, text: "City lights blinding my eyes" },
+                    { time: 26, text: "Looking for a heartbeat" },
+                    { time: 32, text: "Underneath the midnight skies" },
+                    { time: 38, text: "Oh, it's a night to remember" },
+                    { time: 44, text: "When the stars align" },
+                    { time: 50, text: "We'll be dancing till December" },
+                    { time: 56, text: "Leaving all our fears behind" },
+                    { time: 70, text: "(Synthesizer Solo)" },
+                    { time: 90, text: "Fading into the horizon" }
+                ]
+            },
+            {
+                id: 2,
+                title: "Acoustic Breeze",
+                artist: "Nature Sounds",
+                url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3",
+                cover: "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?ixlib=rb-4.0.3&auto=format&fit=crop&w=200&q=80",
+                lyrics: [
+                    { time: 0, text: "(Gentle Guitar Playing)" },
+                    { time: 10, text: "Feel the wind upon your face" },
+                    { time: 15, text: "Listen to the river flow" },
+                    { time: 21, text: "Find your own quiet place" },
+                    { time: 27, text: "Where the wild flowers grow" },
+                    { time: 33, text: "Breathe in, breathe out" },
+                    { time: 40, text: "Let your worries drift away" }
+                ]
+            },
+            {
+                id: 3,
+                title: "Urban Groove",
+                artist: "Beat Maker",
+                url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3",
+                cover: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?ixlib=rb-4.0.3&auto=format&fit=crop&w=200&q=80",
+                lyrics: [
+                    { time: 0, text: "(Beat drops)" },
+                    { time: 12, text: "Yeah, we taking over" },
+                    { time: 16, text: "Urban groove in the stereo" },
+                    { time: 20, text: "Moving to the bassline" },
+                    { time: 25, text: "Everybody let it go" },
+                    { time: 30, text: "Jump, jump, make it bounce" }
+                ]
+            },
+            {
+                id: 4,
+                title: "Cinematic Journey",
+                artist: "Orchestral Minds",
+                url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3",
+                cover: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?ixlib=rb-4.0.3&auto=format&fit=crop&w=200&q=80",
+                lyrics: [
+                    { time: 0, text: "(Grand Orchestral Opening)" },
+                    { time: 20, text: "The hero rises from the ash" },
+                    { time: 30, text: "Facing the ultimate storm" },
+                    { time: 40, text: "With sword in hand and heart of fire" },
+                    { time: 50, text: "A new legend is born" }
+                ]
+            }
+        ];
+
+        // 模拟在线用户
+        const onlineUsers = [
+            { id: 1, name: "Alice", avatar: "https://i.pravatar.cc/150?u=1" },
+            { id: 2, name: "Bob", avatar: "https://i.pravatar.cc/150?u=2" },
+            { id: 3, name: "Charlie", avatar: "https://i.pravatar.cc/150?u=3" }
+        ];
+
+        createApp({
+            setup() {
+                // 状态
+                const wavesurfer = ref(null);
+                const isPlaying = ref(false);
+                const currentTime = ref(0);
+                const duration = ref(0);
+                const volume = ref(0.7);
+
+                const currentTrack = ref(null);
+                const currentIndex = ref(-1);
+
+                // 播放列表
+                const playlist = ref([]);
+
+                // 搜索相关
+                const searchQuery = ref('');
+                const searchResults = ref([]);
+                const showSearchDropdown = ref(false);
+
+                // 歌词相关
+                const lyricRefs = ref({});
+                const lyricsContainer = ref(null);
+                const useVinylStyle = ref(false); // 控制封面是否旋转
+
+                // 初始化示例播放列表
+                const initPlaylist = () => {
+                    const track1 = { ...databaseTracks[0], playlistId: Date.now() + 1, addedByName: onlineUsers[0].name, addedByAvatar: onlineUsers[0].avatar };
+                    const track2 = { ...databaseTracks[1], playlistId: Date.now() + 2, addedByName: onlineUsers[1].name, addedByAvatar: onlineUsers[1].avatar };
+                    playlist.value = [track1, track2];
+                };
+
+                // 初始化 WaveSurfer
+                const initWaveSurfer = () => {
+                    if (wavesurfer.value) {
+                        wavesurfer.value.destroy();
+                    }
+
+                    wavesurfer.value = WaveSurfer.create({
+                        container: '#waveform',
+                        waveColor: 'rgba(99, 102, 241, 0.4)', // indigo-500 with opacity
+                        progressColor: '#818cf8', // indigo-400
+                        cursorColor: '#c7d2fe', // indigo-200
+                        barWidth: 3,
+                        barGap: 2,
+                        barRadius: 3,
+                        height: 80,
+                        normalize: true,
+                        backend: 'WebAudio',
+                    });
+
+                    wavesurfer.value.on('ready', () => {
+                        duration.value = wavesurfer.value.getDuration();
+                        wavesurfer.value.setVolume(volume.value);
+                        if (isPlaying.value) {
+                            wavesurfer.value.play();
+                        }
+                    });
+
+                    wavesurfer.value.on('audioprocess', (time) => {
+                        currentTime.value = time;
+                    });
+
+                    wavesurfer.value.on('seek', () => {
+                        currentTime.value = wavesurfer.value.getCurrentTime();
+                    });
+
+                    wavesurfer.value.on('play', () => isPlaying.value = true);
+                    wavesurfer.value.on('pause', () => isPlaying.value = false);
+                    wavesurfer.value.on('finish', () => nextTrack());
+                };
+
+                // 播放控制方法
+                const togglePlay = () => {
+                    if (!currentTrack.value && playlist.value.length > 0) {
+                        playTrack(playlist.value[0], 0);
+                        return;
+                    }
+                    if (wavesurfer.value) {
+                        wavesurfer.value.playPause();
+                    }
+                };
+
+                const updateVolume = () => {
+                    if (wavesurfer.value) {
+                        wavesurfer.value.setVolume(volume.value);
+                    }
+                };
+
+                const loadTrack = (track) => {
+                    currentTrack.value = track;
+                    currentTime.value = 0;
+                    duration.value = 0;
+
+                    if (wavesurfer.value) {
+                        wavesurfer.value.load(track.url);
+                        // 如果之前在播放，加载完后自动播放
+                        if (isPlaying.value) {
+                            wavesurfer.value.once('ready', () => {
+                                wavesurfer.value.play();
+                            });
+                        }
+                    }
+                };
+
+                const playTrack = (item, index) => {
+                    currentIndex.value = index;
+                    isPlaying.value = true; // 设置为true以便加载完成后自动播放
+                    loadTrack(item);
+                };
+
+                const nextTrack = () => {
+                    if (playlist.value.length === 0) return;
+                    let nextIdx = currentIndex.value + 1;
+                    if (nextIdx >= playlist.value.length) {
+                        nextIdx = 0; // 循环播放
+                    }
+                    playTrack(playlist.value[nextIdx], nextIdx);
+                };
+
+                const prevTrack = () => {
+                    if (playlist.value.length === 0) return;
+                    let prevIdx = currentIndex.value - 1;
+                    if (prevIdx < 0) {
+                        prevIdx = playlist.value.length - 1;
+                    }
+                    playTrack(playlist.value[prevIdx], prevIdx);
+                };
+
+                // 格式化时间 (mm:ss)
+                const formatTime = (seconds) => {
+                    if (!seconds || isNaN(seconds)) return '00:00';
+                    const mins = Math.floor(seconds / 60);
+                    const secs = Math.floor(seconds % 60);
+                    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+                };
+
+                // 搜索方法
+                const handleSearch = () => {
+                    if (!searchQuery.value.trim()) {
+                        searchResults.value = [];
+                        return;
+                    }
+                    const query = searchQuery.value.toLowerCase();
+                    searchResults.value = databaseTracks.filter(track =>
+                        track.title.toLowerCase().includes(query) ||
+                        track.artist.toLowerCase().includes(query)
+                    );
+                };
+
+                const hideSearch = () => {
+                    // 使用 setTimeout 防止点击结果前下拉框就消失了
+                    setTimeout(() => {
+                        showSearchDropdown.value = false;
+                    }, 200);
+                };
+
+                // 播放列表管理
+                const addAndPlay = (track) => {
+                    // 模拟当前用户是 User 1
+                    const me = onlineUsers[0];
+                    const newItem = {
+                        ...track,
+                        playlistId: Date.now() + Math.random(),
+                        addedByName: me.name,
+                        addedByAvatar: me.avatar
+                    };
+                    playlist.value.push(newItem);
+
+                    // 如果当前没有播放或者播放列表为空，直接播放刚添加的
+                    if (!currentTrack.value || playlist.value.length === 1) {
+                        playTrack(newItem, playlist.value.length - 1);
+                    }
+
+                    searchQuery.value = '';
+                    searchResults.value = [];
+                    showSearchDropdown.value = false;
+                };
+
+                const removeFromPlaylist = (index) => {
+                    const removingCurrent = index === currentIndex.value;
+                    playlist.value.splice(index, 1);
+
+                    if (removingCurrent) {
+                        if (playlist.value.length > 0) {
+                            // 播放下一首（或者当前位置变成的新歌曲）
+                            const nextIdx = index < playlist.value.length ? index : 0;
+                            playTrack(playlist.value[nextIdx], nextIdx);
+                        } else {
+                            // 列表空了
+                            currentTrack.value = null;
+                            if (wavesurfer.value) wavesurfer.value.empty();
+                            isPlaying.value = false;
+                            currentIndex.value = -1;
+                        }
+                    } else if (index < currentIndex.value) {
+                        // 如果删除的是当前播放前面的歌曲，更新当前索引
+                        currentIndex.value--;
+                    }
+                };
+
+                // 歌词同步逻辑
+                const activeLyricIndex = computed(() => {
+                    if (!currentTrack.value || !currentTrack.value.lyrics) return -1;
+                    const lyrics = currentTrack.value.lyrics;
+                    const time = currentTime.value;
+
+                    let activeIndex = -1;
+                    for (let i = 0; i < lyrics.length; i++) {
+                        if (time >= lyrics[i].time) {
+                            activeIndex = i;
+                        } else {
+                            break;
+                        }
+                    }
+                    return activeIndex;
+                });
+
+                // 监听歌词变化滚动
+                watch(activeLyricIndex, (newIndex) => {
+                    if (newIndex >= 0 && lyricRefs.value[newIndex] && lyricsContainer.value) {
+                        const el = lyricRefs.value[newIndex];
+                        const container = lyricsContainer.value;
+
+                        // 计算滚动位置，使其居中
+                        const offsetTop = el.offsetTop;
+                        const containerHalfHeight = container.clientHeight / 2;
+                        const elHalfHeight = el.clientHeight / 2;
+
+                        container.scrollTo({
+                            top: offsetTop - containerHalfHeight + elHalfHeight,
+                            behavior: 'smooth'
+                        });
+                    }
+                });
+
+                // 监听当前歌曲变化，重置歌词引用
+                watch(currentTrack, () => {
+                    lyricRefs.value = {};
+                    if (lyricsContainer.value) {
+                        lyricsContainer.value.scrollTop = 0;
+                    }
+                });
+
+                // 点击歌词跳转
+                const seekToLyric = (time) => {
+                    if (wavesurfer.value && duration.value > 0) {
+                        wavesurfer.value.seekTo(time / duration.value);
+                    }
+                };
+
+                onMounted(() => {
+                    initPlaylist();
+                    // 给DOM渲染留点时间
+                    setTimeout(() => {
+                        initWaveSurfer();
+                        if (playlist.value.length > 0) {
+                            currentTrack.value = playlist.value[0];
+                            currentIndex.value = 0;
+                            wavesurfer.value.load(currentTrack.value.url);
+                        }
+                    }, 100);
+                });
+
+                onBeforeUnmount(() => {
+                    if (wavesurfer.value) {
+                        wavesurfer.value.destroy();
+                    }
+                });
+
+                return {
+                    wavesurfer,
+                    isPlaying,
+                    currentTime,
+                    duration,
+                    volume,
+                    currentTrack,
+                    currentIndex,
+                    playlist,
+                    searchQuery,
+                    searchResults,
+                    showSearchDropdown,
+                    lyricRefs,
+                    lyricsContainer,
+                    activeLyricIndex,
+                    useVinylStyle,
+
+                    togglePlay,
+                    updateVolume,
+                    nextTrack,
+                    prevTrack,
+                    playTrack,
+                    formatTime,
+                    handleSearch,
+                    hideSearch,
+                    addAndPlay,
+                    removeFromPlaylist,
+                    seekToLyric
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

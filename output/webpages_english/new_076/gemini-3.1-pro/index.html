@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SQL Query & Analysis Tool</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- CodeMirror for SQL Editor -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/codemirror.min.css">
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/theme/dracula.min.css">
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .CodeMirror {
+            height: 220px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 14px;
+        }
+        /* Custom scrollbar for data table */
+        .table-container::-webkit-scrollbar { width: 8px; height: 8px; }
+        .table-container::-webkit-scrollbar-track { background: #f8fafc; }
+        .table-container::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .table-container::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* Hide scrollbar for sidebar but allow scroll */
+        .sidebar-scroll { scrollbar-width: thin; scrollbar-color: #cbd5e1 #f8fafc; }
+        .sidebar-scroll::-webkit-scrollbar { width: 6px; }
+        .sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+        .sidebar-scroll::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 20px; }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 font-sans h-screen flex flex-col overflow-hidden">
+    <!-- Top Header -->
+    <header class="bg-indigo-700 text-white p-4 shadow-md flex justify-between items-center z-10">
+        <div class="flex items-center space-x-3">
+            <i class="fas fa-database text-2xl text-indigo-200"></i>
+            <h1 class="text-xl font-bold tracking-wide">DataQuery Pro</h1>
+        </div>
+        <div class="text-sm text-indigo-200">
+            <i class="fas fa-user-circle mr-1"></i> Admin User
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="flex flex-1 overflow-hidden">
+        <!-- Sidebar - Query Templates -->
+        <aside class="w-72 bg-white border-r border-gray-200 shadow-sm flex flex-col z-0">
+            <div class="p-4 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
+                <span class="font-bold text-gray-700 text-sm uppercase tracking-wider">Query Templates</span>
+                <i class="fas fa-folder-open text-gray-400"></i>
+            </div>
+            <ul class="flex-1 overflow-y-auto p-3 sidebar-scroll space-y-2" id="template-list">
+                <!-- Templates will be populated by JS -->
+            </ul>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 flex flex-col overflow-hidden bg-gray-50">
+            <!-- SQL Editor Section -->
+            <div class="bg-white border-b border-gray-200 flex flex-col">
+                <div class="px-4 py-3 flex justify-between items-center bg-gray-50 border-b border-gray-100">
+                    <div class="flex items-center space-x-2">
+                        <i class="fas fa-code text-indigo-500"></i>
+                        <h2 class="font-semibold text-gray-700">SQL Editor</h2>
+                    </div>
+                    <div class="flex items-center space-x-3">
+                        <div id="status-message" class="text-sm font-medium transition-opacity duration-300">
+                            <span class="text-gray-500">Ready</span>
+                        </div>
+                        <button id="run-btn" class="bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white px-5 py-2 rounded-md shadow-sm flex items-center transition-colors text-sm font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                            <i class="fas fa-play mr-2 text-xs"></i> Run Query
+                        </button>
+                    </div>
+                </div>
+                <div class="relative shadow-inner">
+                    <textarea id="sql-editor"></textarea>
+                </div>
+            </div>
+
+            <!-- Results & Analysis Section -->
+            <div class="flex-1 flex flex-col overflow-hidden">
+                <!-- Tabs Navigation -->
+                <div class="flex bg-white px-6 pt-3 shadow-sm z-10 border-b border-gray-200">
+                    <button class="tab-btn active px-5 py-2.5 text-indigo-600 border-b-2 border-indigo-600 font-semibold focus:outline-none flex items-center space-x-2 transition-colors" data-target="data-view">
+                        <i class="fas fa-table"></i>
+                        <span>Data Results</span>
+                    </button>
+                    <button class="tab-btn px-5 py-2.5 text-gray-500 hover:text-indigo-500 font-medium focus:outline-none flex items-center space-x-2 transition-colors" data-target="chart-view">
+                        <i class="fas fa-chart-pie"></i>
+                        <span>Visualization</span>
+                    </button>
+                </div>
+
+                <!-- Tab Content: Data View -->
+                <div id="data-view" class="tab-content flex-1 flex flex-col overflow-hidden p-6 bg-gray-50">
+                    <div class="flex justify-between items-center mb-4">
+                        <div class="relative w-1/3 min-w-[250px]">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                <i class="fas fa-search text-gray-400"></i>
+                            </div>
+                            <input type="text" id="table-filter" placeholder="Filter results within this dataset..." class="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md leading-5 bg-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm shadow-sm transition-shadow">
+                        </div>
+                        <button id="export-btn" class="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-md shadow-sm transition-colors flex items-center text-sm font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                            <i class="fas fa-download mr-2 text-gray-500"></i> Export CSV
+                        </button>
+                    </div>
+
+                    <div class="flex-1 bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden flex flex-col relative">
+                        <div class="table-container overflow-auto flex-1">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead class="bg-gray-50 sticky top-0 z-10 shadow-sm" id="table-head">
+                                    <!-- Table Headers injected by JS -->
+                                </thead>
+                                <tbody class="bg-white divide-y divide-gray-100" id="table-body">
+                                    <!-- Table Rows injected by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="p-3 border-t border-gray-200 bg-gray-50 text-sm text-gray-600 flex justify-between items-center">
+                            <span id="row-count" class="font-medium">0 rows</span>
+                            <span class="text-xs text-gray-400">Local Dataset</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab Content: Chart View -->
+                <div id="chart-view" class="tab-content flex-1 flex flex-col overflow-hidden p-6 bg-gray-50 hidden">
+                    <div class="bg-white p-5 rounded-lg shadow-sm border border-gray-200 mb-4 flex flex-wrap gap-4 items-end">
+                        <div class="flex-1 min-w-[150px]">
+                            <label class="block text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Chart Type</label>
+                            <div class="relative">
+                                <select id="chart-type" class="block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md shadow-sm border appearance-none bg-white">
+                                    <option value="bar">Bar Chart</option>
+                                    <option value="line">Line Chart</option>
+                                    <option value="pie">Pie Chart</option>
+                                    <option value="doughnut">Doughnut Chart</option>
+                                </select>
+                                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-500">
+                                    <i class="fas fa-chevron-down text-xs"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex-1 min-w-[150px]">
+                            <label class="block text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">X-Axis (Labels)</label>
+                            <div class="relative">
+                                <select id="chart-x" class="block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md shadow-sm border appearance-none bg-white">
+                                    <!-- Options injected by JS -->
+                                </select>
+                                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-500">
+                                    <i class="fas fa-chevron-down text-xs"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex-1 min-w-[150px]">
+                            <label class="block text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Y-Axis (Values)</label>
+                            <div class="relative">
+                                <select id="chart-y" class="block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md shadow-sm border appearance-none bg-white">
+                                    <!-- Options injected by JS -->
+                                </select>
+                                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-500">
+                                    <i class="fas fa-chevron-down text-xs"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <button id="render-chart-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-md shadow-sm transition-colors flex items-center text-sm font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 h-[38px]">
+                                <i class="fas fa-sync-alt mr-2"></i> Update Chart
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="flex-1 bg-white rounded-lg shadow-sm border border-gray-200 p-6 relative">
+                        <!-- Chart container needs relative positioning for Chart.js responsiveness -->
+                        <div class="absolute inset-4">
+                            <canvas id="result-chart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- External Libraries -->
+    <!-- CodeMirror JS -->
+    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/codemirror.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/mode/sql/sql.min.js"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <!-- Application Logic -->
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- 1. State & Setup ---
+            let currentData = [];
+            let filteredData = [];
+            let chartInstance = null;
+
+            // Initialize CodeMirror Editor
+            const editor = CodeMirror.fromTextArea(document.getElementById('sql-editor'), {
+                mode: 'text/x-sql',
+                theme: 'dracula',
+                lineNumbers: true,
+                matchBrackets: true,
+                autoCloseBrackets: true,
+                indentUnit: 4,
+            });
+
+            // Mock Templates & Datasets
+            const templates = [
+                {
+                    id: 'users_growth',
+                    icon: 'fa-users',
+                    color: 'text-blue-500',
+                    name: 'User Growth (Last 7 Days)',
+                    description: 'Daily new and active user counts.',
+                    sql: "SELECT \n    date, \n    new_users, \n    active_users\nFROM user_metrics\nWHERE date >= CURRENT_DATE - INTERVAL '7 days'\nORDER BY date ASC;",
+                    data: [
+                        { date: '2023-11-01', new_users: 145, active_users: 1200 },
+                        { date: '2023-11-02', new_users: 167, active_users: 1250 },
+                        { date: '2023-11-03', new_users: 132, active_users: 1240 },
+                        { date: '2023-11-04', new_users: 189, active_users: 1300 },
+                        { date: '2023-11-05', new_users: 210, active_users: 1450 },
+                        { date: '2023-11-06', new_users: 254, active_users: 1560 },
+                        { date: '2023-11-07', new_users: 290, active_users: 1680 }
+                    ]
+                },
+                {
+                    id: 'sales_revenue',
+                    icon: 'fa-dollar-sign',
+                    color: 'text-emerald-500',
+                    name: 'Revenue by Category',
+                    description: 'Aggregated total revenue and units sold.',
+                    sql: "SELECT \n    category, \n    product_name, \n    SUM(revenue) as total_revenue, \n    SUM(units_sold) as units\nFROM sales\nGROUP BY category, product_name\nORDER BY total_revenue DESC;",
+                    data: [
+                        { category: 'Electronics', product_name: 'MacBook Pro M2', total_revenue: 125000, units: 50 },
+                        { category: 'Electronics', product_name: 'iPhone 15 Pro', total_revenue: 95000, units: 85 },
+                        { category: 'Home & Kitchen', product_name: 'Smart Coffee Maker', total_revenue: 12500, units: 125 },
+                        { category: 'Accessories', product_name: 'Mechanical Keyboard', total_revenue: 8500, units: 65 },
+                        { category: 'Office', product_name: 'Ergonomic Chair', total_revenue: 18000, units: 45 },
+                        { category: 'Office', product_name: 'Standing Desk', total_revenue: 22000, units: 35 }
+                    ]
+                },
+                {
+                    id: 'system_errors',
+                    icon: 'fa-exclamation-triangle',
+                    color: 'text-red-500',
+                    name: 'Recent System Errors',
+                    description: 'Top ERROR level logs from services.',
+                    sql: "SELECT \n    timestamp, \n    service_name, \n    error_code, \n    message\nFROM system_logs\nWHERE level = 'ERROR'\nORDER BY timestamp DESC\nLIMIT 10;",
+                    data: [
+                        { timestamp: '2023-11-07 14:32:01', service_name: 'auth-service', error_code: 'E401', message: 'Invalid credentials provided by user' },
+                        { timestamp: '2023-11-07 14:28:15', service_name: 'db-cluster', error_code: 'E503', message: 'Connection pool timeout exceeded' },
+                        { timestamp: '2023-11-07 13:15:44', service_name: 'payment-gateway', error_code: 'E500', message: 'Upstream API failure from Stripe' },
+                        { timestamp: '2023-11-07 12:45:00', service_name: 'auth-service', error_code: 'E401', message: 'JWT Token expired' },
+                        { timestamp: '2023-11-07 11:20:30', service_name: 'image-processor', error_code: 'E413', message: 'Payload too large (>5MB)' }
+                    ]
+                },
+                {
+                    id: 'inventory_status',
+                    icon: 'fa-boxes',
+                    color: 'text-amber-500',
+                    name: 'Low Stock Inventory',
+                    description: 'Products with less than 20 items in stock.',
+                    sql: "SELECT \n    sku, \n    product_name, \n    stock_level, \n    reorder_point\nFROM inventory\nWHERE stock_level < 20\nORDER BY stock_level ASC;",
+                    data: [
+                        { sku: 'ACC-001', product_name: 'USB-C Cable 2m', stock_level: 2, reorder_point: 50 },
+                        { sku: 'OFF-042', product_name: 'Whiteboard Markers (Pack)', stock_level: 5, reorder_point: 30 },
+                        { sku: 'ELC-109', product_name: 'Wireless Earbuds', stock_level: 12, reorder_point: 25 },
+                        { sku: 'HOM-204', product_name: 'Smart Bulbs (2-Pack)', stock_level: 15, reorder_point: 40 },
+                        { sku: 'ACC-055', product_name: 'Laptop Sleeve 13"', stock_level: 18, reorder_point: 30 }
+                    ]
+                }
+            ];
+
+            // --- 2. UI Interactions ---
+
+            // Populate Sidebar Templates
+            const templateList = document.getElementById('template-list');
+            templates.forEach((t, index) => {
+                const li = document.createElement('li');
+                li.className = 'group p-3 rounded-lg cursor-pointer transition-all duration-200 border border-transparent hover:border-indigo-100 hover:bg-indigo-50 hover:shadow-sm';
+                li.innerHTML = `
+                    <div class="flex items-start">
+                        <div class="mt-0.5 mr-3 p-2 bg-white rounded-md shadow-sm border border-gray-100 group-hover:border-indigo-200 transition-colors">
+                            <i class="fas ${t.icon} ${t.color}"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-semibold text-gray-800 group-hover:text-indigo-700">${t.name}</h3>
+                            <p class="text-xs text-gray-500 mt-1 line-clamp-1">${t.description}</p>
+                        </div>
+                    </div>
+                `;
+                li.addEventListener('click', () => {
+                    editor.setValue(t.sql);
+                    // Flash the editor background briefly
+                    const wrapper = editor.getWrapperElement();
+                    wrapper.style.transition = 'opacity 0.2s';
+                    wrapper.style.opacity = '0.5';
+                    setTimeout(() => wrapper.style.opacity = '1', 200);
+                });
+                templateList.appendChild(li);
+            });
+
+            // Set default template
+            editor.setValue(templates[0].sql);
+            setTimeout(() => editor.refresh(), 100);
+
+            // Tab Switching Logic
+            const tabBtns = document.querySelectorAll('.tab-btn');
+            const tabContents = document.querySelectorAll('.tab-content');
+
+            tabBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    // Update active button styling
+                    tabBtns.forEach(b => {
+                        b.classList.remove('text-indigo-600', 'border-b-2', 'border-indigo-600', 'active');
+                        b.classList.add('text-gray-500');
+                    });
+                    btn.classList.remove('text-gray-500');
+                    btn.classList.add('text-indigo-600', 'border-b-2', 'border-indigo-600', 'active');
+
+                    // Show corresponding content
+                    const targetId = btn.getAttribute('data-target');
+                    tabContents.forEach(c => {
+                        if (c.id === targetId) {
+                            c.classList.remove('hidden');
+                        } else {
+                            c.classList.add('hidden');
+                        }
+                    });
+
+                    // If chart view is opened, refresh chart layout to prevent squishing
+                    if (targetId === 'chart-view' && chartInstance) {
+                        chartInstance.resize();
+                    }
+                });
+            });
+
+            // --- 3. Query Execution & Data Handling ---
+
+            const runBtn = document.getElementById('run-btn');
+            const statusMsg = document.getElementById('status-message');
+            const tableFilter = document.getElementById('table-filter');
+
+            runBtn.addEventListener('click', () => {
+                const query = editor.getValue().trim();
+                if (!query) {
+                    showStatus('<i class="fas fa-exclamation-triangle text-amber-500 mr-1"></i> Query cannot be empty', true);
+                    return;
+                }
+
+                // UI Loading State
+                showStatus('<i class="fas fa-circle-notch fa-spin text-indigo-500 mr-1"></i> Executing query...');
+                runBtn.disabled = true;
+                runBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Running';
+                runBtn.classList.replace('bg-indigo-600', 'bg-indigo-400');
+
+                // Simulate network request delay
+                setTimeout(() => {
+                    // Primitive query matching to return relevant mock data
+                    const lowerQuery = query.toLowerCase();
+                    let dataset = [];
+
+                    if (lowerQuery.includes('sales') || lowerQuery.includes('revenue')) {
+                        dataset = templates.find(t => t.id === 'sales_revenue').data;
+                    } else if (lowerQuery.includes('log') || lowerQuery.includes('error')) {
+                        dataset = templates.find(t => t.id === 'system_errors').data;
+                    } else if (lowerQuery.includes('user')) {
+                        dataset = templates.find(t => t.id === 'users_growth').data;
+                    } else if (lowerQuery.includes('inventory') || lowerQuery.includes('stock')) {
+                        dataset = templates.find(t => t.id === 'inventory_status').data;
+                    } else {
+                        // Fallback generic data
+                        dataset = [
+                            { id: 1, name: 'Sample A', value: Math.floor(Math.random() * 100), status: 'Active' },
+                            { id: 2, name: 'Sample B', value: Math.floor(Math.random() * 100), status: 'Pending' },
+                            { id: 3, name: 'Sample C', value: Math.floor(Math.random() * 100), status: 'Active' }
+                        ];
+                    }
+
+                    // Deep copy data
+                    currentData = JSON.parse(JSON.stringify(dataset));
+                    filteredData = [...currentData];
+
+                    // Reset filter
+                    tableFilter.value = '';
+
+                    // Update UI components
+                    renderTable();
+                    updateChartSelectors();
+
+                    // If chart is currently viewed, re-render it automatically
+                    if (document.getElementById('chart-view').classList.contains('hidden') === false) {
+                        document.getElementById('render-chart-btn').click();
+                    }
+
+                    // Reset UI State
+                    const time = (Math.random() * 0.4 + 0.1).toFixed(3);
+                    showStatus(`<i class="fas fa-check-circle text-green-500 mr-1"></i> Success in ${time}s`);
+                    runBtn.disabled = false;
+                    runBtn.innerHTML = '<i class="fas fa-play mr-2 text-xs"></i> Run Query';
+                    runBtn.classList.replace('bg-indigo-400', 'bg-indigo-600');
+                }, 800);
+            });
+
+            function showStatus(html, isError = false) {
+                statusMsg.innerHTML = html;
+                statusMsg.style.opacity = 1;
+                if (isError) {
+                    setTimeout(() => { statusMsg.style.opacity = 0; }, 3000);
+                }
+            }
+
+            // --- 4. Table Rendering & Filtering ---
+
+            function renderTable() {
+                const thead = document.getElementById('table-head');
+                const tbody = document.getElementById('table-body');
+                const rowCount = document.getElementById('row-count');
+
+                thead.innerHTML = '';
+                tbody.innerHTML = '';
+
+                if (filteredData.length === 0) {
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="100%" class="px-6 py-12 text-center text-gray-500 bg-gray-50">
+                                <i class="fas fa-search block text-3xl mb-3 text-gray-300"></i>
+                                No data found matching your criteria.
+                            </td>
+                        </tr>`;
+                    rowCount.textContent = `0 rows`;
+                    return;
+                }
+
+                const columns = Object.keys(filteredData[0]);
+
+                // Construct Header
+                const trHead = document.createElement('tr');
+                columns.forEach(col => {
+                    const th = document.createElement('th');
+                    th.className = 'px-6 py-3 text-left text-xs font-bold text-gray-600 uppercase tracking-wider whitespace-nowrap border-b border-gray-200';
+                    th.textContent = col.replace(/_/g, ' ');
+                    trHead.appendChild(th);
+                });
+                thead.appendChild(trHead);
+
+                // Construct Body
+                filteredData.forEach((row, index) => {
+                    const tr = document.createElement('tr');
+                    tr.className = index % 2 === 0 ? 'bg-white hover:bg-indigo-50 transition-colors' : 'bg-gray-50 hover:bg-indigo-50 transition-colors';
+
+                    columns.forEach(col => {
+                        const td = document.createElement('td');
+                        td.className = 'px-6 py-3 whitespace-nowrap text-sm text-gray-700 border-b border-gray-100';
+
+                        // Format values based on type for better display
+                        const val = row[col];
+                        if (typeof val === 'number') {
+                            td.textContent = val.toLocaleString();
+                            td.classList.add('font-mono', 'text-right');
+                        } else {
+                            td.textContent = val !== null ? val : 'NULL';
+                        }
+
+                        // Highlight errors
+                        if (String(val).includes('ERROR') || String(col).includes('error')) {
+                             td.classList.add('text-red-600');
+                        }
+
+                        tr.appendChild(td);
+                    });
+                    tbody.appendChild(tr);
+                });
+
+                rowCount.innerHTML = `<span class="font-bold text-indigo-700">${filteredData.length}</span> rows showing ${filteredData.length !== currentData.length ? `(filtered from ${currentData.length})` : ''}`;
+            }
+
+            // Client-side filtering
+            tableFilter.addEventListener('input', (e) => {
+                const term = e.target.value.toLowerCase().trim();
+
+                if (!term) {
+                    filteredData = [...currentData];
+                } else {
+                    filteredData = currentData.filter(row => {
+                        return Object.values(row).some(val =>
+                            String(val !== null ? val : '').toLowerCase().includes(term)
+                        );
+                    });
+                }
+                renderTable();
+            });
+
+            // --- 5. Export to CSV ---
+
+            document.getElementById('export-btn').addEventListener('click', () => {
+                if (filteredData.length === 0) {
+                    alert("No data available to export.");
+                    return;
+                }
+
+                const columns = Object.keys(filteredData[0]);
+                const csvRows = [];
+
+                // Header row
+                csvRows.push(columns.map(col => `"${col.replace(/"/g, '""')}"`).join(','));
+
+                // Data rows
+                filteredData.forEach(row => {
+                    const values = columns.map(col => {
+                        let val = row[col] === null ? '' : String(row[col]);
+                        // Escape quotes and wrap in quotes to handle commas/newlines
+                        return `"${val.replace(/"/g, '""')}"`;
+                    });
+                    csvRows.push(values.join(','));
+                });
+
+                const csvString = csvRows.join('\n');
+                const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+
+                const link = document.createElement('a');
+                link.setAttribute('href', url);
+                const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0,19);
+                link.setAttribute('download', `query_export_${timestamp}.csv`);
+                link.style.display = 'none';
+
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url); // Clean up
+            });
+
+            // --- 6. Charting Visualization ---
+
+            function updateChartSelectors() {
+                const xSelect = document.getElementById('chart-x');
+                const ySelect = document.getElementById('chart-y');
+
+                xSelect.innerHTML = '';
+                ySelect.innerHTML = '';
+
+                if (currentData.length === 0) return;
+
+                const columns = Object.keys(currentData[0]);
+
+                // Determine potential numeric columns for Y-axis
+                const numericCols = columns.filter(col => {
+                    return currentData.some(row => typeof row[col] === 'number' || (typeof row[col] === 'string' && !isNaN(parseFloat(row[col]))));
+                });
+
+                columns.forEach(col => {
+                    // Populate X (Categories/Dates/Labels) - allow all columns
+                    const optX = document.createElement('option');
+                    optX.value = col;
+                    optX.textContent = col.replace(/_/g, ' ').toUpperCase();
+                    xSelect.appendChild(optX);
+
+                    // Populate Y (Values) - ideally only numeric
+                    if (numericCols.includes(col)) {
+                        const optY = document.createElement('option');
+                        optY.value = col;
+                        optY.textContent = col.replace(/_/g, ' ').toUpperCase();
+                        ySelect.appendChild(optY);
+                    }
+                });
+
+                // Fallback if no numeric columns found
+                if (ySelect.options.length === 0) {
+                    columns.forEach(col => {
+                        const optY = document.createElement('option');
+                        optY.value = col;
+                        optY.textContent = col.replace(/_/g, ' ').toUpperCase();
+                        ySelect.appendChild(optY);
+                    });
+                }
+
+                // Smart Default Selections
+                const xMatches = ['date', 'timestamp', 'category', 'product_name', 'service_name', 'sku'];
+                for (let match of xMatches) {
+                    if (columns.includes(match)) {
+                        xSelect.value = match;
+                        break;
+                    }
+                }
+
+                const yMatches = ['total_revenue', 'active_users', 'new_users', 'units', 'stock_level', 'value'];
+                for (let match of yMatches) {
+                    if (numericCols.includes(match)) {
+                        ySelect.value = match;
+                        break;
+                    }
+                }
+
+                // Render chart automatically after populating selectors
+                document.getElementById('render-chart-btn').click();
+            }
+
+            document.getElementById('render-chart-btn').addEventListener('click', () => {
+                if (filteredData.length === 0) {
+                    if (chartInstance) {
+                        chartInstance.destroy();
+                        chartInstance = null;
+                    }
+                    return;
+                }
+
+                const type = document.getElementById('chart-type').value;
+                const xCol = document.getElementById('chart-x').value;
+                const yCol = document.getElementById('chart-y').value;
+
+                // Extract data arrays
+                const labels = filteredData.map(row => String(row[xCol] || ''));
+                const dataValues = filteredData.map(row => {
+                    const val = parseFloat(row[yCol]);
+                    return isNaN(val) ? 0 : val;
+                });
+
+                // Color Palette (Tailwind inspired)
+                const palette = [
+                    'rgba(99, 102, 241, 0.8)', // Indigo
+                    'rgba(16, 185, 129, 0.8)', // Emerald
+                    'rgba(245, 158, 11, 0.8)', // Amber
+                    'rgba(239, 68, 68, 0.8)',  // Red
+                    'rgba(139, 92, 246, 0.8)', // Violet
+                    'rgba(14, 165, 233, 0.8)', // Sky
+                    'rgba(236, 72, 153, 0.8)', // Pink
+                    'rgba(20, 184, 166, 0.8)', // Teal
+                ];
+
+                // Configure colors based on chart type
+                const isPie = type === 'pie' || type === 'doughnut';
+
+                let bgColors, borderColors;
+                if (isPie) {
+                    bgColors = labels.map((_, i) => palette[i % palette.length]);
+                    borderColors = '#ffffff';
+                } else {
+                    bgColors = palette[0];
+                    borderColors = palette[0].replace('0.8', '1');
+                }
+
+                if (chartInstance) {
+                    chartInstance.destroy();
+                }
+
+                const ctx = document.getElementById('result-chart').getContext('2d');
+
+                // Chart.js Configuration
+                chartInstance = new Chart(ctx, {
+                    type: type,
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: yCol.replace(/_/g, ' ').toUpperCase(),
+                            data: dataValues,
+                            backgroundColor: bgColors,
+                            borderColor: borderColors,
+                            borderWidth: 1,
+                            borderRadius: type === 'bar' ? 4 : 0,
+                            tension: 0.3, // Smooth curves for line charts
+                            fill: type === 'line' ? {
+                                target: 'origin',
+                                below: 'rgba(99, 102, 241, 0.05)',
+                                above: 'rgba(99, 102, 241, 0.1)'
+                            } : false
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: {
+                            intersect: false,
+                            mode: 'index',
+                        },
+                        plugins: {
+                            legend: {
+                                display: isPie,
+                                position: 'right',
+                                labels: { font: { family: 'ui-sans-serif, system-ui, sans-serif' } }
+                            },
+                            tooltip: {
+                                backgroundColor: 'rgba(17, 24, 39, 0.9)',
+                                titleFont: { size: 13, family: 'ui-sans-serif' },
+                                bodyFont: { size: 14, family: 'ui-sans-serif' },
+                                padding: 10,
+                                cornerRadius: 8,
+                                displayColors: isPie
+                            }
+                        },
+                        scales: isPie ? {} : {
+                            x: {
+                                grid: { display: false },
+                                ticks: { font: { family: 'ui-sans-serif' } }
+                            },
+                            y: {
+                                beginAtZero: true,
+                                grid: { borderDash: [4, 4], color: '#e5e7eb' },
+                                ticks: { font: { family: 'ui-sans-serif' } }
+                            }
+                        }
+                    }
+                });
+            });
+
+            // Initialize app state
+            runBtn.click();
+        });
+    </script>
+</body>
+</html>

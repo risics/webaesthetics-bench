@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>预算执行率监控仪表盘</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://cdn.bootcdn.net/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --primary: #1a1a2e;
+            --secondary: #16213e;
+            --accent: #e94560;
+            --success: #4ade80;
+            --warning: #fbbf24;
+            --danger: #ef4444;
+            --bg: #0f0f1a;
+            --card-bg: #1e1e30;
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --border: #2d2d44;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text-primary);
+            min-height: 100vh;
+            line-height: 1.5;
+        }
+
+        .dashboard {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 32px;
+            padding-bottom: 24px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .logo-section {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .logo {
+            width: 48px;
+            height: 48px;
+            background: linear-gradient(135deg, var(--accent), #ff6b6b);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 20px;
+            box-shadow: 0 4px 16px rgba(233,69,96,0.3);
+        }
+
+        h1 {
+            font-size: 28px;
+            font-weight: 600;
+            background: linear-gradient(90deg, var(--text-primary), var(--text-secondary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .header-info {
+            text-align: right;
+            color: var(--text-secondary);
+            font-size: 14px;
+        }
+
+        .header-info .time {
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--accent);
+        }
+
+        .sync-status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 4px;
+        }
+
+        .sync-dot {
+            width: 8px;
+            height: 8px;
+            background: var(--success);
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .main-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            grid-template-rows: auto auto;
+            gap: 24px;
+        }
+
+        .kpi-grid {
+            grid-column: 1 / 3;
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+        }
+
+        .kpi-card {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 24px;
+            border: 1px solid var(--border);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .kpi-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--accent), transparent);
+        }
+
+        .kpi-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+        }
+
+        .kpi-label {
+            font-size: 12px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+        }
+
+        .kpi-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 28px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .kpi-card.execution .kpi-value {
+            color: var(--success);
+        }
+
+        .kpi-card.execution.low .kpi-value {
+            color: var(--warning);
+        }
+
+        .kpi-card.execution.critical .kpi-value {
+            color: var(--accent);
+        }
+
+        .kpi-sub {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-top: 8px;
+        }
+
+        .circular-progress {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            width: 48px;
+            height: 48px;
+        }
+
+        .circular-progress circle {
+            fill: none;
+            stroke-width: 4;
+            transform: rotate(-90deg);
+            transform-origin: center;
+        }
+
+        .circular-progress .bg {
+            stroke: var(--border);
+        }
+
+        .circular-progress .progress {
+            stroke: var(--success);
+            stroke-linecap: round;
+            transition: stroke-dashoffset 0.6s ease;
+        }
+
+        .chart-card {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 24px;
+            border: 1px solid var(--border);
+        }
+
+        .chart-card.full-width {
+            grid-column: 1 / 3;
+        }
+
+        .chart-card.half-width {
+            grid-column: 3 / 5;
+        }
+
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .chart-title {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .chart-actions {
+            display: flex;
+            gap: 12px;
+        }
+
+        select {
+            background: var(--primary);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+
+        .btn {
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            border: none;
+            transition: all 0.2s ease;
+        }
+
+        .btn-primary {
+            background: var(--accent);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #d63d56;
+            box-shadow: 0 4px 16px rgba(233,69,96,0.3);
+        }
+
+        .btn-secondary {
+            background: var(--primary);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+        }
+
+        .btn-secondary:hover {
+            background: var(--secondary);
+        }
+
+        .chart-container {
+            position: relative;
+            height: 280px;
+        }
+
+        .table-container {
+            max-height: 340px;
+            overflow-y: auto;
+        }
+
+        .table-container::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .table-container::-webkit-scrollbar-track {
+            background: var(--primary);
+            border-radius: 3px;
+        }
+
+        .table-container::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th {
+            text-align: left;
+            padding: 12px 16px;
+            font-size: 12px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            background: var(--card-bg);
+        }
+
+        td {
+            padding: 14px 16px;
+            font-size: 14px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        tr:hover td {
+            background: rgba(255,255,255,0.02);
+        }
+
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .status-on-track {
+            background: rgba(74,222,128,0.15);
+            color: var(--success);
+        }
+
+        .status-at-risk {
+            background: rgba(251,191,36,0.15);
+            color: var(--warning);
+        }
+
+        .status-over {
+            background: rgba(239,68,68,0.15);
+            color: var(--danger);
+        }
+
+        .edit-btn {
+            background: none;
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+            padding: 6px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.2s;
+        }
+
+        .edit-btn:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        .editable {
+            cursor: pointer;
+            padding: 4px 8px;
+            border-radius: 4px;
+            transition: background 0.2s;
+        }
+
+        .editable:hover {
+            background: rgba(255,255,255,0.05);
+        }
+
+        .editable.editing {
+            background: var(--primary);
+            border: 1px solid var(--accent);
+            outline: none;
+        }
+
+        .progress-bar-cell {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .mini-bar {
+            flex: 1;
+            height: 6px;
+            background: var(--border);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .mini-bar-fill {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 0.4s ease;
+        }
+
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+        }
+
+        .modal-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .modal {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 32px;
+            width: 100%;
+            max-width: 480px;
+            border: 1px solid var(--border);
+            transform: translateY(20px);
+            transition: transform 0.3s ease;
+        }
+
+        .modal-overlay.active .modal {
+            transform: translateY(0);
+        }
+
+        .modal h2 {
+            font-size: 20px;
+            margin-bottom: 24px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+            text-transform: uppercase;
+        }
+
+        .form-group input, .form-group select {
+            width: 100%;
+            padding: 12px 16px;
+            background: var(--primary);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-size: 14px;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .form-group input:focus, .form-group select:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        .form-actions {
+            display: flex;
+            gap: 12px;
+            justify-content: flex-end;
+            margin-top: 32px;
+        }
+
+        .notification {
+            position: fixed;
+            top: 24px;
+            right: 24px;
+            padding: 16px 24px;
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            transform: translateX(120%);
+            transition: transform 0.3s ease;
+            z-index: 1001;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+        }
+
+        .notification.show {
+            transform: translateX(0);
+        }
+
+        .notification.success {
+            border-left: 4px solid var(--success);
+        }
+
+        .notification.error {
+            border-left: 4px solid var(--danger);
+        }
+
+        @media (max-width: 1200px) {
+            .main-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            .kpi-grid {
+                grid-column: 1 / 3;
+            }
+            .chart-card.full-width,
+            .chart-card.half-width {
+                grid-column: 1 / 3;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .dashboard {
+                padding: 16px;
+            }
+            header {
+                flex-direction: column;
+                gap: 16px;
+                text-align: center;
+            }
+            .header-info {
+                text-align: center;
+            }
+            .main-grid {
+                grid-template-columns: 1fr;
+            }
+            .kpi-grid {
+                grid-template-columns: repeat(2, 1fr);
+                grid-column: 1;
+            }
+            .chart-card.full-width,
+            .chart-card.half-width {
+                grid-column: 1;
+            }
+            h1 {
+                font-size: 22px;
+            }
+            .kpi-value {
+                font-size: 22px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .kpi-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard">
+        <header>
+            <div class="logo-section">
+                <div class="logo">B</div>
+                <h1>预算执行率监控仪表盘</h1>
+            </div>
+            <div class="header-info">
+                <div class="time" id="currentTime"></div>
+                <div class="sync-status">
+                    <div class="sync-dot"></div>
+                    <span>实时同步中</span>
+                </div>
+            </div>
+        </header>
+
+        <div class="main-grid">
+            <div class="kpi-grid">
+                <div class="kpi-card">
+                    <div class="kpi-label">总预算</div>
+                    <div class="kpi-value" id="totalBudget">¥0</div>
+                    <div class="kpi-sub">年度预算总额</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">已执行</div>
+                    <div class="kpi-value" id="totalSpent">¥0</div>
+                    <div class="kpi-sub">实际支出总额</div>
+                </div>
+                <div class="kpi-card execution" id="executionCard">
+                    <svg class="circular-progress" viewBox="0 0 48 48">
+                        <circle class="bg" cx="24" cy="24" r="20"/>
+                        <circle class="progress" cx="24" cy="24" r="20"
+                            stroke-dasharray="125.6" stroke-dashoffset="125.6" id="progressCircle"/>
+                    </svg>
+                    <div class="kpi-label">执行率</div>
+                    <div class="kpi-value" id="executionRate">0%</div>
+                    <div class="kpi-sub">整体完成进度</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">剩余预算</div>
+                    <div class="kpi-value" id="remaining">¥0</div>
+                    <div class="kpi-sub">可支配余额</div>
+                </div>
+            </div>
+
+            <div class="chart-card full-width">
+                <div class="chart-header">
+                    <h3 class="chart-title">部门预算执行率对比</h3>
+                    <div class="chart-actions">
+                        <select id="deptFilter">
+                            <option value="all">全部部门</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <canvas id="deptChart"></canvas>
+                </div>
+            </div>
+
+            <div class="chart-card half-width">
+                <div class="chart-header">
+                    <h3 class="chart-title">月度预算与实际支出趋势</h3>
+                    <div class="chart-actions">
+                        <button class="btn btn-secondary" onclick="exportCSV()">导出CSV</button>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <canvas id="trendChart"></canvas>
+                </div>
+            </div>
+
+            <div class="chart-card half-width">
+                <div class="chart-header">
+                    <h3 class="chart-title">预算数据管理</h3>
+                    <div class="chart-actions">
+                        <button class="btn btn-primary" onclick="openAddModal()">+ 添加记录</button>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>部门</th>
+                                <th>预算</th>
+                                <th>已支出</th>
+                                <th>执行率</th>
+                                <th>状态</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dataTable"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="editModal">
+        <div class="modal">
+            <h2 id="modalTitle">编辑预算记录</h2>
+            <form id="editForm">
+                <div class="form-group">
+                    <label>部门名称</label>
+                    <input type="text" id="editDept" required>
+                </div>
+                <div class="form-group">
+                    <label>预算金额</label>
+                    <input type="number" id="editBudget" min="0" step="1000" required>
+                </div>
+                <div class="form-group">
+                    <label>已支出金额</label>
+                    <input type="number" id="editSpent" min="0" step="1000" required>
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">取消</button>
+                    <button type="submit" class="btn btn-primary">保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="notification" id="notification">
+        <span id="notificationText"></span>
+    </div>
+
+    <script>
+        const initialData = [
+            { dept: '技术研发部', budget: 2500000, spent: 1875000, monthly: { jan: 280000, feb: 320000, mar: 310000, apr: 290000, may: 300000, jun: 285000 } },
+            { dept: '市场营销部', budget: 1800000, spent: 1620000, monthly: { jan: 250000, feb: 270000, mar: 280000, apr: 260000, may: 290000, jun: 270000 } },
+            { dept: '人力资源部', budget: 800000, spent: 520000, monthly: { jan: 80000, feb: 85000, mar: 90000, apr: 85000, may: 90000, jun: 90000 } },
+            { dept: '财务部', budget: 600000, spent: 450000, monthly: { jan: 70000, feb: 75000, mar: 80000, apr: 70000, may: 80000, jun: 80000 } },
+            { dept: '运营部', budget: 1200000, spent: 1080000, monthly: { jan: 170000, feb: 180000, mar: 185000, apr: 175000, may: 190000, jun: 180000 } },
+            { dept: '行政部', budget: 500000, spent: 380000, monthly: { jan: 60000, feb: 62000, mar: 65000, apr: 63000, may: 65000, jun: 65000 } }
+        ];
+
+        let budgetData = JSON.parse(JSON.stringify(initialData));
+        let editingIndex = null;
+        let deptChart, trendChart;
+
+        const months = ['1月', '2月', '3月', '4月', '5月', '6月'];
+        const monthKeys = ['jan', 'feb', 'mar', 'apr', 'may', 'jun'];
+
+        function formatCurrency(num) {
+            return '¥' + num.toLocaleString('zh-CN');
+        }
+
+        function formatPercent(value) {
+            return value.toFixed(1) + '%';
+        }
+
+        function getStatus(rate) {
+            if (rate >= 80) return { text: '正常', class: 'status-on-track' };
+            if (rate >= 50) return { text: '预警', class: 'status-at-risk' };
+            return { text: '滞后', class: 'status-over' };
+        }
+
+        function getStatusColor(rate) {
+            if (rate >= 80) return '#4ade80';
+            if (rate >= 50) return '#fbbf24';
+            return '#ef4444';
+        }
+
+        function updateTime() {
+            const now = new Date();
+            document.getElementById('currentTime').textContent =
+                now.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+
+        function updateKPIs() {
+            const totalBudget = budgetData.reduce((sum, d) => sum + d.budget, 0);
+            const totalSpent = budgetData.reduce((sum, d) => sum + d.spent, 0);
+            const executionRate = totalBudget > 0 ? (totalSpent / totalBudget) * 100 : 0;
+            const remaining = totalBudget - totalSpent;
+
+            document.getElementById('totalBudget').textContent = formatCurrency(totalBudget);
+            document.getElementById('totalSpent').textContent = formatCurrency(totalSpent);
+            document.getElementById('executionRate').textContent = formatPercent(executionRate);
+            document.getElementById('remaining').textContent = formatCurrency(remaining);
+
+            const progressCircle = document.getElementById('progressCircle');
+            const circumference = 125.6;
+            const offset = circumference - (executionRate / 100) * circumference;
+            progressCircle.style.strokeDashoffset = offset;
+            progressCircle.style.stroke = getStatusColor(executionRate);
+
+            const execCard = document.getElementById('executionCard');
+            execCard.classList.remove('low', 'critical');
+            if (executionRate < 50) execCard.classList.add('critical');
+            else if (executionRate < 80) execCard.classList.add('low');
+        }
+
+        function initDeptChart() {
+            const ctx = document.getElementById('deptChart').getContext('2d');
+            const labels = budgetData.map(d => d.dept);
+            const rates = budgetData.map(d => (d.spent / d.budget) * 100);
+            const colors = rates.map(r => getStatusColor(r));
+
+            deptChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: '执行率',
+                        data: rates,
+                        backgroundColor: colors.map(c => c + '99'),
+                        borderColor: colors,
+                        borderWidth: 2,
+                        borderRadius: 8,
+                        barThickness: 40
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#1e1e30',
+                            borderColor: '#2d2d44',
+                            borderWidth: 1,
+                            titleColor: '#f1f5f9',
+                            bodyColor: '#94a3b8',
+                            callbacks: {
+                                label: ctx => `执行率: ${ctx.raw.toFixed(1)}%`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            max: 100,
+                            grid: { color: '#2d2d44' },
+                            ticks: { color: '#94a3b8', callback: v => v + '%' }
+                        },
+                        y: {
+                            grid: { display: false },
+                            ticks: { color: '#f1f5f9', font: { size: 13 } }
+                        }
+                    },
+                    animation: { duration: 600, easing: 'easeOutQuart' }
+                }
+            });
+        }
+
+        function initTrendChart() {
+            const ctx = document.getElementById('trendChart').getContext('2d');
+
+            const budgetTrend = monthKeys.map(key => {
+                return budgetData.reduce((sum, d) => {
+                    const avgMonthly = d.budget / 12;
+                    return sum + avgMonthly;
+                }, 0);
+            });
+
+            const actualTrend = monthKeys.map(key => {
+                return budgetData.reduce((sum, d) => sum + d.monthly[key], 0);
+            });
+
+            trendChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: months,
+                    datasets: [
+                        {
+                            label: '月度预算',
+                            data: budgetTrend,
+                            borderColor: '#60a5fa',
+                            borderWidth: 2,
+                            borderDash: [5, 5],
+                            fill: false,
+                            tension: 0.3,
+                            pointRadius: 4,
+                            pointBackgroundColor: '#60a5fa'
+                        },
+                        {
+                            label: '实际支出',
+                            data: actualTrend,
+                            borderColor: '#e94560',
+                            backgroundColor: 'rgba(233,69,96,0.1)',
+                            borderWidth: 3,
+                            fill: true,
+                            tension: 0.3,
+                            pointRadius: 4,
+                            pointBackgroundColor: '#e94560'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: { color: '#94a3b8', usePointStyle: true, padding: 20 }
+                        },
+                        tooltip: {
+                            backgroundColor: '#1e1e30',
+                            borderColor: '#2d2d44',
+                            borderWidth: 1,
+                            titleColor: '#f1f5f9',
+                            bodyColor: '#94a3b8',
+                            callbacks: {
+                                label: ctx => `${ctx.dataset.label}: ${formatCurrency(ctx.raw)}`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: '#2d2d44' },
+                            ticks: { color: '#94a3b8' }
+                        },
+                        y: {
+                            grid: { color: '#2d2d44' },
+                            ticks: {
+                                color: '#94a3b8',
+                                callback: v => '¥' + (v / 1000000).toFixed(1) + 'M'
+                            }
+                        }
+                    },
+                    animation: { duration: 600, easing: 'easeOutQuart' }
+                }
+            });
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('dataTable');
+            tbody.innerHTML = budgetData.map((item, idx) => {
+                const rate = (item.spent / item.budget) * 100;
+                const status = getStatus(rate);
+                return `
+                    <tr>
+                        <td>${item.dept}</td>
+                        <td class="mono">${formatCurrency(item.budget)}</td>
+                        <td class="mono">${formatCurrency(item.spent)}</td>
+                        <td>
+                            <div class="progress-bar-cell">
+                                <div class="mini-bar">
+                                    <div class="mini-bar-fill" style="width:${Math.min(rate, 100)}%; background:${getStatusColor(rate)}"></div>
+                                </div>
+                                <span class="mono">${formatPercent(rate)}</span>
+                            </div>
+                        </td>
+                        <td><span class="status-badge ${status.class}">${status.text}</span></td>
+                        <td>
+                            <button class="edit-btn" onclick="openEditModal(${idx})">编辑</button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function populateDeptFilter() {
+            const select = document.getElementById('deptFilter');
+            budgetData.forEach(d => {
+                const opt = document.createElement('option');
+                opt.value = d.dept;
+                opt.textContent = d.dept;
+                select.appendChild(opt);
+            });
+        }
+
+        function openEditModal(idx) {
+            editingIndex = idx;
+            const item = budgetData[idx];
+            document.getElementById('modalTitle').textContent = '编辑预算记录';
+            document.getElementById('editDept').value = item.dept;
+            document.getElementById('editDept').disabled = true;
+            document.getElementById('editBudget').value = item.budget;
+            document.getElementById('editSpent').value = item.spent;
+            document.getElementById('editModal').classList.add('active');
+        }
+
+        function openAddModal() {
+            editingIndex = null;
+            document.getElementById('modalTitle').textContent = '添加预算记录';
+            document.getElementById('editDept').value = '';
+            document.getElementById('editDept').disabled = false;
+            document.getElementById('editBudget').value = '';
+            document.getElementById('editSpent').value = '';
+            document.getElementById('editModal').classList.add('active');
+        }
+
+        function closeModal() {
+            document.getElementById('editModal').classList.remove('active');
+        }
+
+        function validateForm() {
+            const budget = parseFloat(document.getElementById('editBudget').value);
+            const spent = parseFloat(document.getElementById('editSpent').value);
+            if (budget < 0 || spent < 0) {
+                showNotification('金额不能为负数', 'error');
+                return false;
+            }
+            return true;
+        }
+
+        function showNotification(message, type = 'success') {
+            const notification = document.getElementById('notification');
+            const text = document.getElementById('notificationText');
+            notification.className = 'notification ' + type + ' show';
+            text.textContent = message;
+            setTimeout(() => notification.classList.remove('show'), 3000);
+        }
+
+        document.getElementById('editForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            if (!validateForm()) return;
+
+            const dept = document.getElementById('editDept').value.trim();
+            const budget = parseFloat(document.getElementById('editBudget').value);
+            const spent = parseFloat(document.getElementById('editSpent').value);
+
+            if (editingIndex !== null) {
+                budgetData[editingIndex].budget = budget;
+                budgetData[editingIndex].spent = spent;
+                showNotification('记录已更新', 'success');
+            } else {
+                if (budgetData.some(d => d.dept === dept)) {
+                    showNotification('部门已存在', 'error');
+                    return;
+                }
+                const avgMonthly = budget / 12;
+                budgetData.push({
+                    dept,
+                    budget,
+                    spent,
+                    monthly: Object.fromEntries(monthKeys.map(k => [k, avgMonthly]))
+                });
+                const opt = document.createElement('option');
+                opt.value = dept;
+                opt.textContent = dept;
+                document.getElementById('deptFilter').appendChild(opt);
+                showNotification('记录已添加', 'success');
+            }
+
+            closeModal();
+            updateAll();
+        });
+
+        function updateAll() {
+            updateKPIs();
+            updateCharts();
+            renderTable();
+        }
+
+        function updateCharts() {
+            const rates = budgetData.map(d => (d.spent / d.budget) * 100);
+            const colors = rates.map(r => getStatusColor(r));
+
+            deptChart.data.datasets[0].data = rates;
+            deptChart.data.datasets[0].backgroundColor = colors.map(c => c + '99');
+            deptChart.data.datasets[0].borderColor = colors;
+            deptChart.data.labels = budgetData.map(d => d.dept);
+            deptChart.update();
+
+            const budgetTrend = monthKeys.map(() => {
+                return budgetData.reduce((sum, d) => sum + d.budget / 12, 0);
+            });
+            const actualTrend = monthKeys.map(key => {
+                return budgetData.reduce((sum, d) => sum + d.monthly[key], 0);
+            });
+
+            trendChart.data.datasets[0].data = budgetTrend;
+            trendChart.data.datasets[1].data = actualTrend;
+            trendChart.update();
+        }
+
+        function exportCSV() {
+            const headers = ['部门', '预算', '已支出', '执行率', '状态'];
+            const rows = budgetData.map(d => {
+                const rate = (d.spent / d.budget) * 100;
+                return [d.dept, d.budget, d.spent, rate.toFixed(1) + '%', getStatus(rate).text];
+            });
+
+            const csvContent = [headers, ...rows].map(r => r.join(',')).join('\n');
+            const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = '预算数据_' + new Date().toISOString().slice(0,10) + '.csv';
+            a.click();
+            URL.revokeObjectURL(url);
+            showNotification('CSV已导出', 'success');
+        }
+
+        function simulateSync() {
+            const randomDept = Math.floor(Math.random() * budgetData.length);
+            const change = Math.floor(Math.random() * 20000) - 5000;
+            if (change !== 0 && budgetData[randomDept].spent + change >= 0) {
+                budgetData[randomDept].spent += change;
+                updateAll();
+                showNotification(`数据同步: ${budgetData[randomDept].dept} 支出 ${change > 0 ? '增加' : '减少'} ¥${Math.abs(change).toLocaleString()}`, 'success');
+            }
+        }
+
+        document.getElementById('deptFilter').addEventListener('change', function(e) {
+            const selected = e.target.value;
+            if (selected === 'all') {
+                deptChart.data.datasets[0].backgroundColor = budgetData.map(d => getStatusColor((d.spent/d.budget)*100) + '99');
+            } else {
+                deptChart.data.datasets[0].backgroundColor = budgetData.map(d =>
+                    d.dept === selected ? getStatusColor((d.spent/d.budget)*100) + 'cc' : '#2d2d44'
+                );
+            }
+            deptChart.update();
+        });
+
+        document.addEventListener('DOMContentLoaded', function() {
+            updateTime();
+            setInterval(updateTime, 1000);
+
+            updateKPIs();
+            initDeptChart();
+            initTrendChart();
+            renderTable();
+            populateDeptFilter();
+
+            setInterval(simulateSync, 30000);
+        });
+    </script>
+</body>
+</html>

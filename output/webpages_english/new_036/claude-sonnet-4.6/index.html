@@ -1,0 +1,1704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Funnel Analytics Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #22263a;
+      --surface3: #2a2f47;
+      --border: #2e3352;
+      --text: #e2e8f0;
+      --text-muted: #8892aa;
+      --accent: #6366f1;
+      --accent2: #8b5cf6;
+      --accent3: #06b6d4;
+      --green: #10b981;
+      --red: #ef4444;
+      --orange: #f59e0b;
+      --yellow: #eab308;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow: 0 4px 24px rgba(0,0,0,0.4);
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--surface); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ──────────────── LAYOUT ──────────────── */
+    .sidebar {
+      position: fixed; left: 0; top: 0; bottom: 0;
+      width: 240px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      z-index: 100;
+      transition: width .25s;
+    }
+    .sidebar.collapsed { width: 64px; }
+    .sidebar.collapsed .nav-label,
+    .sidebar.collapsed .logo-text,
+    .sidebar.collapsed .sidebar-footer-text { display: none; }
+
+    .main {
+      margin-left: 240px;
+      min-height: 100vh;
+      transition: margin-left .25s;
+    }
+    .main.expanded { margin-left: 64px; }
+
+    /* ──────────────── SIDEBAR ──────────────── */
+    .logo {
+      display: flex; align-items: center; gap: 10px;
+      padding: 20px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .logo-icon {
+      width: 32px; height: 32px; border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; font-size: 16px;
+    }
+    .logo-text { font-weight: 700; font-size: 15px; white-space: nowrap; }
+
+    .nav { flex: 1; padding: 12px 8px; overflow-y: auto; }
+    .nav-section-label {
+      font-size: 10px; font-weight: 600; color: var(--text-muted);
+      letter-spacing: .08em; text-transform: uppercase;
+      padding: 8px 10px 4px;
+      white-space: nowrap; overflow: hidden;
+    }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 9px 10px; border-radius: var(--radius-sm);
+      cursor: pointer; transition: background .15s;
+      margin-bottom: 2px; white-space: nowrap;
+    }
+    .nav-item:hover { background: var(--surface2); }
+    .nav-item.active { background: rgba(99,102,241,.18); color: var(--accent); }
+    .nav-item .icon { font-size: 17px; flex-shrink: 0; width: 20px; text-align: center; }
+    .nav-label { font-size: 13.5px; font-weight: 500; }
+
+    .sidebar-footer {
+      padding: 12px 10px;
+      border-top: 1px solid var(--border);
+    }
+    .collapse-btn {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: var(--radius-sm);
+      cursor: pointer; color: var(--text-muted);
+      transition: color .15s, background .15s;
+    }
+    .collapse-btn:hover { background: var(--surface2); color: var(--text); }
+    .sidebar-footer-text { font-size: 13px; }
+
+    /* ──────────────── TOPBAR ──────────────── */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 28px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      position: sticky; top: 0; z-index: 50;
+    }
+    .page-title { font-size: 18px; font-weight: 700; }
+    .topbar-right { display: flex; align-items: center; gap: 12px; }
+
+    .date-range-btn {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--surface2); border: 1px solid var(--border);
+      color: var(--text); border-radius: var(--radius-sm);
+      padding: 7px 14px; font-size: 13px; font-weight: 500;
+      cursor: pointer; transition: border-color .15s;
+    }
+    .date-range-btn:hover { border-color: var(--accent); }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 16px; border-radius: var(--radius-sm);
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      border: none; transition: opacity .15s, transform .1s;
+    }
+    .btn:hover { opacity: .9; transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; }
+    .btn-ghost {
+      background: transparent; color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { color: var(--text); border-color: var(--accent); }
+    .btn-danger { background: var(--red); color: #fff; }
+
+    /* ──────────────── TABS ──────────────── */
+    .tabs {
+      display: flex; gap: 4px;
+      padding: 0 28px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .tab {
+      padding: 12px 16px;
+      font-size: 13.5px; font-weight: 500;
+      cursor: pointer; color: var(--text-muted);
+      border-bottom: 2px solid transparent;
+      transition: color .15s, border-color .15s;
+      white-space: nowrap;
+    }
+    .tab:hover { color: var(--text); }
+    .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    /* ──────────────── CONTENT ──────────────── */
+    .content { padding: 24px 28px; }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* ──────────────── KPI CARDS ──────────────── */
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      gap: 16px; margin-bottom: 24px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+    .kpi-label { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; }
+    .kpi-value { font-size: 28px; font-weight: 800; margin: 6px 0 4px; }
+    .kpi-delta {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 12px; font-weight: 600; padding: 2px 8px;
+      border-radius: 20px;
+    }
+    .kpi-delta.up { background: rgba(16,185,129,.15); color: var(--green); }
+    .kpi-delta.down { background: rgba(239,68,68,.15); color: var(--red); }
+
+    /* ──────────────── PANELS ──────────────── */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .panel-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .panel-title { font-size: 14px; font-weight: 700; }
+    .panel-body { padding: 20px; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .grid-3 { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+
+    /* ──────────────── FUNNEL VIZ ──────────────── */
+    #funnel-container {
+      width: 100%;
+      min-height: 380px;
+      position: relative;
+    }
+
+    .funnel-wrap {
+      display: flex; flex-direction: column;
+      align-items: center;
+      gap: 0;
+      padding: 12px 0;
+    }
+
+    .funnel-step {
+      position: relative;
+      display: flex; flex-direction: column;
+      align-items: center;
+      width: 100%;
+      cursor: pointer;
+    }
+
+    .funnel-bar-row {
+      display: flex; align-items: center;
+      width: 100%;
+      gap: 12px;
+    }
+
+    .funnel-bar-outer {
+      flex: 1;
+      display: flex; justify-content: center;
+    }
+
+    .funnel-bar {
+      height: 52px;
+      border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 15px; color: #fff;
+      position: relative; overflow: hidden;
+      transition: filter .2s;
+      cursor: pointer;
+    }
+    .funnel-bar:hover { filter: brightness(1.15); }
+
+    .funnel-bar::after {
+      content: '';
+      position: absolute; inset: 0;
+      background: linear-gradient(180deg, rgba(255,255,255,.12) 0%, transparent 100%);
+    }
+
+    .funnel-step-label {
+      min-width: 140px; text-align: right;
+      font-size: 13px; font-weight: 600;
+    }
+    .funnel-step-meta {
+      min-width: 110px; text-align: left;
+      font-size: 12px; color: var(--text-muted);
+    }
+
+    .funnel-connector {
+      width: 3px; height: 20px;
+      background: var(--border);
+      align-self: center;
+      position: relative;
+    }
+    .funnel-connector::before {
+      content: attr(data-drop);
+      position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+      font-size: 11px; color: var(--red); font-weight: 700; white-space: nowrap;
+    }
+
+    /* ──────────────── SEGMENT TABLE ──────────────── */
+    .seg-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .seg-table th {
+      text-align: left; font-size: 11px; font-weight: 700; color: var(--text-muted);
+      text-transform: uppercase; letter-spacing: .06em;
+      padding: 10px 12px; border-bottom: 1px solid var(--border);
+    }
+    .seg-table td { padding: 12px 12px; border-bottom: 1px solid rgba(46,51,82,.5); vertical-align: middle; }
+    .seg-table tr:last-child td { border-bottom: none; }
+    .seg-table tr:hover td { background: var(--surface2); }
+
+    .mini-bar-wrap { height: 6px; background: var(--surface3); border-radius: 3px; overflow: hidden; min-width: 80px; }
+    .mini-bar { height: 100%; border-radius: 3px; }
+
+    .badge {
+      display: inline-flex; align-items: center;
+      padding: 3px 9px; border-radius: 20px; font-size: 11px; font-weight: 700;
+    }
+    .badge-green { background: rgba(16,185,129,.15); color: var(--green); }
+    .badge-red { background: rgba(239,68,68,.15); color: var(--red); }
+    .badge-yellow { background: rgba(234,179,8,.15); color: var(--yellow); }
+    .badge-blue { background: rgba(99,102,241,.15); color: var(--accent); }
+
+    /* ──────────────── DROPOFF TABLE ──────────────── */
+    .dropoff-row {
+      display: flex; align-items: center;
+      gap: 12px; padding: 10px 0;
+      border-bottom: 1px solid rgba(46,51,82,.5);
+    }
+    .dropoff-row:last-child { border-bottom: none; }
+    .dropoff-step-name { font-size: 13px; font-weight: 600; min-width: 160px; }
+    .dropoff-bar-wrap { flex: 1; height: 8px; background: var(--surface3); border-radius: 4px; overflow: hidden; }
+    .dropoff-bar { height: 100%; border-radius: 4px; }
+    .dropoff-pct { font-size: 13px; font-weight: 700; min-width: 50px; text-align: right; color: var(--red); }
+
+    /* ──────────────── CONFIG PANEL ──────────────── */
+    .config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+
+    .form-group { margin-bottom: 16px; }
+    .form-label { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; display: block; }
+    .form-control {
+      width: 100%; padding: 9px 12px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); color: var(--text);
+      font-size: 13.5px; outline: none;
+      transition: border-color .15s;
+    }
+    .form-control:focus { border-color: var(--accent); }
+    select.form-control option { background: var(--surface2); }
+
+    .step-config-list { display: flex; flex-direction: column; gap: 10px; }
+    .step-config-item {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 10px 14px;
+    }
+    .step-config-num {
+      width: 24px; height: 24px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700; flex-shrink: 0;
+      background: var(--accent); color: #fff;
+    }
+    .step-config-input {
+      flex: 1; background: transparent; border: none; outline: none;
+      color: var(--text); font-size: 13px;
+    }
+    .step-drag-handle { color: var(--text-muted); cursor: grab; font-size: 16px; }
+    .step-remove-btn {
+      background: none; border: none; color: var(--text-muted);
+      cursor: pointer; font-size: 14px; transition: color .15s;
+    }
+    .step-remove-btn:hover { color: var(--red); }
+
+    /* ──────────────── TOOLTIP ──────────────── */
+    .tooltip {
+      position: fixed; z-index: 999;
+      background: var(--surface3); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 10px 14px;
+      font-size: 12.5px; pointer-events: none;
+      box-shadow: var(--shadow);
+      display: none;
+      max-width: 220px;
+    }
+    .tooltip.visible { display: block; }
+    .tooltip-title { font-weight: 700; margin-bottom: 6px; }
+    .tooltip-row { display: flex; justify-content: space-between; gap: 20px; color: var(--text-muted); }
+    .tooltip-row span:last-child { color: var(--text); font-weight: 600; }
+
+    /* ──────────────── MODAL ──────────────── */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,.65);
+      z-index: 200; display: none; align-items: center; justify-content: center;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 28px;
+      width: 500px; max-width: 95vw;
+      box-shadow: var(--shadow);
+    }
+    .modal-title { font-size: 16px; font-weight: 700; margin-bottom: 20px; }
+    .modal-footer { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+
+    /* ──────────────── SEGMENT FILTER BAR ──────────────── */
+    .filter-bar {
+      display: flex; align-items: center; gap: 10px;
+      flex-wrap: wrap; margin-bottom: 20px;
+    }
+    .filter-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 12px; border-radius: 20px;
+      border: 1px solid var(--border); background: var(--surface2);
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .filter-chip.active { border-color: var(--accent); background: rgba(99,102,241,.18); color: var(--accent); }
+    .filter-chip:hover { border-color: var(--accent); }
+
+    /* ──────────────── RESPONSIVE ──────────────── */
+    @media (max-width: 1100px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .grid-2, .grid-3, .config-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 768px) {
+      .sidebar { width: 64px; }
+      .sidebar .nav-label, .sidebar .logo-text, .sidebar .sidebar-footer-text { display: none; }
+      .main { margin-left: 64px; }
+      .kpi-grid { grid-template-columns: 1fr 1fr; }
+      .content { padding: 16px; }
+      .topbar { padding: 12px 16px; }
+    }
+    @media (max-width: 480px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
+
+    /* ──────────────── TREND ANNOTATION ──────────────── */
+    .chart-wrap { position: relative; }
+    .chart-legend {
+      display: flex; flex-wrap: wrap; gap: 12px;
+      padding: 0 4px 12px;
+    }
+    .legend-item {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 12px; font-weight: 500; cursor: pointer;
+    }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+    /* ──────────────── COHORT HEATMAP ──────────────── */
+    .heatmap-wrap { overflow-x: auto; }
+    .heatmap-table { border-collapse: collapse; width: 100%; min-width: 600px; }
+    .heatmap-table th, .heatmap-table td {
+      padding: 8px 10px; text-align: center;
+      font-size: 12px; font-weight: 500;
+      border: 1px solid rgba(46,51,82,.4);
+    }
+    .heatmap-table th { background: var(--surface2); font-weight: 700; color: var(--text-muted); font-size: 11px; }
+    .heatmap-cell { border-radius: 4px; }
+
+    /* ──────────────── LOADING PULSE ──────────────── */
+    @keyframes pulse { 0%,100%{opacity:.4} 50%{opacity:.8} }
+    .skeleton {
+      background: var(--surface2); border-radius: 4px;
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body>
+
+<!-- SIDEBAR -->
+<nav class="sidebar" id="sidebar">
+  <div class="logo">
+    <div class="logo-icon">📊</div>
+    <span class="logo-text">FunnelIQ</span>
+  </div>
+  <div class="nav">
+    <div class="nav-section-label">Analytics</div>
+    <div class="nav-item active" onclick="setPage('dashboard', this)">
+      <span class="icon">🏠</span><span class="nav-label">Dashboard</span>
+    </div>
+    <div class="nav-item" onclick="setPage('funnels', this)">
+      <span class="icon">⬇️</span><span class="nav-label">Funnels</span>
+    </div>
+    <div class="nav-item" onclick="setPage('segments', this)">
+      <span class="icon">🧩</span><span class="nav-label">Segments</span>
+    </div>
+    <div class="nav-item" onclick="setPage('trends', this)">
+      <span class="icon">📈</span><span class="nav-label">Trends</span>
+    </div>
+    <div class="nav-section-label" style="margin-top:8px">Config</div>
+    <div class="nav-item" onclick="setPage('config', this)">
+      <span class="icon">⚙️</span><span class="nav-label">Funnel Builder</span>
+    </div>
+    <div class="nav-item" onclick="setPage('reports', this)">
+      <span class="icon">📋</span><span class="nav-label">Reports</span>
+    </div>
+  </div>
+  <div class="sidebar-footer">
+    <div class="collapse-btn" onclick="toggleSidebar()">
+      <span class="icon" id="collapse-icon">◀</span>
+      <span class="sidebar-footer-text">Collapse</span>
+    </div>
+  </div>
+</nav>
+
+<!-- MAIN -->
+<div class="main" id="main">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="page-title" id="page-title">Conversion Dashboard</div>
+    <div class="topbar-right">
+      <div class="date-range-btn" onclick="toggleDatePicker()">
+        📅 <span id="date-label">Last 30 days</span> ▾
+      </div>
+      <button class="btn btn-primary" onclick="openExportModal()">⬆ Export</button>
+    </div>
+  </div>
+
+  <!-- DATE PICKER DROPDOWN -->
+  <div id="date-dropdown" style="display:none; position:absolute; right:28px; top:68px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:8px; z-index:100; box-shadow:var(--shadow); min-width:180px;">
+    <div class="nav-item" onclick="setDateRange('Last 7 days')">Last 7 days</div>
+    <div class="nav-item" onclick="setDateRange('Last 30 days')">Last 30 days</div>
+    <div class="nav-item" onclick="setDateRange('Last 90 days')">Last 90 days</div>
+    <div class="nav-item" onclick="setDateRange('This quarter')">This quarter</div>
+    <div class="nav-item" onclick="setDateRange('This year')">This year</div>
+  </div>
+
+  <!-- TABS -->
+  <div class="tabs" id="tabs-bar">
+    <div class="tab active" onclick="switchTab('overview', this)">Overview</div>
+    <div class="tab" onclick="switchTab('funnel', this)">Funnel Analysis</div>
+    <div class="tab" onclick="switchTab('segments', this)">Segments</div>
+    <div class="tab" onclick="switchTab('trends', this)">Trends</div>
+    <div class="tab" onclick="switchTab('cohorts', this)">Cohorts</div>
+  </div>
+
+  <!-- CONTENT -->
+  <div class="content">
+
+    <!-- ══════ OVERVIEW TAB ══════ -->
+    <div class="tab-panel active" id="tab-overview">
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Visitors</div>
+          <div class="kpi-value" style="color:#6366f1">248,312</div>
+          <span class="kpi-delta up">▲ 12.4%</span> <span style="font-size:12px;color:var(--text-muted)"> vs prev period</span>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Overall Conv. Rate</div>
+          <div class="kpi-value" style="color:#10b981">3.82%</div>
+          <span class="kpi-delta up">▲ 0.6pp</span>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Conversions</div>
+          <div class="kpi-value" style="color:#06b6d4">9,486</div>
+          <span class="kpi-delta up">▲ 18.1%</span>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Avg. Completion Time</div>
+          <div class="kpi-value" style="color:#f59e0b">4m 22s</div>
+          <span class="kpi-delta down">▼ 8.3%</span>
+        </div>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:20px">
+        <!-- Funnel Quick View -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Active Funnel — E-Commerce Checkout</div>
+            <button class="btn btn-ghost" onclick="switchTab('funnel', document.querySelectorAll('.tab')[1])">View Full →</button>
+          </div>
+          <div class="panel-body" id="overview-funnel"></div>
+        </div>
+
+        <!-- Quick Stats -->
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Top Drop-offs</div></div>
+          <div class="panel-body" id="overview-dropoffs"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <!-- Trend mini chart -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Conversion Rate Trend</div>
+            <span class="badge badge-green">+0.6pp MoM</span>
+          </div>
+          <div class="panel-body">
+            <canvas id="overviewTrendChart" height="180"></canvas>
+          </div>
+        </div>
+        <!-- Segment breakdown -->
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Conversion by Segment</div></div>
+          <div class="panel-body">
+            <canvas id="overviewSegChart" height="180"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════ FUNNEL ANALYSIS TAB ══════ -->
+    <div class="tab-panel" id="tab-funnel">
+
+      <div class="filter-bar">
+        <span style="font-size:12px;font-weight:600;color:var(--text-muted)">Funnel:</span>
+        <div class="filter-chip active" onclick="toggleChip(this,'funnel')">E-Commerce Checkout</div>
+        <div class="filter-chip" onclick="toggleChip(this,'funnel')">SaaS Onboarding</div>
+        <div class="filter-chip" onclick="toggleChip(this,'funnel')">Lead Gen</div>
+        <div style="flex:1"></div>
+        <button class="btn btn-ghost" onclick="setPage('config', document.querySelector('.nav-item:nth-child(5)'))">+ New Funnel</button>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:20px">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Funnel Visualization</div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <select class="form-control" style="width:auto;padding:5px 10px;font-size:12px" onchange="updateFunnelMode(this.value)">
+                <option value="absolute">Absolute</option>
+                <option value="relative">Step-over-step</option>
+              </select>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div id="main-funnel-wrap"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Step Summary</div></div>
+          <div class="panel-body" id="step-summary-panel"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Step-by-Step Drop-off Analysis</div>
+          <span style="font-size:12px;color:var(--text-muted)">Hover bars for detail</span>
+        </div>
+        <div class="panel-body">
+          <canvas id="dropoffBarChart" height="120"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════ SEGMENTS TAB ══════ -->
+    <div class="tab-panel" id="tab-segments">
+
+      <div class="filter-bar">
+        <span style="font-size:12px;font-weight:600;color:var(--text-muted)">Group by:</span>
+        <div class="filter-chip active" onclick="setSegmentGroup('device',this)">Device</div>
+        <div class="filter-chip" onclick="setSegmentGroup('channel',this)">Channel</div>
+        <div class="filter-chip" onclick="setSegmentGroup('country',this)">Country</div>
+        <div class="filter-chip" onclick="setSegmentGroup('plan',this)">Plan</div>
+        <div class="filter-chip" onclick="setSegmentGroup('browser',this)">Browser</div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:20px">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title" id="seg-panel-title">Device Breakdown</div>
+          </div>
+          <div class="panel-body">
+            <canvas id="segmentBarChart" height="220"></canvas>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Conversion Rate by Segment</div></div>
+          <div class="panel-body">
+            <canvas id="segmentDonut" height="220"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title" id="seg-table-title">Segment Comparison Table</div>
+          <button class="btn btn-ghost" style="font-size:12px" onclick="exportSegmentCSV()">⬇ CSV</button>
+        </div>
+        <div class="panel-body" style="padding:0">
+          <div id="segment-table-wrap"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════ TRENDS TAB ══════ -->
+    <div class="tab-panel" id="tab-trends">
+      <div class="filter-bar">
+        <span style="font-size:12px;font-weight:600;color:var(--text-muted)">Granularity:</span>
+        <div class="filter-chip active" onclick="setGranularity('daily',this)">Daily</div>
+        <div class="filter-chip" onclick="setGranularity('weekly',this)">Weekly</div>
+        <div class="filter-chip" onclick="setGranularity('monthly',this)">Monthly</div>
+        <div style="flex:1"></div>
+        <div class="filter-chip" onclick="toggleMetric('visitors',this)">Visitors</div>
+        <div class="filter-chip active" onclick="toggleMetric('conversions',this)">Conversions</div>
+        <div class="filter-chip active" onclick="toggleMetric('rate',this)">Rate %</div>
+      </div>
+
+      <div class="panel" style="margin-bottom:20px">
+        <div class="panel-header">
+          <div class="panel-title">Conversion Rate Over Time</div>
+          <div class="chart-legend" id="trend-legend"></div>
+        </div>
+        <div class="panel-body">
+          <canvas id="trendLineChart" height="160"></canvas>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Step Completion Over Time</div></div>
+          <div class="panel-body">
+            <canvas id="trendStackChart" height="180"></canvas>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Volume vs Rate Scatter</div></div>
+          <div class="panel-body">
+            <canvas id="trendScatterChart" height="180"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════ COHORTS TAB ══════ -->
+    <div class="tab-panel" id="tab-cohorts">
+      <div class="filter-bar">
+        <span style="font-size:12px;font-weight:600;color:var(--text-muted)">Cohort by:</span>
+        <div class="filter-chip active" onclick="setCohortType('week',this)">Week</div>
+        <div class="filter-chip" onclick="setCohortType('month',this)">Month</div>
+      </div>
+      <div class="panel" style="margin-bottom:20px">
+        <div class="panel-header"><div class="panel-title">Cohort Retention Heatmap</div></div>
+        <div class="panel-body">
+          <div class="heatmap-wrap" id="heatmap-container"></div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Cohort Conversion by Start Week</div></div>
+          <div class="panel-body"><canvas id="cohortBarChart" height="200"></canvas></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Time-to-Convert Distribution</div></div>
+          <div class="panel-body"><canvas id="cohortTimeChart" height="200"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /content -->
+</div><!-- /main -->
+
+<!-- TOOLTIP -->
+<div class="tooltip" id="global-tooltip">
+  <div class="tooltip-title" id="tt-title"></div>
+  <div id="tt-body"></div>
+</div>
+
+<!-- EXPORT MODAL -->
+<div class="modal-overlay" id="export-modal">
+  <div class="modal">
+    <div class="modal-title">Export Report</div>
+    <div class="form-group">
+      <label class="form-label">Format</label>
+      <select class="form-control" id="export-format">
+        <option>PDF Report</option>
+        <option>CSV Data</option>
+        <option>PNG Screenshot</option>
+        <option>JSON Data</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Include Sections</label>
+      <label style="display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:13px;cursor:pointer">
+        <input type="checkbox" checked> Funnel Visualization
+      </label>
+      <label style="display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:13px;cursor:pointer">
+        <input type="checkbox" checked> Segment Comparison
+      </label>
+      <label style="display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:13px;cursor:pointer">
+        <input type="checkbox" checked> Conversion Trends
+      </label>
+      <label style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer">
+        <input type="checkbox"> Cohort Analysis
+      </label>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('export-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="simulateExport()">Export Now</button>
+    </div>
+  </div>
+</div>
+
+<!-- FUNNEL BUILDER TAB (Config Page) -->
+<div class="tab-panel" id="tab-config" style="display:none">
+</div>
+
+<!-- CONFIG PAGE (sidebar nav page) -->
+<div id="config-page" style="display:none; padding:0;">
+  <div class="topbar">
+    <div class="page-title">Funnel Builder</div>
+    <div class="topbar-right">
+      <button class="btn btn-ghost" onclick="resetConfig()">Reset</button>
+      <button class="btn btn-primary" onclick="saveConfig()">Save Funnel</button>
+    </div>
+  </div>
+  <div style="padding:24px 28px">
+    <div class="config-grid">
+      <div>
+        <div class="panel" style="margin-bottom:20px">
+          <div class="panel-header"><div class="panel-title">Funnel Settings</div></div>
+          <div class="panel-body">
+            <div class="form-group">
+              <label class="form-label">Funnel Name</label>
+              <input class="form-control" id="funnel-name" value="E-Commerce Checkout" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Conversion Window</label>
+              <select class="form-control" id="conv-window">
+                <option>1 Day</option>
+                <option selected>7 Days</option>
+                <option>14 Days</option>
+                <option>30 Days</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Counting Method</label>
+              <select class="form-control">
+                <option>Unique Users</option>
+                <option>Total Events</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Segment Filter</label>
+              <select class="form-control">
+                <option>All Users</option>
+                <option>Mobile Only</option>
+                <option>Desktop Only</option>
+                <option>Paid Users</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Preview</div></div>
+          <div class="panel-body" id="config-preview"></div>
+        </div>
+      </div>
+      <div>
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Funnel Steps</div>
+            <button class="btn btn-primary" onclick="addStep()">+ Add Step</button>
+          </div>
+          <div class="panel-body">
+            <div class="step-config-list" id="step-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════
+//  DATA
+// ═══════════════════════════════════════
+const FUNNEL_DATA = {
+  steps: ['Visit Homepage', 'View Product', 'Add to Cart', 'Begin Checkout', 'Payment', 'Confirm Order'],
+  values: [248312, 162843, 94217, 58630, 24981, 9486],
+  colors: ['#6366f1','#8b5cf6','#06b6d4','#10b981','#f59e0b','#ef4444'],
+};
+
+const SEG_DATA = {
+  device: {
+    labels: ['Desktop','Mobile','Tablet'],
+    visitors: [112400, 115900, 20012],
+    conversions: [5240, 3620, 626],
+    rates: [4.66, 3.12, 3.13],
+  },
+  channel: {
+    labels: ['Organic','Paid Search','Social','Email','Direct','Referral'],
+    visitors: [74000, 62000, 41000, 28000, 31000, 12312],
+    conversions: [3182, 3348, 1189, 1512, 1054, 201],
+    rates: [4.30, 5.40, 2.90, 5.40, 3.40, 1.63],
+  },
+  country: {
+    labels: ['USA','UK','Germany','Canada','Australia','France'],
+    visitors: [98000, 42000, 36000, 28000, 22000, 22312],
+    conversions: [4312, 1680, 1260, 1008, 770, 456],
+    rates: [4.40, 4.00, 3.50, 3.60, 3.50, 2.04],
+  },
+  plan: {
+    labels: ['Free','Starter','Pro','Enterprise'],
+    visitors: [145000, 62000, 28000, 13312],
+    conversions: [2610, 2976, 2156, 1744],
+    rates: [1.80, 4.80, 7.70, 13.10],
+  },
+  browser: {
+    labels: ['Chrome','Safari','Firefox','Edge','Other'],
+    visitors: [136000, 61000, 28000, 19000, 4312],
+    conversions: [5712, 2196, 756, 684, 138],
+    rates: [4.20, 3.60, 2.70, 3.60, 3.20],
+  },
+};
+
+const TREND_DATA = (() => {
+  const days = 30;
+  const labels = [];
+  const rate = [], visitors = [], conversions = [];
+  let baseRate = 3.2;
+  let baseVis = 7800;
+  for (let i = 0; i < days; i++) {
+    const d = new Date('2026-04-12');
+    d.setDate(d.getDate() + i);
+    labels.push(d.toLocaleDateString('en', {month:'short', day:'numeric'}));
+    baseRate += (Math.random() - 0.46) * 0.18;
+    baseRate = Math.max(2.5, Math.min(5.2, baseRate));
+    baseVis += (Math.random() - 0.45) * 300;
+    baseVis = Math.max(6000, Math.min(11000, baseVis));
+    rate.push(+baseRate.toFixed(2));
+    visitors.push(Math.round(baseVis));
+    conversions.push(Math.round(baseVis * baseRate / 100));
+  }
+  return { labels, rate, visitors, conversions };
+})();
+
+const COHORT_DATA = (() => {
+  const weeks = ['Apr 7','Apr 14','Apr 21','Apr 28','May 5','May 12'];
+  const sizes = [3820, 4100, 3650, 4220, 3980, 4310];
+  const rows = weeks.map((w, wi) => {
+    const cols = [];
+    for (let c = 0; c <= wi; c++) {
+      if (c === 0) cols.push(100);
+      else {
+        const decay = Math.max(5, 100 - c * (14 + Math.random() * 8));
+        cols.push(+decay.toFixed(1));
+      }
+    }
+    return { label: w, size: sizes[wi], values: cols };
+  });
+  return { weeks, rows };
+})();
+
+const STEP_LABELS_DEFAULT = ['Visit Homepage', 'View Product', 'Add to Cart', 'Begin Checkout', 'Payment', 'Confirm Order'];
+
+let configSteps = [...STEP_LABELS_DEFAULT];
+let currentSegGroup = 'device';
+let funnelMode = 'absolute';
+let cohortType = 'week';
+let activeCharts = {};
+
+// ═══════════════════════════════════════
+//  SIDEBAR / NAV
+// ═══════════════════════════════════════
+let sidebarCollapsed = false;
+function toggleSidebar() {
+  sidebarCollapsed = !sidebarCollapsed;
+  document.getElementById('sidebar').classList.toggle('collapsed', sidebarCollapsed);
+  document.getElementById('main').classList.toggle('expanded', sidebarCollapsed);
+  document.getElementById('collapse-icon').textContent = sidebarCollapsed ? '▶' : '◀';
+}
+
+const pageTitles = {
+  dashboard: 'Conversion Dashboard', funnels: 'Funnel Analysis',
+  segments: 'Segment Comparison', trends: 'Conversion Trends',
+  config: 'Funnel Builder', reports: 'Saved Reports'
+};
+
+function setPage(page, el) {
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('page-title').textContent = pageTitles[page] || page;
+
+  const configPage = document.getElementById('config-page');
+  const mainContent = document.getElementById('main');
+
+  if (page === 'config') {
+    document.getElementById('tabs-bar').style.display = 'none';
+    document.querySelector('.content').style.display = 'none';
+    configPage.style.display = 'block';
+    renderConfigPage();
+  } else {
+    document.getElementById('tabs-bar').style.display = 'flex';
+    document.querySelector('.content').style.display = 'block';
+    configPage.style.display = 'none';
+
+    const tabMap = { dashboard:'overview', funnels:'funnel', segments:'segments', trends:'trends', reports:'cohorts' };
+    if (tabMap[page]) {
+      const tabEl = [...document.querySelectorAll('.tab')].find(t => t.textContent.toLowerCase().includes(tabMap[page]) || tabMap[page] === 'overview');
+      switchTab(tabMap[page], document.querySelectorAll('.tab')[Object.keys(tabMap).indexOf(page)]);
+    }
+  }
+}
+
+// ═══════════════════════════════════════
+//  TABS
+// ═══════════════════════════════════════
+const tabOrder = ['overview','funnel','segments','trends','cohorts'];
+function switchTab(id, el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  if (el) el.classList.add('active');
+  const panel = document.getElementById('tab-' + id);
+  if (panel) panel.classList.add('active');
+  initTab(id);
+}
+
+// ═══════════════════════════════════════
+//  CHART HELPERS
+// ═══════════════════════════════════════
+function destroyChart(id) {
+  if (activeCharts[id]) { activeCharts[id].destroy(); delete activeCharts[id]; }
+}
+
+function mkChart(id, cfg) {
+  destroyChart(id);
+  const ctx = document.getElementById(id);
+  if (!ctx) return;
+  activeCharts[id] = new Chart(ctx, cfg);
+  return activeCharts[id];
+}
+
+const gridOpts = (axis='y') => ({
+  color: 'rgba(46,51,82,0.7)', drawBorder: false
+});
+
+const baseScales = {
+  x: { grid: { color: 'rgba(46,51,82,0.5)', drawBorder: false }, ticks: { color: '#8892aa', font: { size: 11 } } },
+  y: { grid: { color: 'rgba(46,51,82,0.5)', drawBorder: false }, ticks: { color: '#8892aa', font: { size: 11 } } }
+};
+
+// ═══════════════════════════════════════
+//  FUNNEL RENDER
+// ═══════════════════════════════════════
+function renderFunnel(containerId, compact = false) {
+  const { steps, values, colors } = FUNNEL_DATA;
+  const maxVal = values[0];
+  const minWidth = compact ? 30 : 20;
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  let html = '<div class="funnel-wrap">';
+  steps.forEach((step, i) => {
+    const pct = (values[i] / maxVal * 100).toFixed(1);
+    const stepPct = i === 0 ? 100 : (values[i] / values[i - 1] * 100).toFixed(1);
+    const dropPct = i === 0 ? 0 : (100 - stepPct).toFixed(1);
+    const barW = Math.max(minWidth, pct);
+
+    if (i > 0) {
+      html += `<div style="display:flex;justify-content:center;align-items:center;padding:2px 0">
+        <div class="funnel-connector" data-drop="−${dropPct}%"></div>
+      </div>`;
+    }
+
+    if (compact) {
+      html += `<div class="funnel-step">
+        <div class="funnel-bar-row">
+          <span class="funnel-step-label" style="font-size:11px;min-width:100px">${step}</span>
+          <div class="funnel-bar-outer">
+            <div class="funnel-bar" style="width:${barW}%;background:${colors[i]};height:36px;font-size:12px"
+              onmouseenter="showFunnelTip(event,${i})" onmouseleave="hideTip()">
+              ${values[i].toLocaleString()}
+            </div>
+          </div>
+          <span class="funnel-step-meta" style="font-size:11px">${pct}%</span>
+        </div>
+      </div>`;
+    } else {
+      html += `<div class="funnel-step">
+        <div class="funnel-bar-row">
+          <span class="funnel-step-label">${step}</span>
+          <div class="funnel-bar-outer">
+            <div class="funnel-bar" style="width:${barW}%;background:${colors[i]}"
+              onmouseenter="showFunnelTip(event,${i})" onmouseleave="hideTip()">
+              ${values[i].toLocaleString()}
+            </div>
+          </div>
+          <span class="funnel-step-meta">${pct}% of total</span>
+        </div>
+      </div>`;
+    }
+  });
+  html += '</div>';
+  container.innerHTML = html;
+}
+
+function showFunnelTip(e, idx) {
+  const { steps, values } = FUNNEL_DATA;
+  const from = idx > 0 ? values[idx - 1] : values[0];
+  const stepRate = idx === 0 ? 100 : (values[idx] / from * 100).toFixed(1);
+  const overallRate = (values[idx] / values[0] * 100).toFixed(1);
+  const dropped = idx === 0 ? 0 : (from - values[idx]).toLocaleString();
+
+  document.getElementById('tt-title').textContent = steps[idx];
+  document.getElementById('tt-body').innerHTML = `
+    <div class="tooltip-row"><span>Users</span><span>${values[idx].toLocaleString()}</span></div>
+    <div class="tooltip-row"><span>Step conv. rate</span><span>${stepRate}%</span></div>
+    <div class="tooltip-row"><span>Overall rate</span><span>${overallRate}%</span></div>
+    ${idx > 0 ? `<div class="tooltip-row"><span>Dropped</span><span style="color:var(--red)">−${dropped}</span></div>` : ''}
+  `;
+  positionTip(e);
+}
+
+function positionTip(e) {
+  const tt = document.getElementById('global-tooltip');
+  tt.classList.add('visible');
+  tt.style.left = (e.clientX + 14) + 'px';
+  tt.style.top = (e.clientY - 10) + 'px';
+}
+
+function hideTip() {
+  document.getElementById('global-tooltip').classList.remove('visible');
+}
+
+document.addEventListener('mousemove', e => {
+  const tt = document.getElementById('global-tooltip');
+  if (tt.classList.contains('visible')) {
+    tt.style.left = (e.clientX + 14) + 'px';
+    tt.style.top = (e.clientY - 10) + 'px';
+  }
+});
+
+// ═══════════════════════════════════════
+//  OVERVIEW TAB
+// ═══════════════════════════════════════
+function initOverview() {
+  renderFunnel('overview-funnel', true);
+  renderOverviewDropoffs();
+  renderOverviewTrend();
+  renderOverviewSeg();
+}
+
+function renderOverviewDropoffs() {
+  const { steps, values } = FUNNEL_DATA;
+  const colors = ['#6366f1','#8b5cf6','#06b6d4','#10b981','#f59e0b'];
+  let html = '';
+  for (let i = 1; i < steps.length; i++) {
+    const drop = (100 - values[i] / values[i - 1] * 100).toFixed(1);
+    html += `<div class="dropoff-row">
+      <div class="dropoff-step-name">${steps[i - 1]} → ${steps[i]}</div>
+      <div class="dropoff-bar-wrap"><div class="dropoff-bar" style="width:${drop}%;background:${colors[i-1]}"></div></div>
+      <div class="dropoff-pct">−${drop}%</div>
+    </div>`;
+  }
+  document.getElementById('overview-dropoffs').innerHTML = html;
+}
+
+function renderOverviewTrend() {
+  const d = TREND_DATA;
+  mkChart('overviewTrendChart', {
+    type: 'line',
+    data: {
+      labels: d.labels,
+      datasets: [{
+        label: 'Conv. Rate %',
+        data: d.rate,
+        borderColor: '#6366f1',
+        backgroundColor: 'rgba(99,102,241,0.12)',
+        fill: true,
+        tension: 0.4,
+        pointRadius: 0,
+        pointHoverRadius: 4,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false }, tooltip: { mode: 'index', intersect: false } },
+      scales: {
+        x: { ...baseScales.x, ticks: { ...baseScales.x.ticks, maxTicksLimit: 7 } },
+        y: { ...baseScales.y, ticks: { ...baseScales.y.ticks, callback: v => v + '%' } }
+      }
+    }
+  });
+}
+
+function renderOverviewSeg() {
+  const d = SEG_DATA.device;
+  mkChart('overviewSegChart', {
+    type: 'bar',
+    data: {
+      labels: d.labels,
+      datasets: [{
+        label: 'Conv. Rate %',
+        data: d.rates,
+        backgroundColor: ['#6366f1','#8b5cf6','#06b6d4'],
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: baseScales.x,
+        y: { ...baseScales.y, ticks: { ...baseScales.y.ticks, callback: v => v + '%' } }
+      }
+    }
+  });
+}
+
+// ═══════════════════════════════════════
+//  FUNNEL TAB
+// ═══════════════════════════════════════
+function initFunnel() {
+  renderFunnel('main-funnel-wrap', false);
+  renderStepSummary();
+  renderDropoffBar();
+}
+
+function updateFunnelMode(val) {
+  funnelMode = val;
+  renderFunnel('main-funnel-wrap', false);
+}
+
+function renderStepSummary() {
+  const { steps, values } = FUNNEL_DATA;
+  let html = '<table class="seg-table"><thead><tr><th>Step</th><th>Users</th><th>Step %</th><th>Status</th></tr></thead><tbody>';
+  steps.forEach((s, i) => {
+    const sp = i === 0 ? 100 : (values[i] / values[i - 1] * 100).toFixed(1);
+    const badge = sp >= 60 ? 'badge-green' : sp >= 40 ? 'badge-yellow' : 'badge-red';
+    const label = sp >= 60 ? 'Good' : sp >= 40 ? 'Fair' : 'Poor';
+    html += `<tr>
+      <td style="font-weight:600;font-size:12px">${s}</td>
+      <td>${values[i].toLocaleString()}</td>
+      <td><strong>${sp}%</strong></td>
+      <td><span class="badge ${badge}">${label}</span></td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  document.getElementById('step-summary-panel').innerHTML = html;
+}
+
+function renderDropoffBar() {
+  const { steps, values, colors } = FUNNEL_DATA;
+  const labels = [];
+  const drops = [];
+  const bgs = [];
+  for (let i = 1; i < steps.length; i++) {
+    labels.push(`${steps[i-1].split(' ').pop()} → ${steps[i].split(' ').pop()}`);
+    drops.push(+(100 - values[i] / values[i-1] * 100).toFixed(1));
+    bgs.push(colors[i]);
+  }
+
+  mkChart('dropoffBarChart', {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{ label: 'Drop-off %', data: drops, backgroundColor: bgs, borderRadius: 6 }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: { label: ctx => ` Drop-off: ${ctx.parsed.y}%` }
+        }
+      },
+      scales: {
+        x: baseScales.x,
+        y: { ...baseScales.y, ticks: { ...baseScales.y.ticks, callback: v => v + '%' } }
+      }
+    }
+  });
+}
+
+// ═══════════════════════════════════════
+//  SEGMENTS TAB
+// ═══════════════════════════════════════
+function setSegmentGroup(group, el) {
+  document.querySelectorAll('#tab-segments .filter-chip').forEach(c => c.classList.remove('active'));
+  el.classList.add('active');
+  currentSegGroup = group;
+  initSegments();
+}
+
+function initSegments() {
+  const d = SEG_DATA[currentSegGroup];
+  const groupLabel = currentSegGroup.charAt(0).toUpperCase() + currentSegGroup.slice(1);
+  const el = document.getElementById('seg-panel-title');
+  if (el) el.textContent = `${groupLabel} Breakdown`;
+  const el2 = document.getElementById('seg-table-title');
+  if (el2) el2.textContent = `${groupLabel} Segment Comparison`;
+
+  const palette = ['#6366f1','#8b5cf6','#06b6d4','#10b981','#f59e0b','#ef4444'];
+
+  mkChart('segmentBarChart', {
+    type: 'bar',
+    data: {
+      labels: d.labels,
+      datasets: [
+        { label: 'Visitors', data: d.visitors, backgroundColor: palette.map(c => c+'44'), borderColor: palette, borderWidth: 1.5, borderRadius: 4, yAxisID: 'y' },
+        { label: 'Conv. Rate %', data: d.rates, backgroundColor: palette, borderRadius: 4, yAxisID: 'y1' },
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: '#8892aa', font: { size: 11 } } } },
+      scales: {
+        x: baseScales.x,
+        y: { ...baseScales.y, position: 'left', ticks: { ...baseScales.y.ticks, callback: v => v >= 1000 ? (v/1000).toFixed(0)+'k' : v } },
+        y1: { ...baseScales.y, position: 'right', grid: { drawOnChartArea: false }, ticks: { ...baseScales.y.ticks, callback: v => v + '%' } }
+      }
+    }
+  });
+
+  mkChart('segmentDonut', {
+    type: 'doughnut',
+    data: {
+      labels: d.labels,
+      datasets: [{ data: d.conversions, backgroundColor: palette, borderWidth: 0, hoverOffset: 6 }]
+    },
+    options: {
+      responsive: true,
+      cutout: '65%',
+      plugins: {
+        legend: { position: 'right', labels: { color: '#8892aa', font: { size: 11 }, padding: 12 } },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${ctx.parsed.toLocaleString()} conv.` } }
+      }
+    }
+  });
+
+  renderSegmentTable(d, palette);
+}
+
+function renderSegmentTable(d, palette) {
+  const maxRate = Math.max(...d.rates);
+  let html = `<table class="seg-table">
+    <thead><tr>
+      <th>Segment</th><th>Visitors</th><th>Conversions</th>
+      <th>Conv. Rate</th><th>vs Avg</th><th>Performance</th>
+    </tr></thead><tbody>`;
+  const avgRate = d.rates.reduce((a, b) => a + b, 0) / d.rates.length;
+  d.labels.forEach((lbl, i) => {
+    const diff = (d.rates[i] - avgRate).toFixed(2);
+    const diffClass = diff >= 0 ? 'badge-green' : 'badge-red';
+    const pct = (d.rates[i] / maxRate * 100).toFixed(0);
+    html += `<tr>
+      <td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${palette[i]};margin-right:8px"></span>${lbl}</td>
+      <td>${d.visitors[i].toLocaleString()}</td>
+      <td>${d.conversions[i].toLocaleString()}</td>
+      <td><strong>${d.rates[i]}%</strong></td>
+      <td><span class="badge ${diffClass}">${diff >= 0 ? '+' : ''}${diff}pp</span></td>
+      <td style="min-width:120px">
+        <div class="mini-bar-wrap"><div class="mini-bar" style="width:${pct}%;background:${palette[i]}"></div></div>
+      </td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  document.getElementById('segment-table-wrap').innerHTML = html;
+}
+
+// ═══════════════════════════════════════
+//  TRENDS TAB
+// ═══════════════════════════════════════
+function initTrends() {
+  const d = TREND_DATA;
+
+  mkChart('trendLineChart', {
+    type: 'line',
+    data: {
+      labels: d.labels,
+      datasets: [
+        {
+          label: 'Conv. Rate %', data: d.rate,
+          borderColor: '#6366f1', backgroundColor: 'rgba(99,102,241,0.1)',
+          fill: true, tension: 0.4, pointRadius: 2, yAxisID: 'y',
+        },
+        {
+          label: 'Conversions', data: d.conversions,
+          borderColor: '#10b981', backgroundColor: 'transparent',
+          tension: 0.4, pointRadius: 0, borderDash: [4, 3], yAxisID: 'y1',
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { labels: { color: '#8892aa', font: { size: 11 } } } },
+      scales: {
+        x: { ...baseScales.x, ticks: { ...baseScales.x.ticks, maxTicksLimit: 10 } },
+        y: { ...baseScales.y, position: 'left', ticks: { ...baseScales.y.ticks, callback: v => v + '%' } },
+        y1: { ...baseScales.y, position: 'right', grid: { drawOnChartArea: false }, ticks: { ...baseScales.y.ticks } }
+      }
+    }
+  });
+
+  // Step stacked area
+  const stepColors = ['#6366f1','#8b5cf6','#06b6d4','#10b981','#f59e0b','#ef4444'];
+  const stepPcts = FUNNEL_DATA.steps.map((s, i) => {
+    return d.visitors.map(v => +((FUNNEL_DATA.values[i] / FUNNEL_DATA.values[0] * 100) + (Math.random()-0.5)*3).toFixed(1));
+  });
+
+  mkChart('trendStackChart', {
+    type: 'line',
+    data: {
+      labels: d.labels,
+      datasets: FUNNEL_DATA.steps.slice(1).map((s, i) => ({
+        label: s,
+        data: stepPcts[i + 1],
+        borderColor: stepColors[i + 1],
+        backgroundColor: stepColors[i + 1] + '22',
+        fill: true, tension: 0.4, pointRadius: 0,
+      }))
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: '#8892aa', font: { size: 10 }, boxWidth: 10 } } },
+      scales: {
+        x: { ...baseScales.x, ticks: { ...baseScales.x.ticks, maxTicksLimit: 6 } },
+        y: { ...baseScales.y, ticks: { ...baseScales.y.ticks, callback: v => v + '%' } }
+      }
+    }
+  });
+
+  // Scatter
+  const scatterPts = d.visitors.map((v, i) => ({ x: v, y: d.rate[i] }));
+  mkChart('trendScatterChart', {
+    type: 'scatter',
+    data: {
+      datasets: [{
+        label: 'Daily',
+        data: scatterPts,
+        backgroundColor: '#6366f188',
+        pointRadius: 5,
+        pointHoverRadius: 7,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ...baseScales.x, title: { display: true, text: 'Visitors', color: '#8892aa', font: { size: 11 } } },
+        y: { ...baseScales.y, ticks: { ...baseScales.y.ticks, callback: v => v + '%' } }
+      }
+    }
+  });
+}
+
+function setGranularity(g, el) {
+  document.querySelectorAll('#tab-trends .filter-chip').forEach(c => {
+    if (['Daily','Weekly','Monthly'].includes(c.textContent)) c.classList.remove('active');
+  });
+  el.classList.add('active');
+}
+
+function toggleMetric(m, el) { el.classList.toggle('active'); }
+
+// ═══════════════════════════════════════
+//  COHORTS TAB
+// ═══════════════════════════════════════
+function initCohorts() {
+  renderHeatmap();
+  renderCohortBar();
+  renderCohortTime();
+}
+
+function setCohortType(t, el) {
+  document.querySelectorAll('#tab-cohorts .filter-chip').forEach(c => c.classList.remove('active'));
+  el.classList.add('active');
+  cohortType = t;
+  renderHeatmap();
+}
+
+function heatColor(val) {
+  // 100 → blue/indigo, 50 → yellow, 0 → dark
+  if (val >= 80) return `rgba(99,102,241,${0.3 + val/100*0.7})`;
+  if (val >= 50) return `rgba(139,92,246,${0.3 + val/100*0.6})`;
+  if (val >= 30) return `rgba(245,158,11,${0.4 + val/100*0.4})`;
+  return `rgba(239,68,68,${0.3 + val/100*0.4})`;
+}
+
+function renderHeatmap() {
+  const { rows } = COHORT_DATA;
+  const maxCols = rows[rows.length - 1].values.length;
+  let html = '<table class="heatmap-table"><thead><tr><th>Cohort</th><th>Size</th>';
+  for (let c = 0; c < maxCols; c++) html += `<th>${cohortType === 'week' ? 'Wk ' : 'Mo '}${c}</th>`;
+  html += '</tr></thead><tbody>';
+  rows.forEach(row => {
+    html += `<tr><td style="text-align:left;font-weight:600">${row.label}</td><td style="color:var(--text-muted)">${row.size.toLocaleString()}</td>`;
+    for (let c = 0; c < maxCols; c++) {
+      if (c < row.values.length) {
+        const v = row.values[c];
+        html += `<td class="heatmap-cell" style="background:${heatColor(v)};color:#fff;font-weight:600">${v}%</td>`;
+      } else {
+        html += `<td style="background:var(--surface2);color:var(--text-muted)">—</td>`;
+      }
+    }
+    html += '</tr>';
+  });
+  html += '</tbody></table>';
+  document.getElementById('heatmap-container').innerHTML = html;
+}
+
+function renderCohortBar() {
+  const { rows } = COHORT_DATA;
+  const convRates = rows.map(r => r.values[r.values.length - 1]);
+  mkChart('cohortBarChart', {
+    type: 'bar',
+    data: {
+      labels: rows.map(r => r.label),
+      datasets: [{
+        label: 'Final Conv. Rate %',
+        data: convRates,
+        backgroundColor: rows.map((_, i) => `hsl(${220 + i * 18}, 70%, 60%)`),
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: baseScales.x,
+        y: { ...baseScales.y, ticks: { ...baseScales.y.ticks, callback: v => v + '%' } }
+      }
+    }
+  });
+}
+
+function renderCohortTime() {
+  const bins = ['< 1 hr','1–4 hr','4–12 hr','12–24 hr','1–3 days','3–7 days','7+ days'];
+  const vals = [4, 12, 19, 22, 26, 13, 4];
+  mkChart('cohortTimeChart', {
+    type: 'bar',
+    data: {
+      labels: bins,
+      datasets: [{
+        label: '% of Conversions',
+        data: vals,
+        backgroundColor: '#06b6d4aa',
+        borderColor: '#06b6d4',
+        borderWidth: 1,
+        borderRadius: 5,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ...baseScales.x, ticks: { ...baseScales.x.ticks, font: { size: 10 } } },
+        y: { ...baseScales.y, ticks: { ...baseScales.y.ticks, callback: v => v + '%' } }
+      }
+    }
+  });
+}
+
+// ═══════════════════════════════════════
+//  CONFIG / FUNNEL BUILDER
+// ═══════════════════════════════════════
+function renderConfigPage() {
+  renderStepList();
+  renderConfigPreview();
+}
+
+function renderStepList() {
+  const list = document.getElementById('step-list');
+  if (!list) return;
+  const colors = ['#6366f1','#8b5cf6','#06b6d4','#10b981','#f59e0b','#ef4444'];
+  list.innerHTML = configSteps.map((s, i) => `
+    <div class="step-config-item" draggable="true" data-idx="${i}"
+      ondragstart="dragStart(event,${i})" ondragover="dragOver(event)" ondrop="dropStep(event,${i})">
+      <span class="step-drag-handle">⠿</span>
+      <div class="step-config-num" style="background:${colors[i % colors.length]}">${i + 1}</div>
+      <input class="step-config-input" value="${s}" onchange="configSteps[${i}]=this.value;renderConfigPreview()" />
+      <button class="step-remove-btn" onclick="removeStep(${i})">✕</button>
+    </div>`).join('');
+}
+
+function addStep() {
+  configSteps.push(`Step ${configSteps.length + 1}`);
+  renderStepList();
+  renderConfigPreview();
+}
+
+function removeStep(i) {
+  if (configSteps.length <= 2) return alert('Funnels need at least 2 steps.');
+  configSteps.splice(i, 1);
+  renderStepList();
+  renderConfigPreview();
+}
+
+let dragIdx = null;
+function dragStart(e, i) { dragIdx = i; }
+function dragOver(e) { e.preventDefault(); }
+function dropStep(e, targetIdx) {
+  e.preventDefault();
+  if (dragIdx === null || dragIdx === targetIdx) return;
+  const moved = configSteps.splice(dragIdx, 1)[0];
+  configSteps.splice(targetIdx, 0, moved);
+  dragIdx = null;
+  renderStepList();
+  renderConfigPreview();
+}
+
+function renderConfigPreview() {
+  const el = document.getElementById('config-preview');
+  if (!el) return;
+  const colors = ['#6366f1','#8b5cf6','#06b6d4','#10b981','#f59e0b','#ef4444'];
+  const fakeVals = configSteps.map((_, i) => Math.round(10000 * Math.pow(0.68, i)));
+  let html = '<div class="funnel-wrap">';
+  configSteps.forEach((s, i) => {
+    const pct = (fakeVals[i] / fakeVals[0] * 100).toFixed(0);
+    if (i > 0) {
+      const drop = (100 - fakeVals[i] / fakeVals[i-1] * 100).toFixed(0);
+      html += `<div style="display:flex;justify-content:center;padding:2px 0"><div class="funnel-connector" data-drop="−${drop}%"></div></div>`;
+    }
+    html += `<div class="funnel-step">
+      <div class="funnel-bar-row">
+        <span class="funnel-step-label" style="font-size:11px;min-width:90px">${s}</span>
+        <div class="funnel-bar-outer">
+          <div class="funnel-bar" style="width:${Math.max(20,pct)}%;background:${colors[i%colors.length]};height:32px;font-size:11px">
+            ${fakeVals[i].toLocaleString()}
+          </div>
+        </div>
+        <span class="funnel-step-meta" style="font-size:11px">${pct}%</span>
+      </div>
+    </div>`;
+  });
+  html += '</div>';
+  el.innerHTML = html;
+}
+
+function resetConfig() {
+  configSteps = [...STEP_LABELS_DEFAULT];
+  renderConfigPage();
+}
+
+function saveConfig() {
+  showToast('Funnel saved successfully!');
+}
+
+// ═══════════════════════════════════════
+//  MISC UI
+// ═══════════════════════════════════════
+let datePickerOpen = false;
+function toggleDatePicker() {
+  datePickerOpen = !datePickerOpen;
+  document.getElementById('date-dropdown').style.display = datePickerOpen ? 'block' : 'none';
+}
+
+function setDateRange(r) {
+  document.getElementById('date-label').textContent = r;
+  datePickerOpen = false;
+  document.getElementById('date-dropdown').style.display = 'none';
+  showToast(`Date range set to: ${r}`);
+}
+
+document.addEventListener('click', e => {
+  if (datePickerOpen && !e.target.closest('#date-dropdown') && !e.target.closest('.date-range-btn')) {
+    datePickerOpen = false;
+    document.getElementById('date-dropdown').style.display = 'none';
+  }
+});
+
+function toggleChip(el, group) {
+  const chips = el.closest('.filter-bar').querySelectorAll('.filter-chip');
+  chips.forEach(c => c.classList.remove('active'));
+  el.classList.add('active');
+}
+
+function openExportModal() { document.getElementById('export-modal').classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+function simulateExport() {
+  closeModal('export-modal');
+  showToast('Export started – you will receive a download link shortly.');
+}
+
+function exportSegmentCSV() {
+  const d = SEG_DATA[currentSegGroup];
+  const rows = [['Segment','Visitors','Conversions','Rate (%)']];
+  d.labels.forEach((l, i) => rows.push([l, d.visitors[i], d.conversions[i], d.rates[i]]));
+  const csv = rows.map(r => r.join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+  a.download = `segments_${currentSegGroup}.csv`;
+  a.click();
+}
+
+// Toast
+function showToast(msg) {
+  const t = document.createElement('div');
+  t.style.cssText = `position:fixed;bottom:24px;right:24px;background:var(--surface3);border:1px solid var(--border);
+    color:var(--text);padding:12px 20px;border-radius:var(--radius-sm);font-size:13px;font-weight:600;
+    z-index:9999;box-shadow:var(--shadow);animation:slideIn .25s ease`;
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3200);
+}
+
+// ═══════════════════════════════════════
+//  TAB INIT ROUTER
+// ═══════════════════════════════════════
+const tabInited = {};
+function initTab(id) {
+  if (tabInited[id]) return;
+  tabInited[id] = true;
+  if (id === 'overview') initOverview();
+  else if (id === 'funnel') initFunnel();
+  else if (id === 'segments') initSegments();
+  else if (id === 'trends') initTrends();
+  else if (id === 'cohorts') initCohorts();
+}
+
+// ═══════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════
+document.addEventListener('DOMContentLoaded', () => {
+  initTab('overview');
+  // Close modal on overlay click
+  document.getElementById('export-modal').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeModal('export-modal');
+  });
+});
+
+// Slide-in keyframe
+const style = document.createElement('style');
+style.textContent = `@keyframes slideIn { from { transform: translateY(20px); opacity:0 } to { transform:translateY(0); opacity:1 } }`;
+document.head.appendChild(style);
+</script>
+</body>
+</html>

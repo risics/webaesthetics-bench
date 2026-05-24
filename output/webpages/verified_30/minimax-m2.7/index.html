@@ -1,0 +1,2487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VastAPI Buyer - GPU Resource Management</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-primary: #0a0a0f;
+            --bg-secondary: #12121a;
+            --bg-tertiary: #1a1a24;
+            --accent-primary: #00d4ff;
+            --accent-secondary: #7c3aed;
+            --accent-success: #10b981;
+            --accent-warning: #f59e0b;
+            --accent-danger: #ef4444;
+            --text-primary: #f0f0f5;
+            --text-secondary: #8888a0;
+            --text-muted: #55556a;
+            --border: #2a2a3a;
+            --glow: 0 0 20px rgba(0, 212, 255, 0.3);
+            --shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+            --radius: 8px;
+            --radius-sm: 6px;
+            --radius-xs: 4px;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .app {
+            display: flex;
+            min-height: 100vh;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            width: 220px;
+            background: var(--bg-secondary);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            position: fixed;
+            height: 100vh;
+            z-index: 100;
+            transition: transform 0.3s ease;
+        }
+
+        .sidebar.collapsed {
+            transform: translateX(-220px);
+        }
+
+        .logo {
+            padding: 24px 20px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo-icon {
+            width: 36px;
+            height: 36px;
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            border-radius: var(--radius-sm);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 18px;
+            box-shadow: var(--glow);
+        }
+
+        .logo-text {
+            font-weight: 700;
+            font-size: 16px;
+            letter-spacing: -0.5px;
+        }
+
+        .logo-text span {
+            color: var(--accent-primary);
+        }
+
+        .nav {
+            flex: 1;
+            padding: 16px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .nav-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 16px;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            transition: all 0.2s ease;
+            color: var(--text-secondary);
+            border-left: 3px solid transparent;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .nav-item:hover {
+            background: var(--bg-tertiary);
+            color: var(--text-primary);
+        }
+
+        .nav-item.active {
+            background: rgba(0, 212, 255, 0.1);
+            color: var(--accent-primary);
+            border-left-color: var(--accent-primary);
+        }
+
+        .nav-icon {
+            width: 20px;
+            height: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .sidebar-toggle {
+            padding: 16px;
+            border-top: 1px solid var(--border);
+        }
+
+        .toggle-btn {
+            width: 100%;
+            padding: 10px;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            color: var(--text-secondary);
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .toggle-btn:hover {
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+        }
+
+        /* Main Content */
+        .main {
+            flex: 1;
+            margin-left: 220px;
+            transition: margin-left 0.3s ease;
+        }
+
+        .main.expanded {
+            margin-left: 0;
+        }
+
+        .header {
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            padding: 16px 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 50;
+        }
+
+        .header-title {
+            font-size: 20px;
+            font-weight: 600;
+        }
+
+        .header-search {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .search-input {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 8px 16px;
+            width: 300px;
+            color: var(--text-primary);
+            font-size: 14px;
+            outline: none;
+            transition: all 0.2s ease;
+        }
+
+        .search-input:focus {
+            border-color: var(--accent-primary);
+            box-shadow: var(--glow);
+        }
+
+        .search-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .header-btn {
+            padding: 8px 16px;
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            border: none;
+            border-radius: var(--radius-sm);
+            color: #fff;
+            font-weight: 600;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .header-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: var(--glow);
+        }
+
+        .content {
+            padding: 32px;
+        }
+
+        /* Tab Content */
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        /* Dashboard */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 24px;
+            margin-bottom: 32px;
+        }
+
+        .stat-card {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 24px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .stat-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+        }
+
+        .stat-label {
+            font-size: 13px;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .stat-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 32px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .stat-change {
+            font-size: 12px;
+            margin-top: 8px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .stat-change.up {
+            color: var(--accent-success);
+        }
+
+        .stat-change.down {
+            color: var(--accent-danger);
+        }
+
+        .stat-chart {
+            height: 40px;
+            margin-top: 16px;
+            display: flex;
+            align-items: flex-end;
+            gap: 2px;
+        }
+
+        .chart-bar {
+            flex: 1;
+            background: var(--accent-primary);
+            opacity: 0.3;
+            border-radius: 2px;
+            transition: opacity 0.2s;
+        }
+
+        .chart-bar:hover {
+            opacity: 0.6;
+        }
+
+        .chart-bar:last-child {
+            opacity: 0.8;
+        }
+
+        /* Quick Actions */
+        .quick-actions {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+            margin-bottom: 32px;
+        }
+
+        .quick-action {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .quick-action:hover {
+            border-color: var(--accent-primary);
+            transform: translateY(-2px);
+            box-shadow: var(--shadow);
+        }
+
+        .quick-action-icon {
+            width: 48px;
+            height: 48px;
+            background: var(--bg-tertiary);
+            border-radius: var(--radius-sm);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--accent-primary);
+            font-size: 20px;
+        }
+
+        .quick-action-text h4 {
+            font-size: 15px;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .quick-action-text p {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        /* Activity Feed */
+        .activity-card {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 24px;
+        }
+
+        .activity-header {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .activity-list {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .activity-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 12px;
+            background: var(--bg-tertiary);
+            border-radius: var(--radius-sm);
+        }
+
+        .activity-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-top: 6px;
+            flex-shrink: 0;
+        }
+
+        .activity-dot.running { background: var(--accent-success); box-shadow: 0 0 8px var(--accent-success); }
+        .activity-dot.stopped { background: var(--text-muted); }
+        .activity-dot.error { background: var(--accent-danger); }
+
+        .activity-content {
+            flex: 1;
+        }
+
+        .activity-title {
+            font-size: 13px;
+            font-weight: 500;
+            margin-bottom: 4px;
+        }
+
+        .activity-time {
+            font-size: 11px;
+            color: var(--text-muted);
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Marketplace */
+        .marketplace-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 24px;
+        }
+
+        .filter-bar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .filter-chip {
+            padding: 6px 14px;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            font-size: 12px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .filter-chip:hover, .filter-chip.active {
+            background: rgba(0, 212, 255, 0.1);
+            border-color: var(--accent-primary);
+            color: var(--accent-primary);
+        }
+
+        .filter-chip .count {
+            background: var(--bg-tertiary);
+            padding: 2px 6px;
+            border-radius: 10px;
+            font-size: 10px;
+        }
+
+        .sort-select {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 8px 12px;
+            color: var(--text-primary);
+            font-size: 13px;
+            cursor: pointer;
+            outline: none;
+        }
+
+        .view-toggle {
+            display: flex;
+            gap: 4px;
+            background: var(--bg-secondary);
+            padding: 4px;
+            border-radius: var(--radius-sm);
+        }
+
+        .view-btn {
+            padding: 6px 10px;
+            background: transparent;
+            border: none;
+            border-radius: var(--radius-xs);
+            color: var(--text-muted);
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .view-btn.active {
+            background: var(--accent-primary);
+            color: #fff;
+        }
+
+        /* GPU Cards Grid */
+        .gpu-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 24px;
+        }
+
+        .gpu-card {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 24px;
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+
+        .gpu-card:hover {
+            transform: translateY(-4px);
+            border-color: var(--accent-primary);
+            box-shadow: var(--shadow), var(--glow);
+        }
+
+        .gpu-card-header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            margin-bottom: 16px;
+        }
+
+        .gpu-provider {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .provider-avatar {
+            width: 36px;
+            height: 36px;
+            background: var(--bg-tertiary);
+            border-radius: var(--radius-sm);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            font-size: 14px;
+            color: var(--accent-primary);
+        }
+
+        .provider-info h4 {
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .provider-info span {
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .gpu-rating {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 12px;
+            color: var(--accent-warning);
+        }
+
+        .gpu-name {
+            font-size: 20px;
+            font-weight: 700;
+            margin-bottom: 16px;
+            background: linear-gradient(135deg, var(--text-primary), var(--accent-primary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .gpu-specs {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .spec-item {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .spec-label {
+            font-size: 10px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .spec-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .gpu-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-top: 16px;
+            border-top: 1px solid var(--border);
+        }
+
+        .gpu-price {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .gpu-price .amount {
+            font-size: 22px;
+            font-weight: 700;
+            color: var(--accent-success);
+        }
+
+        .gpu-price .unit {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .deploy-btn {
+            padding: 10px 20px;
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            border: none;
+            border-radius: var(--radius-sm);
+            color: #fff;
+            font-weight: 600;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .deploy-btn:hover {
+            transform: scale(1.05);
+            box-shadow: var(--glow);
+        }
+
+        /* Instances Table */
+        .instances-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 24px;
+        }
+
+        .instances-table {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            overflow: hidden;
+        }
+
+        .table-header {
+            display: grid;
+            grid-template-columns: 2fr 1.5fr 1fr 1.5fr 1fr 1fr 1.5fr;
+            padding: 16px 20px;
+            background: var(--bg-tertiary);
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .table-row {
+            display: grid;
+            grid-template-columns: 2fr 1.5fr 1fr 1.5fr 1fr 1fr 1.5fr;
+            padding: 16px 20px;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+            transition: background 0.2s ease;
+        }
+
+        .table-row:last-child {
+            border-bottom: none;
+        }
+
+        .table-row:hover {
+            background: var(--bg-tertiary);
+        }
+
+        .instance-name {
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .instance-name span {
+            display: block;
+            font-size: 11px;
+            color: var(--text-muted);
+            font-weight: 400;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .status-badge.running {
+            background: rgba(16, 185, 129, 0.15);
+            color: var(--accent-success);
+        }
+
+        .status-badge.stopped {
+            background: rgba(136, 136, 160, 0.15);
+            color: var(--text-secondary);
+        }
+
+        .status-badge.error {
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--accent-danger);
+        }
+
+        .status-badge.starting {
+            background: rgba(245, 158, 11, 0.15);
+            color: var(--accent-warning);
+        }
+
+        .status-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: currentColor;
+        }
+
+        .status-badge.running .status-dot {
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        .price-cell {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 13px;
+        }
+
+        .uptime-cell {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .action-btns {
+            display: flex;
+            gap: 8px;
+        }
+
+        .action-btn {
+            width: 32px;
+            height: 32px;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-xs);
+            color: var(--text-secondary);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+            font-size: 12px;
+        }
+
+        .action-btn:hover {
+            background: var(--accent-primary);
+            color: #fff;
+            border-color: var(--accent-primary);
+        }
+
+        .action-btn.danger:hover {
+            background: var(--accent-danger);
+            border-color: var(--accent-danger);
+        }
+
+        /* Logs Panel */
+        .logs-container {
+            display: flex;
+            flex-direction: column;
+            height: calc(100vh - 180px);
+        }
+
+        .logs-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 16px 20px;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius) var(--radius) 0 0;
+        }
+
+        .logs-select {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 8px 14px;
+            color: var(--text-primary);
+            font-size: 13px;
+            cursor: pointer;
+            outline: none;
+            min-width: 200px;
+        }
+
+        .logs-controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .log-level-filters {
+            display: flex;
+            gap: 4px;
+        }
+
+        .level-btn {
+            padding: 6px 12px;
+            background: transparent;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-xs);
+            color: var(--text-secondary);
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .level-btn:hover, .level-btn.active {
+            background: var(--bg-tertiary);
+            color: var(--text-primary);
+        }
+
+        .level-btn.active.info { color: var(--accent-primary); border-color: var(--accent-primary); }
+        .level-btn.active.warn { color: var(--accent-warning); border-color: var(--accent-warning); }
+        .level-btn.active.error { color: var(--accent-danger); border-color: var(--accent-danger); }
+
+        .logs-display {
+            flex: 1;
+            background: #0d0d12;
+            border: 1px solid var(--border);
+            border-top: none;
+            border-radius: 0 0 var(--radius) var(--radius);
+            padding: 20px;
+            overflow-y: auto;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+
+        .log-line {
+            display: flex;
+            gap: 12px;
+            padding: 2px 0;
+        }
+
+        .log-time {
+            color: var(--text-muted);
+            flex-shrink: 0;
+        }
+
+        .log-level {
+            flex-shrink: 0;
+            width: 50px;
+            font-weight: 600;
+        }
+
+        .log-level.INFO { color: var(--accent-primary); }
+        .log-level.WARN { color: var(--accent-warning); }
+        .log-level.ERROR { color: var(--accent-danger); }
+
+        .log-message {
+            color: var(--text-secondary);
+            word-break: break-all;
+        }
+
+        .log-message .highlight {
+            color: var(--accent-success);
+        }
+
+        .log-search {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .log-search input {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-xs);
+            padding: 6px 10px;
+            color: var(--text-primary);
+            font-size: 12px;
+            width: 160px;
+            outline: none;
+        }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(4px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+
+        .modal-overlay.active {
+            display: flex;
+        }
+
+        .modal {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            width: 90%;
+            max-width: 800px;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-shadow: var(--shadow), 0 0 60px rgba(0, 212, 255, 0.1);
+        }
+
+        .modal-header {
+            padding: 24px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .modal-title {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .modal-close {
+            width: 32px;
+            height: 32px;
+            background: var(--bg-tertiary);
+            border: none;
+            border-radius: var(--radius-xs);
+            color: var(--text-secondary);
+            cursor: pointer;
+            font-size: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+        }
+
+        .modal-close:hover {
+            background: var(--accent-danger);
+            color: #fff;
+        }
+
+        .modal-body {
+            padding: 24px;
+        }
+
+        /* Wizard Steps */
+        .wizard-steps {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+            margin-bottom: 32px;
+        }
+
+        .wizard-step {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            background: var(--bg-tertiary);
+            border-radius: 20px;
+            font-size: 13px;
+            color: var(--text-muted);
+            transition: all 0.2s ease;
+        }
+
+        .wizard-step.active {
+            background: rgba(0, 212, 255, 0.15);
+            color: var(--accent-primary);
+        }
+
+        .wizard-step.completed {
+            background: rgba(16, 185, 129, 0.15);
+            color: var(--accent-success);
+        }
+
+        .step-number {
+            width: 20px;
+            height: 20px;
+            background: var(--border);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .wizard-step.active .step-number {
+            background: var(--accent-primary);
+            color: #fff;
+        }
+
+        .wizard-step.completed .step-number {
+            background: var(--accent-success);
+            color: #fff;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-label {
+            display: block;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+        }
+
+        .form-input {
+            width: 100%;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 12px 16px;
+            color: var(--text-primary);
+            font-size: 14px;
+            outline: none;
+            transition: all 0.2s ease;
+        }
+
+        .form-input:focus {
+            border-color: var(--accent-primary);
+            box-shadow: var(--glow);
+        }
+
+        .form-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+        }
+
+        .form-select {
+            width: 100%;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 12px 16px;
+            color: var(--text-primary);
+            font-size: 14px;
+            cursor: pointer;
+            outline: none;
+        }
+
+        .form-select option {
+            background: var(--bg-secondary);
+        }
+
+        .modal-footer {
+            padding: 24px;
+            border-top: 1px solid var(--border);
+            display: flex;
+            justify-content: flex-end;
+            gap: 12px;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            border-radius: var(--radius-sm);
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            border: none;
+        }
+
+        .btn-secondary {
+            background: var(--bg-tertiary);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+        }
+
+        .btn-secondary:hover {
+            background: var(--border);
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            color: #fff;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--glow);
+        }
+
+        /* Summary Panel */
+        .summary-panel {
+            background: var(--bg-tertiary);
+            border-radius: var(--radius);
+            padding: 20px;
+            margin-top: 20px;
+        }
+
+        .summary-title {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            color: var(--text-secondary);
+        }
+
+        .summary-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid var(--border);
+            font-size: 13px;
+        }
+
+        .summary-item:last-child {
+            border-bottom: none;
+        }
+
+        .summary-label {
+            color: var(--text-secondary);
+        }
+
+        .summary-value {
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--text-primary);
+        }
+
+        .summary-total {
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 2px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            font-weight: 600;
+        }
+
+        .summary-total .amount {
+            font-size: 20px;
+            color: var(--accent-success);
+        }
+
+        /* Toast */
+        .toast-container {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            z-index: 2000;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .toast {
+            padding: 16px 20px;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            animation: slideIn 0.3s ease;
+            min-width: 300px;
+        }
+
+        @keyframes slideIn {
+            from {
+                transform: translateX(100%);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        .toast.success {
+            border-color: var(--accent-success);
+        }
+
+        .toast.error {
+            border-color: var(--accent-danger);
+        }
+
+        .toast-icon {
+            font-size: 18px;
+        }
+
+        .toast.success .toast-icon { color: var(--accent-success); }
+        .toast.error .toast-icon { color: var(--accent-danger); }
+
+        .toast-message {
+            font-size: 14px;
+        }
+
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: var(--text-secondary);
+        }
+
+        .empty-state-icon {
+            font-size: 48px;
+            margin-bottom: 16px;
+            opacity: 0.5;
+        }
+
+        .empty-state h3 {
+            font-size: 18px;
+            margin-bottom: 8px;
+            color: var(--text-primary);
+        }
+
+        .empty-state p {
+            font-size: 14px;
+            max-width: 400px;
+            margin: 0 auto;
+        }
+
+        /* Mobile */
+        @media (max-width: 768px) {
+            .sidebar {
+                transform: translateX(-220px);
+            }
+
+            .sidebar.open {
+                transform: translateX(0);
+            }
+
+            .main {
+                margin-left: 0;
+            }
+
+            .stats-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .header {
+                padding: 12px 16px;
+            }
+
+            .header-search {
+                display: none;
+            }
+
+            .content {
+                padding: 16px;
+            }
+
+            .table-header, .table-row {
+                grid-template-columns: 1fr 1fr 1fr;
+            }
+
+            .table-header > *:nth-child(4),
+            .table-header > *:nth-child(5),
+            .table-row > *:nth-child(4),
+            .table-row > *:nth-child(5) {
+                display: none;
+            }
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-primary);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--text-muted);
+        }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <!-- Sidebar -->
+        <aside class="sidebar" id="sidebar">
+            <div class="logo">
+                <div class="logo-icon">V</div>
+                <div class="logo-text">Vast<span>API</span></div>
+            </div>
+            <nav class="nav">
+                <div class="nav-item active" data-tab="dashboard">
+                    <span class="nav-icon">◉</span>
+                    <span>Dashboard</span>
+                </div>
+                <div class="nav-item" data-tab="marketplace">
+                    <span class="nav-icon">⊞</span>
+                    <span>Marketplace</span>
+                </div>
+                <div class="nav-item" data-tab="instances">
+                    <span class="nav-icon">▣</span>
+                    <span>Instances</span>
+                </div>
+                <div class="nav-item" data-tab="logs">
+                    <span class="nav-icon">≡</span>
+                    <span>Logs</span>
+                </div>
+            </nav>
+            <div class="sidebar-toggle">
+                <button class="toggle-btn" id="sidebarToggle">
+                    <span>◀</span> Collapse
+                </button>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main" id="main">
+            <header class="header">
+                <h1 class="header-title" id="pageTitle">Dashboard</h1>
+                <div class="header-search">
+                    <input type="text" class="search-input" placeholder="Search GPUs, instances..." id="globalSearch">
+                </div>
+                <div class="header-actions">
+                    <button class="header-btn" id="createInstanceBtn">
+                        <span>+</span> New Instance
+                    </button>
+                </div>
+            </header>
+
+            <div class="content">
+                <!-- Dashboard Tab -->
+                <div class="tab-content active" id="tab-dashboard">
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-label">Active Instances</div>
+                            <div class="stat-value" data-count="12">0</div>
+                            <div class="stat-change up">↑ 3 this week</div>
+                            <div class="stat-chart">
+                                <div class="chart-bar" style="height: 40%"></div>
+                                <div class="chart-bar" style="height: 60%"></div>
+                                <div class="chart-bar" style="height: 45%"></div>
+                                <div class="chart-bar" style="height: 80%"></div>
+                                <div class="chart-bar" style="height: 65%"></div>
+                                <div class="chart-bar" style="height: 90%"></div>
+                                <div class="chart-bar" style="height: 100%"></div>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">24h Spend</div>
+                            <div class="stat-value">$<span data-count="847.32">0</span></div>
+                            <div class="stat-change down">↓ 12% vs yesterday</div>
+                            <div class="stat-chart">
+                                <div class="chart-bar" style="height: 100%"></div>
+                                <div class="chart-bar" style="height: 85%"></div>
+                                <div class="chart-bar" style="height: 90%"></div>
+                                <div class="chart-bar" style="height: 70%"></div>
+                                <div class="chart-bar" style="height: 60%"></div>
+                                <div class="chart-bar" style="height: 75%"></div>
+                                <div class="chart-bar" style="height: 55%"></div>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">GPU Hours</div>
+                            <div class="stat-value" data-count="2847">0</div>
+                            <div class="stat-change up">↑ 156 today</div>
+                            <div class="stat-chart">
+                                <div class="chart-bar" style="height: 50%"></div>
+                                <div class="chart-bar" style="height: 70%"></div>
+                                <div class="chart-bar" style="height: 55%"></div>
+                                <div class="chart-bar" style="height: 85%"></div>
+                                <div class="chart-bar" style="height: 75%"></div>
+                                <div class="chart-bar" style="height: 95%"></div>
+                                <div class="chart-bar" style="height: 80%"></div>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Utilization</div>
+                            <div class="stat-value"><span data-count="87">0</span>%</div>
+                            <div class="stat-change up">↑ 5% optimization</div>
+                            <div class="stat-chart">
+                                <div class="chart-bar" style="height: 60%"></div>
+                                <div class="chart-bar" style="height: 65%"></div>
+                                <div class="chart-bar" style="height: 70%"></div>
+                                <div class="chart-bar" style="height: 75%"></div>
+                                <div class="chart-bar" style="height: 80%"></div>
+                                <div class="chart-bar" style="height: 85%"></div>
+                                <div class="chart-bar" style="height: 87%"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="quick-actions">
+                        <div class="quick-action" onclick="switchTab('marketplace')">
+                            <div class="quick-action-icon">⊞</div>
+                            <div class="quick-action-text">
+                                <h4>Browse Marketplace</h4>
+                                <p>Find and deploy new GPU instances</p>
+                            </div>
+                        </div>
+                        <div class="quick-action" onclick="openCreateModal()">
+                            <div class="quick-action-icon">▣</div>
+                            <div class="quick-action-text">
+                                <h4>Create Instance</h4>
+                                <p>Configure and launch a new instance</p>
+                            </div>
+                        </div>
+                        <div class="quick-action" onclick="switchTab('logs')">
+                            <div class="quick-action-icon">≡</div>
+                            <div class="quick-action-text">
+                                <h4>View Logs</h4>
+                                <p>Monitor runtime activity</p>
+                            </div>
+                        </div>
+                        <div class="quick-action" onclick="switchTab('instances')">
+                            <div class="quick-action-icon">⚙</div>
+                            <div class="quick-action-text">
+                                <h4>Manage Instances</h4>
+                                <p>Control running instances</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="activity-card">
+                        <div class="activity-header">
+                            <span>◉</span> Recent Activity
+                        </div>
+                        <div class="activity-list">
+                            <div class="activity-item">
+                                <div class="activity-dot running"></div>
+                                <div class="activity-content">
+                                    <div class="activity-title">Instance <strong>llm-finetune-01</strong> started successfully</div>
+                                    <div class="activity-time">2 minutes ago</div>
+                                </div>
+                            </div>
+                            <div class="activity-item">
+                                <div class="activity-dot stopped"></div>
+                                <div class="activity-content">
+                                    <div class="activity-title">Instance <strong>stable-diff-v2</strong> stopped by user</div>
+                                    <div class="activity-time">18 minutes ago</div>
+                                </div>
+                            </div>
+                            <div class="activity-item">
+                                <div class="activity-dot error"></div>
+                                <div class="activity-content">
+                                    <div class="activity-title">Instance <strong>video-render-03</strong> encountered error: OOM</div>
+                                    <div class="activity-time">1 hour ago</div>
+                                </div>
+                            </div>
+                            <div class="activity-item">
+                                <div class="activity-dot running"></div>
+                                <div class="activity-content">
+                                    <div class="activity-title">New GPU offer available: <strong>RTX 4090 ×8</strong> at $2.45/hr</div>
+                                    <div class="activity-time">2 hours ago</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Marketplace Tab -->
+                <div class="tab-content" id="tab-marketplace">
+                    <div class="marketplace-header">
+                        <div class="filter-bar">
+                            <input type="text" class="search-input" placeholder="Search GPUs..." id="gpuSearch" style="width: 250px;">
+                            <select class="sort-select" id="gpuSort">
+                                <option value="price-asc">Price: Low to High</option>
+                                <option value="price-desc">Price: High to Low</option>
+                                <option value="rating">Highest Rated</option>
+                                <option value="vram">Most VRAM</option>
+                            </select>
+                        </div>
+                        <div class="view-toggle">
+                            <button class="view-btn active" data-view="grid">▦</button>
+                            <button class="view-btn" data-view="list">☰</button>
+                        </div>
+                    </div>
+
+                    <div class="filter-bar" style="margin-bottom: 24px;">
+                        <div class="filter-chip active" data-filter="all">All <span class="count">48</span></div>
+                        <div class="filter-chip" data-filter="rtx4090">RTX 4090 <span class="count">12</span></div>
+                        <div class="filter-chip" data-filter="a100">A100 <span class="count">8</span></div>
+                        <div class="filter-chip" data-filter="h100">H100 <span class="count">4</span></div>
+                        <div class="filter-chip" data-filter="rtx3090">RTX 3090 <span class="count">15</span></div>
+                        <div class="filter-chip" data-filter="a6000">A6000 <span class="count">9</span></div>
+                    </div>
+
+                    <div class="gpu-grid" id="gpuGrid"></div>
+                </div>
+
+                <!-- Instances Tab -->
+                <div class="tab-content" id="tab-instances">
+                    <div class="instances-header">
+                        <h2>Running Instances</h2>
+                        <div class="header-actions">
+                            <button class="btn btn-secondary" onclick="stopAllInstances()">Stop All</button>
+                            <button class="btn btn-primary" onclick="openCreateModal()">+ New Instance</button>
+                        </div>
+                    </div>
+
+                    <div class="instances-table">
+                        <div class="table-header">
+                            <div>Name</div>
+                            <div>GPU</div>
+                            <div>Status</div>
+                            <div>IP Address</div>
+                            <div>Price/hr</div>
+                            <div>Uptime</div>
+                            <div>Actions</div>
+                        </div>
+                        <div id="instancesBody"></div>
+                    </div>
+                </div>
+
+                <!-- Logs Tab -->
+                <div class="tab-content" id="tab-logs">
+                    <div class="logs-container">
+                        <div class="logs-toolbar">
+                            <select class="logs-select" id="logInstanceSelect">
+                                <option value="">Select an instance...</option>
+                            </select>
+                            <div class="logs-controls">
+                                <div class="log-level-filters">
+                                    <button class="level-btn active" data-level="all">ALL</button>
+                                    <button class="level-btn info" data-level="INFO">INFO</button>
+                                    <button class="level-btn warn" data-level="WARN">WARN</button>
+                                    <button class="level-btn error" data-level="ERROR">ERROR</button>
+                                </div>
+                                <div class="log-search">
+                                    <input type="text" placeholder="Search logs..." id="logSearch">
+                                </div>
+                                <button class="action-btn" onclick="toggleAutoScroll()" title="Auto-scroll" id="autoScrollBtn">⬇</button>
+                                <button class="action-btn" onclick="downloadLogs()" title="Download">↓</button>
+                                <button class="action-btn" onclick="clearLogs()" title="Clear">✕</button>
+                            </div>
+                        </div>
+                        <div class="logs-display" id="logsDisplay">
+                            <div class="empty-state">
+                                <div class="empty-state-icon">≡</div>
+                                <h3>No Logs Yet</h3>
+                                <p>Select an instance to view its runtime logs</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Create Instance Modal -->
+    <div class="modal-overlay" id="createModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h2 class="modal-title">Create New Instance</h2>
+                <button class="modal-close" onclick="closeCreateModal()">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="wizard-steps">
+                    <div class="wizard-step active" data-step="1">
+                        <span class="step-number">1</span>
+                        <span>Select GPU</span>
+                    </div>
+                    <div class="wizard-step" data-step="2">
+                        <span class="step-number">2</span>
+                        <span>Configure</span>
+                    </div>
+                    <div class="wizard-step" data-step="3">
+                        <span class="step-number">3</span>
+                        <span>Launch</span>
+                    </div>
+                </div>
+
+                <!-- Step 1: Select GPU -->
+                <div class="wizard-content" id="wizard-step-1">
+                    <div class="form-group">
+                        <label class="form-label">GPU Type</label>
+                        <select class="form-select" id="gpuType">
+                            <option value="">Choose a GPU type...</option>
+                            <option value="rtx4090">NVIDIA RTX 4090 - $0.69/hr</option>
+                            <option value="a100">NVIDIA A100 80GB - $1.89/hr</option>
+                            <option value="h100">NVIDIA H100 80GB - $2.89/hr</option>
+                            <option value="rtx3090">NVIDIA RTX 3090 - $0.45/hr</option>
+                            <option value="a6000">NVIDIA RTX A6000 - $0.79/hr</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Number of GPUs</label>
+                        <select class="form-select" id="gpuCount">
+                            <option value="1">1 GPU</option>
+                            <option value="2">2 GPUs</option>
+                            <option value="4">4 GPUs</option>
+                            <option value="8">8 GPUs</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Provider Region</label>
+                        <select class="form-select" id="region">
+                            <option value="">Any region</option>
+                            <option value="us-east">US East (New York)</option>
+                            <option value="us-west">US West (California)</option>
+                            <option value="eu-west">EU West (Frankfurt)</option>
+                            <option value="eu-north">EU North (Stockholm)</option>
+                            <option value="asia-east">Asia East (Tokyo)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Step 2: Configure -->
+                <div class="wizard-content" id="wizard-step-2" style="display: none;">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label class="form-label">Instance Name</label>
+                            <input type="text" class="form-input" placeholder="my-gpu-instance" id="instanceName">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Max Duration</label>
+                            <select class="form-select" id="maxDuration">
+                                <option value="1">1 hour</option>
+                                <option value="6">6 hours</option>
+                                <option value="12">12 hours</option>
+                                <option value="24">24 hours</option>
+                                <option value="168">1 week</option>
+                                <option value="0">Unlimited</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label class="form-label">Max Price ($/hr)</label>
+                            <input type="number" class="form-input" placeholder="2.50" id="maxPrice" step="0.01">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">SSH Key</label>
+                            <select class="form-select" id="sshKey">
+                                <option value="">Select SSH key...</option>
+                                <option value="default">default</option>
+                                <option value="work">work</option>
+                                <option value="personal">personal</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Docker Image</label>
+                        <select class="form-select" id="dockerImage">
+                            <option value="pytorch">PyTorch (latest)</option>
+                            <option value="tensorflow">TensorFlow (latest)</option>
+                            <option value="jax">JAX</option>
+                            <option value="custom">Custom image URL...</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Environment Variables (optional)</label>
+                        <input type="text" class="form-input" placeholder="KEY=value, KEY2=value2" id="envVars">
+                    </div>
+                </div>
+
+                <!-- Step 3: Launch -->
+                <div class="wizard-content" id="wizard-step-3" style="display: none;">
+                    <div class="summary-panel">
+                        <div class="summary-title">Instance Summary</div>
+                        <div class="summary-item">
+                            <span class="summary-label">GPU Type</span>
+                            <span class="summary-value" id="summaryGpu">-</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">GPUs</span>
+                            <span class="summary-value" id="summaryCount">-</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Region</span>
+                            <span class="summary-value" id="summaryRegion">Any</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Duration</span>
+                            <span class="summary-value" id="summaryDuration">-</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Docker Image</span>
+                            <span class="summary-value" id="summaryImage">-</span>
+                        </div>
+                        <div class="summary-total">
+                            <span>Estimated Cost</span>
+                            <span class="amount" id="summaryCost">$0.00/hr</span>
+                        </div>
+                    </div>
+                    <p style="margin-top: 20px; color: var(--text-secondary); font-size: 13px;">
+                        By launching this instance, you agree to the VastAPI terms of service and pricing.
+                    </p>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="wizardPrev" onclick="prevStep()" style="display: none;">Previous</button>
+                <button class="btn btn-secondary" onclick="closeCreateModal()">Cancel</button>
+                <button class="btn btn-primary" id="wizardNext" onclick="nextStep()">Next Step</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script>
+        // State
+        let currentStep = 1;
+        let autoScrollEnabled = true;
+        let logFilter = 'all';
+
+        // Mock Data
+        const gpuOffers = [
+            { id: 1, provider: 'CloudMatrix', rating: 4.9, gpu: 'RTX 4090', vram: '24GB', price: 0.69, cuda: 16384, bandwidth: '1008 GB/s', location: 'US-East', region: 'New York', ssh: true, ddr: 'DDR6X' },
+            { id: 2, provider: 'Lambda Labs', rating: 4.8, gpu: 'A100 80GB', vram: '80GB', price: 1.89, cuda: 6912, bandwidth: '2039 GB/s', location: 'US-West', region: 'California', ssh: true, ddr: 'HBM2e' },
+            { id: 3, provider: 'CoreWeave', rating: 4.7, gpu: 'H100 80GB', vram: '80GB', price: 2.89, cuda: 6912, bandwidth: '3350 GB/s', location: 'EU-West', region: 'Frankfurt', ssh: true, ddr: 'HBM3' },
+            { id: 4, provider: 'Massed Compute', rating: 4.6, gpu: 'RTX 3090', vram: '24GB', price: 0.45, cuda: 10496, bandwidth: '936 GB/s', location: 'US-East', region: 'Virginia', ssh: true, ddr: 'DDR6X' },
+            { id: 5, provider: 'VastAI', rating: 4.5, gpu: 'RTX 4090', vram: '24GB', price: 0.65, cuda: 16384, bandwidth: '1008 GB/s', location: 'EU-North', region: 'Stockholm', ssh: true, ddr: 'DDR6X' },
+            { id: 6, provider: 'TensorWave', rating: 4.9, gpu: 'A6000', vram: '48GB', price: 0.79, cuda: 10752, bandwidth: '768 GB/s', location: 'US-West', region: 'Arizona', ssh: true, ddr: 'DDR6' },
+            { id: 7, provider: 'CloudMatrix', rating: 4.8, gpu: 'A100 80GB', vram: '80GB', price: 1.85, cuda: 6912, bandwidth: '2039 GB/s', location: 'Asia-East', region: 'Tokyo', ssh: true, ddr: 'HBM2e' },
+            { id: 8, provider: 'Lambda Labs', rating: 4.7, gpu: 'RTX 4090', vram: '24GB', price: 0.72, cuda: 16384, bandwidth: '1008 GB/s', location: 'EU-West', region: 'London', ssh: true, ddr: 'DDR6X' },
+            { id: 9, provider: 'RunPod', rating: 4.4, gpu: 'RTX 3090', vram: '24GB', price: 0.42, cuda: 10496, bandwidth: '936 GB/s', location: 'US-East', region: 'Atlanta', ssh: true, ddr: 'DDR6X' },
+            { id: 10, provider: 'Paperspace', rating: 4.6, gpu: 'A100', vram: '40GB', price: 1.59, cuda: 6912, bandwidth: '1555 GB/s', location: 'US-East', region: 'New York', ssh: true, ddr: 'HBM2e' },
+            { id: 11, provider: 'CoreWeave', rating: 4.8, gpu: 'H100 80GB', vram: '80GB', price: 2.95, cuda: 6912, bandwidth: '3350 GB/s', location: 'US-West', region: 'Texas', ssh: true, ddr: 'HBM3' },
+            { id: 12, provider: 'VastAI', rating: 4.3, gpu: 'RTX A6000', vram: '48GB', price: 0.75, cuda: 10752, bandwidth: '768 GB/s', location: 'EU-West', region: 'Amsterdam', ssh: true, ddr: 'DDR6' }
+        ];
+
+        const instances = [
+            { id: 1, name: 'llm-finetune-01', gpu: 'A100 80GB ×1', status: 'running', ip: '45.123.45.167', price: 1.89, uptime: '2h 34m' },
+            { id: 2, name: 'stable-diff-v2', gpu: 'RTX 4090 ×2', status: 'stopped', ip: '45.123.45.189', price: 1.38, uptime: '0h 0m' },
+            { id: 3, name: 'video-render-03', gpu: 'RTX 3090 ×4', status: 'error', ip: '45.123.45.201', price: 1.80, uptime: '45m' },
+            { id: 4, name: 'batch-inference', gpu: 'A6000 ×2', status: 'running', ip: '45.123.45.234', price: 1.58, uptime: '18h 12m' },
+            { id: 5, name: 'tensor-experiment', gpu: 'H100 ×1', status: 'starting', ip: '45.123.45.212', price: 2.89, uptime: '0h 0m' }
+        ];
+
+        const logData = {
+            1: [
+                { time: '14:32:01', level: 'INFO', msg: '[Supervisor] Instance started successfully' },
+                { time: '14:32:02', level: 'INFO', msg: '[CUDA] Device 0: NVIDIA A100 80GB detected' },
+                { time: '14:32:03', level: 'INFO', msg: '[Docker] Container image pulled: pytorch/pytorch:2.1.0' },
+                { time: '14:32:05', level: 'INFO', msg: '[SSH] SSH server started on port 2222' },
+                { time: '14:32:06', level: 'INFO', msg: '[Health] GPU memory: 0/80GB used' },
+                { time: '14:35:12', level: 'INFO', msg: '[PyTorch] CUDA version: 12.1, cuDNN: 8.9.0' },
+                { time: '14:40:00', level: 'INFO', msg: '[Model] Loading model from /models/llama-7b...' },
+                { time: '14:42:30', level: 'INFO', msg: '[Model] Model loaded successfully, 3500M parameters' },
+                { time: '14:50:00', level: 'WARN', msg: '[Memory] GPU utilization at 78%, consider monitoring' },
+                { time: '15:00:00', level: 'INFO', msg: '[Training] Epoch 1/3 started, batch_size=16' },
+                { time: '15:12:45', level: 'INFO', msg: '[Training] Epoch 1 completed, loss=0.234' },
+                { time: '15:12:46', level: 'INFO', msg: '[Training] Epoch 2/3 started, batch_size=16' }
+            ],
+            4: [
+                { time: '20:15:00', level: 'INFO', msg: '[Supervisor] Instance started successfully' },
+                { time: '20:15:01', level: 'INFO', msg: '[CUDA] Device 0-1: NVIDIA RTX A6000 ×2 detected' },
+                { time: '20:15:03', level: 'INFO', msg: '[Docker] Container started with custom image' },
+                { time: '20:20:00', level: 'INFO', msg: '[Inference] API server listening on port 8080' },
+                { time: '20:25:00', level: 'INFO', msg: '[Request] POST /predict - latency=45ms' },
+                { time: '20:30:00', level: 'WARN', msg: '[RateLimit] High request volume detected' },
+                { time: '20:35:00', level: 'INFO', msg: '[Request] POST /predict - latency=52ms' },
+                { time: '20:40:00', level: 'INFO', msg: '[Metrics] Requests/min: 142, Error rate: 0.1%' }
+            ],
+            5: [
+                { time: '16:00:00', level: 'INFO', msg: '[Supervisor] Starting instance provisioning...' },
+                { time: '16:00:05', level: 'INFO', msg: '[GPU] Allocating H100 80GB GPU' },
+                { time: '16:00:10', level: 'INFO', msg: '[Docker] Pulling image: nvcr.io/nvidia/jax:22.10' },
+                { time: '16:02:30', level: 'INFO', msg: '[Docker] Image pulled successfully' },
+                { time: '16:02:35', level: 'INFO', msg: '[JAX] JAX version 0.4.8 initialized' },
+                { time: '16:03:00', level: 'INFO', msg: '[Health] All systems operational' }
+            ]
+        };
+
+        // DOM Elements
+        const sidebar = document.getElementById('sidebar');
+        const main = document.getElementById('main');
+        const sidebarToggle = document.getElementById('sidebarToggle');
+        const navItems = document.querySelectorAll('.nav-item');
+        const tabContents = document.querySelectorAll('.tab-content');
+        const pageTitle = document.getElementById('pageTitle');
+        const createModal = document.getElementById('createModal');
+        const createInstanceBtn = document.getElementById('createInstanceBtn');
+        const toastContainer = document.getElementById('toastContainer');
+
+        // Initialize
+        function init() {
+            renderGpuGrid();
+            renderInstances();
+            updateLogInstanceSelect();
+            animateCounters();
+            setupEventListeners();
+        }
+
+        // Event Listeners
+        function setupEventListeners() {
+            sidebarToggle.addEventListener('click', toggleSidebar);
+
+            navItems.forEach(item => {
+                item.addEventListener('click', () => {
+                    const tab = item.dataset.tab;
+                    switchTab(tab);
+                });
+            });
+
+            createInstanceBtn.addEventListener('click', openCreateModal);
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    closeCreateModal();
+                }
+            });
+
+            // GPU Search
+            document.getElementById('gpuSearch').addEventListener('input', (e) => {
+                filterGpus(e.target.value);
+            });
+
+            // GPU Sort
+            document.getElementById('gpuSort').addEventListener('change', (e) => {
+                sortGpus(e.target.value);
+            });
+
+            // Filter Chips
+            document.querySelectorAll('.filter-chip').forEach(chip => {
+                chip.addEventListener('click', () => {
+                    document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+                    chip.classList.add('active');
+                    filterByType(chip.dataset.filter);
+                });
+            });
+
+            // Log filters
+            document.querySelectorAll('.level-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.level-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    logFilter = btn.dataset.level;
+                    renderLogs();
+                });
+            });
+
+            // Log instance select
+            document.getElementById('logInstanceSelect').addEventListener('change', (e) => {
+                renderLogs();
+            });
+
+            // Log search
+            document.getElementById('logSearch').addEventListener('input', (e) => {
+                renderLogs(e.target.value);
+            });
+
+            // Wizard steps
+            document.querySelectorAll('.wizard-step').forEach(step => {
+                step.addEventListener('click', () => {
+                    const stepNum = parseInt(step.dataset.step);
+                    if (stepNum < currentStep || (stepNum === 2 && currentStep === 3)) {
+                        goToStep(stepNum);
+                    }
+                });
+            });
+        }
+
+        // Sidebar Toggle
+        function toggleSidebar() {
+            sidebar.classList.toggle('collapsed');
+            sidebar.classList.toggle('open');
+            main.classList.toggle('expanded');
+            sidebarToggle.innerHTML = sidebar.classList.contains('collapsed') ?
+                '<span>▶</span> Expand' : '<span>◀</span> Collapse';
+        }
+
+        // Tab Navigation
+        function switchTab(tabName) {
+            navItems.forEach(item => {
+                item.classList.toggle('active', item.dataset.tab === tabName);
+            });
+
+            tabContents.forEach(content => {
+                content.classList.toggle('active', content.id === `tab-${tabName}`);
+            });
+
+            const titles = {
+                dashboard: 'Dashboard',
+                marketplace: 'GPU Marketplace',
+                instances: 'My Instances',
+                logs: 'Runtime Logs'
+            };
+
+            pageTitle.textContent = titles[tabName] || 'Dashboard';
+        }
+
+        // Render GPU Grid
+        function renderGpuGrid() {
+            const grid = document.getElementById('gpuGrid');
+            grid.innerHTML = gpuOffers.map(offer => `
+                <div class="gpu-card" onclick="openDeployModal(${offer.id})">
+                    <div class="gpu-card-header">
+                        <div class="gpu-provider">
+                            <div class="provider-avatar">${offer.provider.substring(0, 2).toUpperCase()}</div>
+                            <div class="provider-info">
+                                <h4>${offer.provider}</h4>
+                                <span>${offer.location}</span>
+                            </div>
+                        </div>
+                        <div class="gpu-rating">★ ${offer.rating}</div>
+                    </div>
+                    <div class="gpu-name">${offer.gpu}</div>
+                    <div class="gpu-specs">
+                        <div class="spec-item">
+                            <span class="spec-label">VRAM</span>
+                            <span class="spec-value">${offer.vram} ${offer.ddr}</span>
+                        </div>
+                        <div class="spec-item">
+                            <span class="spec-label">CUDA Cores</span>
+                            <span class="spec-value">${offer.cuda.toLocaleString()}</span>
+                        </div>
+                        <div class="spec-item">
+                            <span class="spec-label">Bandwidth</span>
+                            <span class="spec-value">${offer.bandwidth}</span>
+                        </div>
+                        <div class="spec-item">
+                            <span class="spec-label">SSH</span>
+                            <span class="spec-value">${offer.ssh ? '✓ Available' : '✗'}</span>
+                        </div>
+                    </div>
+                    <div class="gpu-footer">
+                        <div class="gpu-price">
+                            <span class="amount">$${offer.price}</span>
+                            <span class="unit">/hr</span>
+                        </div>
+                        <button class="deploy-btn">Deploy</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Filter GPUs
+        function filterGpus(query) {
+            const cards = document.querySelectorAll('.gpu-card');
+            const lowerQuery = query.toLowerCase();
+
+            cards.forEach((card, index) => {
+                const offer = gpuOffers[index];
+                const matches = offer.provider.toLowerCase().includes(lowerQuery) ||
+                               offer.gpu.toLowerCase().includes(lowerQuery) ||
+                               offer.location.toLowerCase().includes(lowerQuery);
+                card.style.display = matches ? 'block' : 'none';
+            });
+        }
+
+        // Filter by type
+        function filterByType(type) {
+            const cards = document.querySelectorAll('.gpu-card');
+
+            cards.forEach((card, index) => {
+                const offer = gpuOffers[index];
+                if (type === 'all') {
+                    card.style.display = 'block';
+                } else {
+                    const gpuLower = offer.gpu.toLowerCase().replace(/\s+/g, '');
+                    card.style.display = gpuLower.includes(type) ? 'block' : 'none';
+                }
+            });
+        }
+
+        // Sort GPUs
+        function sortGpus(sortBy) {
+            const grid = document.getElementById('gpuGrid');
+
+            let sorted = [...gpuOffers];
+            switch (sortBy) {
+                case 'price-asc':
+                    sorted.sort((a, b) => a.price - b.price);
+                    break;
+                case 'price-desc':
+                    sorted.sort((a, b) => b.price - a.price);
+                    break;
+                case 'rating':
+                    sorted.sort((a, b) => b.rating - a.rating);
+                    break;
+                case 'vram':
+                    sorted.sort((a, b) => parseInt(b.vram) - parseInt(a.vram));
+                    break;
+            }
+
+            grid.innerHTML = sorted.map(offer => `
+                <div class="gpu-card" onclick="openDeployModal(${offer.id})">
+                    <div class="gpu-card-header">
+                        <div class="gpu-provider">
+                            <div class="provider-avatar">${offer.provider.substring(0, 2).toUpperCase()}</div>
+                            <div class="provider-info">
+                                <h4>${offer.provider}</h4>
+                                <span>${offer.location}</span>
+                            </div>
+                        </div>
+                        <div class="gpu-rating">★ ${offer.rating}</div>
+                    </div>
+                    <div class="gpu-name">${offer.gpu}</div>
+                    <div class="gpu-specs">
+                        <div class="spec-item">
+                            <span class="spec-label">VRAM</span>
+                            <span class="spec-value">${offer.vram} ${offer.ddr}</span>
+                        </div>
+                        <div class="spec-item">
+                            <span class="spec-label">CUDA Cores</span>
+                            <span class="spec-value">${offer.cuda.toLocaleString()}</span>
+                        </div>
+                        <div class="spec-item">
+                            <span class="spec-label">Bandwidth</span>
+                            <span class="spec-value">${offer.bandwidth}</span>
+                        </div>
+                        <div class="spec-item">
+                            <span class="spec-label">SSH</span>
+                            <span class="spec-value">${offer.ssh ? '✓ Available' : '✗'}</span>
+                        </div>
+                    </div>
+                    <div class="gpu-footer">
+                        <div class="gpu-price">
+                            <span class="amount">$${offer.price}</span>
+                            <span class="unit">/hr</span>
+                        </div>
+                        <button class="deploy-btn">Deploy</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Render Instances
+        function renderInstances() {
+            const body = document.getElementById('instancesBody');
+
+            body.innerHTML = instances.map(inst => `
+                <div class="table-row">
+                    <div class="instance-name">
+                        ${inst.name}
+                        <span>ID: #${inst.id.toString().padStart(4, '0')}</span>
+                    </div>
+                    <div>${inst.gpu}</div>
+                    <div>
+                        <span class="status-badge ${inst.status}">
+                            <span class="status-dot"></span>
+                            ${inst.status.charAt(0).toUpperCase() + inst.status.slice(1)}
+                        </span>
+                    </div>
+                    <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px;">${inst.ip}</div>
+                    <div class="price-cell">$${inst.price}/hr</div>
+                    <div class="uptime-cell">${inst.uptime}</div>
+                    <div class="action-btns">
+                        <button class="action-btn" title="Console" onclick="openConsole(${inst.id})">>_</button>
+                        <button class="action-btn" title="Logs" onclick="viewLogs(${inst.id})">≡</button>
+                        ${inst.status === 'running' ?
+                            `<button class="action-btn danger" title="Stop" onclick="stopInstance(${inst.id})">■</button>` :
+                            inst.status === 'stopped' ?
+                            `<button class="action-btn" title="Start" onclick="startInstance(${inst.id})">▶</button>` : ''
+                        }
+                        <button class="action-btn danger" title="Delete" onclick="deleteInstance(${inst.id})">✕</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Update Log Instance Select
+        function updateLogInstanceSelect() {
+            const select = document.getElementById('logInstanceSelect');
+            const runningInstances = instances.filter(i => i.status === 'running' || i.status === 'starting');
+
+            select.innerHTML = '<option value="">Select an instance...</option>' +
+                runningInstances.map(inst =>
+                    `<option value="${inst.id}">${inst.name} (${inst.gpu})</option>`
+                ).join('');
+        }
+
+        // Render Logs
+        function renderLogs(searchQuery = '') {
+            const display = document.getElementById('logsDisplay');
+            const instanceId = parseInt(document.getElementById('logInstanceSelect').value);
+
+            if (!instanceId) {
+                display.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">≡</div>
+                        <h3>No Logs Yet</h3>
+                        <p>Select an instance to view its runtime logs</p>
+                    </div>
+                `;
+                return;
+            }
+
+            let logs = logData[instanceId] || [];
+
+            if (logFilter !== 'all') {
+                logs = logs.filter(log => log.level === logFilter);
+            }
+
+            if (searchQuery) {
+                const query = searchQuery.toLowerCase();
+                logs = logs.filter(log => log.msg.toLowerCase().includes(query));
+            }
+
+            if (logs.length === 0) {
+                display.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">≡</div>
+                        <h3>No Matching Logs</h3>
+                        <p>Try adjusting your filters or search query</p>
+                    </div>
+                `;
+                return;
+            }
+
+            display.innerHTML = logs.map(log => `
+                <div class="log-line">
+                    <span class="log-time">${log.time}</span>
+                    <span class="log-level ${log.level}">${log.level}</span>
+                    <span class="log-message">${log.msg.replace(new RegExp(searchQuery, 'gi'), match => `<span class="highlight">${match}</span>`)}</span>
+                </div>
+            `).join('');
+
+            if (autoScrollEnabled) {
+                display.scrollTop = display.scrollHeight;
+            }
+        }
+
+        // Toggle Auto Scroll
+        function toggleAutoScroll() {
+            autoScrollEnabled = !autoScrollEnabled;
+            const btn = document.getElementById('autoScrollBtn');
+            btn.style.background = autoScrollEnabled ? 'var(--accent-primary)' : 'var(--bg-tertiary)';
+            btn.style.color = autoScrollEnabled ? '#fff' : 'var(--text-secondary)';
+        }
+
+        // Download Logs
+        function downloadLogs() {
+            const instanceId = document.getElementById('logInstanceSelect').value;
+            if (!instanceId) {
+                showToast('Please select an instance first', 'error');
+                return;
+            }
+
+            const logs = logData[instanceId] || [];
+            const content = logs.map(log => `[${log.time}] [${log.level}] ${log.msg}`).join('\n');
+            const blob = new Blob([content], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `logs-instance-${instanceId}.log`;
+            a.click();
+            URL.revokeObjectURL(url);
+
+            showToast('Logs downloaded successfully', 'success');
+        }
+
+        // Clear Logs Display
+        function clearLogs() {
+            const display = document.getElementById('logsDisplay');
+            display.innerHTML = '';
+            showToast('Logs cleared', 'success');
+        }
+
+        // Instance Actions
+        function openConsole(instanceId) {
+            showToast('Opening console for instance #' + instanceId + '...', 'success');
+        }
+
+        function viewLogs(instanceId) {
+            switchTab('logs');
+            document.getElementById('logInstanceSelect').value = instanceId;
+            renderLogs();
+        }
+
+        function stopInstance(instanceId) {
+            const inst = instances.find(i => i.id === instanceId);
+            if (inst) {
+                inst.status = 'stopped';
+                inst.uptime = '0h 0m';
+                renderInstances();
+                updateLogInstanceSelect();
+                showToast(`Instance ${inst.name} stopped`, 'success');
+            }
+        }
+
+        function startInstance(instanceId) {
+            const inst = instances.find(i => i.id === instanceId);
+            if (inst) {
+                inst.status = 'starting';
+                renderInstances();
+                showToast(`Instance ${inst.name} starting...`, 'success');
+
+                setTimeout(() => {
+                    inst.status = 'running';
+                    inst.uptime = '0h 1m';
+                    renderInstances();
+                    updateLogInstanceSelect();
+                    showToast(`Instance ${inst.name} is now running`, 'success');
+                }, 2000);
+            }
+        }
+
+        function deleteInstance(instanceId) {
+            const inst = instances.find(i => i.id === instanceId);
+            if (inst) {
+                const index = instances.indexOf(inst);
+                instances.splice(index, 1);
+                renderInstances();
+                updateLogInstanceSelect();
+                showToast(`Instance ${inst.name} deleted`, 'success');
+            }
+        }
+
+        function stopAllInstances() {
+            instances.forEach(inst => {
+                if (inst.status === 'running') {
+                    inst.status = 'stopped';
+                    inst.uptime = '0h 0m';
+                }
+            });
+            renderInstances();
+            updateLogInstanceSelect();
+            showToast('All instances stopped', 'success');
+        }
+
+        // Open Deploy Modal
+        function openDeployModal(offerId) {
+            const offer = gpuOffers.find(o => o.id === offerId);
+            if (offer) {
+                document.getElementById('gpuType').value = offer.gpu.toLowerCase().replace(/\s+/g, '').replace('80gb', '');
+                openCreateModal();
+            }
+        }
+
+        // Create Instance Modal
+        function openCreateModal() {
+            createModal.classList.add('active');
+            currentStep = 1;
+            updateWizardUI();
+        }
+
+        function closeCreateModal() {
+            createModal.classList.remove('active');
+        }
+
+        function nextStep() {
+            if (currentStep < 3) {
+                currentStep++;
+                updateWizardUI();
+
+                if (currentStep === 3) {
+                    updateSummary();
+                }
+            } else {
+                launchInstance();
+            }
+        }
+
+        function prevStep() {
+            if (currentStep > 1) {
+                currentStep--;
+                updateWizardUI();
+            }
+        }
+
+        function goToStep(step) {
+            currentStep = step;
+            updateWizardUI();
+            if (step === 3) {
+                updateSummary();
+            }
+        }
+
+        function updateWizardUI() {
+            document.querySelectorAll('.wizard-step').forEach((step, index) => {
+                const stepNum = index + 1;
+                step.classList.remove('active', 'completed');
+                if (stepNum === currentStep) {
+                    step.classList.add('active');
+                } else if (stepNum < currentStep) {
+                    step.classList.add('completed');
+                }
+            });
+
+            document.querySelectorAll('.wizard-content').forEach((content, index) => {
+                content.style.display = index + 1 === currentStep ? 'block' : 'none';
+            });
+
+            const prevBtn = document.getElementById('wizardPrev');
+            const nextBtn = document.getElementById('wizardNext');
+
+            prevBtn.style.display = currentStep > 1 ? 'inline-block' : 'none';
+            nextBtn.textContent = currentStep === 3 ? 'Launch Instance' : 'Next Step';
+        }
+
+        function updateSummary() {
+            const gpuType = document.getElementById('gpuType');
+            const gpuCount = document.getElementById('gpuCount');
+            const region = document.getElementById('region');
+            const duration = document.getElementById('maxDuration');
+            const image = document.getElementById('dockerImage');
+
+            const gpuOptions = {
+                'rtx4090': 'RTX 4090',
+                'a100': 'A100 80GB',
+                'h100': 'H100 80GB',
+                'rtx3090': 'RTX 3090',
+                'a6000': 'RTX A6000'
+            };
+
+            const gpuPrices = {
+                'rtx4090': 0.69,
+                'a100': 1.89,
+                'h100': 2.89,
+                'rtx3090': 0.45,
+                'a6000': 0.79
+            };
+
+            const regionNames = {
+                'us-east': 'US East (New York)',
+                'us-west': 'US West (California)',
+                'eu-west': 'EU West (Frankfurt)',
+                'eu-north': 'EU North (Stockholm)',
+                'asia-east': 'Asia East (Tokyo)'
+            };
+
+            const durationNames = {
+                '1': '1 hour',
+                '6': '6 hours',
+                '12': '12 hours',
+                '24': '24 hours',
+                '168': '1 week',
+                '0': 'Unlimited'
+            };
+
+            const imageNames = {
+                'pytorch': 'PyTorch (latest)',
+                'tensorflow': 'TensorFlow (latest)',
+                'jax': 'JAX',
+                'custom': 'Custom image'
+            };
+
+            document.getElementById('summaryGpu').textContent = gpuOptions[gpuType.value] || '-';
+            document.getElementById('summaryCount').textContent = gpuCount.value + ' GPU(s)';
+            document.getElementById('summaryRegion').textContent = region.value ? regionNames[region.value] : 'Any';
+            document.getElementById('summaryDuration').textContent = durationNames[duration.value];
+            document.getElementById('summaryImage').textContent = imageNames[image.value];
+
+            const gpuCountNum = parseInt(gpuCount.value);
+            const pricePerHour = (gpuPrices[gpuType.value] || 0) * gpuCountNum;
+            document.getElementById('summaryCost').textContent = '$' + pricePerHour.toFixed(2) + '/hr';
+        }
+
+        function launchInstance() {
+            const name = document.getElementById('instanceName').value || 'new-instance-' + Date.now();
+            const gpuType = document.getElementById('gpuType');
+            const gpuCount = document.getElementById('gpuCount').value;
+
+            const gpuNames = {
+                'rtx4090': 'RTX 4090',
+                'a100': 'A100 80GB',
+                'h100': 'H100 80GB',
+                'rtx3090': 'RTX 3090',
+                'a6000': 'RTX A6000'
+            };
+
+            const gpuPrices = {
+                'rtx4090': 0.69,
+                'a100': 1.89,
+                'h100': 2.89,
+                'rtx3090': 0.45,
+                'a6000': 0.79
+            };
+
+            const newInstance = {
+                id: instances.length + 1,
+                name: name,
+                gpu: gpuNames[gpuType.value] + ' ×' + gpuCount,
+                status: 'starting',
+                ip: '45.123.45.' + (100 + instances.length),
+                price: gpuPrices[gpuType.value] * gpuCount,
+                uptime: '0h 0m'
+            };
+
+            instances.push(newInstance);
+            renderInstances();
+            updateLogInstanceSelect();
+            closeCreateModal();
+            showToast(`Instance "${name}" is being provisioned...`, 'success');
+
+            setTimeout(() => {
+                newInstance.status = 'running';
+                newInstance.uptime = '0h 1m';
+                renderInstances();
+                updateLogInstanceSelect();
+                showToast(`Instance "${name}" is now running`, 'success');
+            }, 3000);
+        }
+
+        // Animate Counters
+        function animateCounters() {
+            const counters = document.querySelectorAll('[data-count]');
+
+            counters.forEach(counter => {
+                const target = parseFloat(counter.dataset.count);
+                const isDecimal = target % 1 !== 0;
+                const duration = 1500;
+                const increment = target / (duration / 16);
+                let current = 0;
+
+                const updateCounter = () => {
+                    current += increment;
+                    if (current < target) {
+                        counter.textContent = isDecimal ? current.toFixed(2) : Math.floor(current);
+                        requestAnimationFrame(updateCounter);
+                    } else {
+                        counter.textContent = isDecimal ? target.toFixed(2) : target;
+                    }
+                };
+
+                updateCounter();
+            });
+        }
+
+        // Toast Notifications
+        function showToast(message, type = 'success') {
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.innerHTML = `
+                <span class="toast-icon">${type === 'success' ? '✓' : '✕'}</span>
+                <span class="toast-message">${message}</span>
+            `;
+            toastContainer.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.animation = 'slideIn 0.3s ease reverse';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // Initialize on load
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>

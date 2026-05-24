@@ -1,0 +1,1268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VastAPI Buyer — GPU Resource Management</title>
+<style>
+/* ===== RESET & BASE ===== */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0b0f19;--bg-card:#111827;--bg-card-hover:#1a2236;--bg-input:#0f1525;
+  --border:#1e293b;--border-light:#334155;--text:#e2e8f0;--text-dim:#94a3b8;--text-muted:#64748b;
+  --accent:#3b82f6;--accent-hover:#2563eb;--accent-glow:rgba(59,130,246,.15);
+  --green:#22c55e;--green-dim:rgba(34,197,94,.12);--yellow:#eab308;--yellow-dim:rgba(234,179,8,.12);
+  --red:#ef4444;--red-dim:rgba(239,68,68,.12);--cyan:#06b6d4;--purple:#a855f7;
+  --radius:8px;--radius-lg:12px;--shadow:0 4px 24px rgba(0,0,0,.35);
+  --font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  --mono:'JetBrains Mono','Fira Code',Consolas,monospace;
+}
+html{font-size:14px;scroll-behavior:smooth}
+body{font-family:var(--font);background:var(--bg);color:var(--text);line-height:1.5;min-height:100vh;overflow-x:hidden}
+a{color:var(--accent);text-decoration:none}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+input,select,textarea{font-family:inherit;color:var(--text);background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);padding:8px 12px;outline:none;transition:border-color .2s,box-shadow .2s}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-glow)}
+select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%2394a3b8' viewBox='0 0 16 16'%3E%3Cpath d='M8 11L3 6h10z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:30px}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border-light);border-radius:3px}
+
+/* ===== LAYOUT ===== */
+.app{display:flex;min-height:100vh}
+.sidebar{width:240px;background:#0d1220;border-right:1px solid var(--border);display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;z-index:100;transition:transform .3s}
+.sidebar-brand{padding:20px 20px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
+.sidebar-brand .logo{width:32px;height:32px;background:linear-gradient(135deg,var(--accent),var(--cyan));border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;color:#fff;flex-shrink:0}
+.sidebar-brand h1{font-size:15px;font-weight:700;color:#fff;letter-spacing:-.01em}
+.sidebar-brand span{font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em}
+.sidebar-nav{flex:1;padding:12px 8px;overflow-y:auto}
+.nav-section{margin-bottom:20px}
+.nav-section-title{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--text-muted);padding:4px 12px 8px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:var(--radius);color:var(--text-dim);font-size:13px;font-weight:500;transition:all .15s;cursor:pointer;position:relative}
+.nav-item:hover{background:var(--bg-card-hover);color:var(--text)}
+.nav-item.active{background:var(--accent-glow);color:var(--accent);font-weight:600}
+.nav-item.active::before{content:'';position:absolute;left:0;top:50%;transform:translateY(-50%);width:3px;height:20px;background:var(--accent);border-radius:0 2px 2px 0}
+.nav-item svg{width:18px;height:18px;flex-shrink:0;opacity:.7}
+.nav-item.active svg{opacity:1}
+.nav-badge{margin-left:auto;background:var(--accent);color:#fff;font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px}
+
+.main{flex:1;margin-left:240px;display:flex;flex-direction:column}
+.topbar{height:56px;background:rgba(11,15,25,.8);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 24px;gap:16px;position:sticky;top:0;z-index:50}
+.topbar-search{flex:1;max-width:420px;position:relative}
+.topbar-search input{width:100%;padding:7px 12px 7px 34px;font-size:13px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius)}
+.topbar-search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--text-muted)}
+.topbar-right{display:flex;align-items:center;gap:12px;margin-left:auto}
+.topbar-btn{width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:var(--radius);color:var(--text-dim);transition:all .15s}
+.topbar-btn:hover{background:var(--bg-card-hover);color:var(--text)}
+.topbar-btn svg{width:18px;height:18px}
+.user-pill{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 4px;background:var(--bg-card);border:1px solid var(--border);border-radius:20px}
+.user-avatar{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--purple));display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff}
+.user-pill span{font-size:12px;font-weight:500;color:var(--text-dim)}
+.content{flex:1;padding:24px;overflow-y:auto;background:var(--bg)}
+
+/* ===== CARDS / PANELS ===== */
+.card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden}
+.card-header{padding:16px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px}
+.card-header h2{font-size:15px;font-weight:600}
+.card-body{padding:20px}
+
+/* ===== STATS BAR ===== */
+.stats-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:24px}
+.stat-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px 20px;display:flex;align-items:flex-start;gap:14px;transition:border-color .2s}
+.stat-card:hover{border-color:var(--border-light)}
+.stat-icon{width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.stat-icon svg{width:20px;height:20px}
+.stat-icon.blue{background:var(--accent-glow);color:var(--accent)}
+.stat-icon.green{background:var(--green-dim);color:var(--green)}
+.stat-icon.yellow{background:var(--yellow-dim);color:var(--yellow)}
+.stat-icon.red{background:var(--red-dim);color:var(--red)}
+.stat-icon.cyan{background:rgba(6,182,212,.12);color:var(--cyan)}
+.stat-icon.purple{background:rgba(168,85,247,.12);color:var(--purple)}
+.stat-info h3{font-size:22px;font-weight:700;letter-spacing:-.02em;margin-bottom:2px}
+.stat-info p{font-size:12px;color:var(--text-muted)}
+.stat-trend{font-size:11px;margin-top:4px;font-weight:500}
+.stat-trend.up{color:var(--green)}
+.stat-trend.down{color:var(--red)}
+
+/* ===== TABLE ===== */
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;padding:10px 14px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);font-weight:600;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:12px 14px;border-bottom:1px solid var(--border);font-size:13px;vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:var(--bg-card-hover)}
+.gpu-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;background:var(--accent-glow);color:var(--accent);border-radius:6px;font-weight:600;font-size:12px;white-space:nowrap}
+.price{font-weight:600;color:var(--green);font-family:var(--mono);font-size:13px}
+.price-unit{font-weight:400;color:var(--text-muted);font-size:11px}
+
+/* ===== BUTTONS ===== */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 16px;border-radius:var(--radius);font-size:13px;font-weight:600;transition:all .15s;white-space:nowrap}
+.btn svg{width:16px;height:16px}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:hover{background:var(--accent-hover);box-shadow:0 0 20px var(--accent-glow)}
+.btn-ghost{background:transparent;border:1px solid var(--border);color:var(--text-dim)}
+.btn-ghost:hover{background:var(--bg-card-hover);border-color:var(--border-light);color:var(--text)}
+.btn-danger{background:var(--red-dim);color:var(--red);border:1px solid transparent}
+.btn-danger:hover{background:var(--red);color:#fff}
+.btn-success{background:var(--green-dim);color:var(--green);border:1px solid transparent}
+.btn-success:hover{background:var(--green);color:#fff}
+.btn-sm{padding:5px 10px;font-size:12px}
+.btn-sm svg{width:14px;height:14px}
+
+/* ===== TAGS / BADGES ===== */
+.tag{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.tag-online{background:var(--green-dim);color:var(--green)}
+.tag-offline{background:var(--red-dim);color:var(--red)}
+.tag-pending{background:var(--yellow-dim);color:var(--yellow)}
+.tag-creating{background:rgba(59,130,246,.12);color:var(--accent)}
+
+/* ===== FILTER BAR ===== */
+.filter-bar{display:flex;flex-wrap:wrap;gap:10px;padding:16px 20px;border-bottom:1px solid var(--border);align-items:center}
+.filter-group{display:flex;flex-direction:column;gap:3px}
+.filter-group label{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);font-weight:600}
+.filter-group input,.filter-group select{font-size:12px;padding:6px 10px;min-width:0}
+.filter-spacer{flex:1}
+
+/* ===== MODAL ===== */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);z-index:200;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .2s}
+.modal-overlay.open{opacity:1;pointer-events:auto}
+.modal{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-lg);width:90%;max-width:640px;max-height:85vh;overflow-y:auto;box-shadow:var(--shadow);transform:translateY(12px);transition:transform .2s}
+.modal-overlay.open .modal{transform:translateY(0)}
+.modal-header{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.modal-header h2{font-size:17px;font-weight:700}
+.modal-close{width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:var(--radius);color:var(--text-muted);transition:all .15s}
+.modal-close:hover{background:var(--red-dim);color:var(--red)}
+.modal-close svg{width:18px;height:18px}
+.modal-body{padding:24px}
+.modal-footer{padding:16px 24px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:10px}
+
+/* ===== FORM LAYOUT ===== */
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.form-group{display:flex;flex-direction:column;gap:5px}
+.form-group.full{grid-column:1/-1}
+.form-group label{font-size:12px;font-weight:600;color:var(--text-dim)}
+.form-group label .req{color:var(--red)}
+.form-group input,.form-group select,.form-group textarea{font-size:13px}
+.form-group .hint{font-size:11px;color:var(--text-muted)}
+.form-group textarea{min-height:80px;resize:vertical}
+
+/* ===== TABS ===== */
+.tabs{display:flex;gap:2px;background:var(--bg-input);border-radius:var(--radius);padding:3px;width:fit-content}
+.tab-btn{padding:7px 16px;border-radius:6px;font-size:12px;font-weight:600;color:var(--text-muted);transition:all .15s}
+.tab-btn:hover{color:var(--text)}
+.tab-btn.active{background:var(--bg-card);color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+
+/* ===== INSTANCE CARDS (grid view) ===== */
+.instance-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;margin-top:16px}
+.instance-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-lg);transition:border-color .2s}
+.instance-card:hover{border-color:var(--border-light)}
+.instance-card-header{padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.instance-name{font-weight:600;font-size:14px;display:flex;align-items:center;gap:8px}
+.instance-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.instance-dot.online{background:var(--green);box-shadow:0 0 8px var(--green)}
+.instance-dot.pending{background:var(--yellow);animation:pulse 2s infinite}
+.instance-dot.creating{background:var(--accent);animation:pulse 1.5s infinite}
+.instance-card-body{padding:14px 16px}
+.instance-specs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.instance-spec{font-size:12px}
+.instance-spec .label{color:var(--text-muted);margin-bottom:2px}
+.instance-spec .value{font-weight:600;font-family:var(--mono);font-size:13px}
+.instance-card-footer{padding:12px 16px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+
+/* ===== LOG VIEWER ===== */
+.log-viewer{background:#0a0e17;border:1px solid var(--border);border-radius:var(--radius);font-family:var(--mono);font-size:12px;line-height:1.7;max-height:500px;overflow-y:auto;position:relative}
+.log-toolbar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--bg-card);position:sticky;top:0;z-index:2}
+.log-line{padding:2px 14px;display:flex;gap:10px;transition:background .1s}
+.log-line:hover{background:rgba(255,255,255,.03)}
+.log-line:nth-child(even){background:rgba(255,255,255,.01)}
+.log-time{color:var(--text-muted);flex-shrink:0;min-width:80px}
+.log-level{flex-shrink:0;min-width:44px;font-weight:700;text-transform:uppercase;font-size:10px;letter-spacing:.04em}
+.log-level.info{color:var(--cyan)}
+.log-level.warn{color:var(--yellow)}
+.log-level.error{color:var(--red)}
+.log-level.debug{color:var(--text-muted)}
+.log-msg{color:var(--text-dim);word-break:break-all}
+.log-line-input{display:none;position:sticky;bottom:0}
+.log-line-input.visible{display:flex}
+.log-line-input input{flex:1;border:none;background:transparent;padding:8px 14px;font-family:var(--mono);font-size:12px}
+
+/* ===== TOAST ===== */
+.toast-container{position:fixed;top:16px;right:16px;z-index:999;display:flex;flex-direction:column;gap:8px}
+.toast{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;display:flex;align-items:center;gap:10px;box-shadow:var(--shadow);animation:slideIn .25s ease-out;min-width:280px;max-width:400px}
+.toast svg{width:18px;height:18px;flex-shrink:0}
+.toast.success{border-left:3px solid var(--green)}
+.toast.success svg{color:var(--green)}
+.toast.error{border-left:3px solid var(--red)}
+.toast.error svg{color:var(--red)}
+.toast.info{border-left:3px solid var(--cyan)}
+.toast.info svg{color:var(--cyan)}
+.toast-text{font-size:13px;flex:1}
+
+/* ===== PAGINATION ===== */
+.pagination{display:flex;align-items:center;gap:4px}
+.page-btn{min-width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:12px;font-weight:600;color:var(--text-dim);transition:all .15s}
+.page-btn:hover{background:var(--bg-card-hover);color:var(--text)}
+.page-btn.active{background:var(--accent);color:#fff}
+.page-btn:disabled{opacity:.3;cursor:default}
+
+/* ===== EMPTY STATE ===== */
+.empty-state{padding:60px 20px;text-align:center}
+.empty-state svg{width:48px;height:48px;color:var(--text-muted);margin-bottom:16px;opacity:.5}
+.empty-state h3{font-size:16px;font-weight:600;color:var(--text-dim);margin-bottom:6px}
+.empty-state p{font-size:13px;color:var(--text-muted);max-width:360px;margin:0 auto}
+
+/* ===== PROGRESS ===== */
+.progress-bar{height:6px;background:var(--border);border-radius:3px;overflow:hidden}
+.progress-fill{height:100%;border-radius:3px;transition:width .5s ease;min-width:0}
+.progress-fill.green{background:var(--green)}
+.progress-fill.blue{background:var(--accent)}
+.progress-fill.yellow{background:var(--yellow)}
+.progress-fill.red{background:var(--red)}
+
+/* ===== ANIMATIONS ===== */
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+@keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
+@keyframes fadeUp{from{transform:translateY(8px);opacity:0}to{transform:translateY(0);opacity:1}}
+.fade-up{animation:fadeUp .3s ease-out}
+
+/* ===== VIEW TOGGLE ===== */
+.view-toggle{display:flex;gap:2px;background:var(--bg-input);border-radius:var(--radius);padding:2px}
+.view-btn{width:30px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:6px;color:var(--text-muted);transition:all .15s}
+.view-btn:hover{color:var(--text)}
+.view-btn.active{background:var(--bg-card);color:var(--accent)}
+.view-btn svg{width:15px;height:15px}
+
+/* ===== CONTEXT MENU ===== */
+.dropdown{position:relative}
+.dropdown-menu{position:absolute;top:100%;right:0;margin-top:4px;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);min-width:160px;z-index:60;display:none;overflow:hidden}
+.dropdown-menu.open{display:block}
+.dropdown-item{display:flex;align-items:center;gap:8px;padding:8px 14px;font-size:13px;color:var(--text-dim);transition:all .1s;cursor:pointer}
+.dropdown-item:hover{background:var(--bg-card-hover);color:var(--text)}
+.dropdown-item svg{width:15px;height:15px}
+.dropdown-item.danger{color:var(--red)}
+.dropdown-item.danger:hover{background:var(--red-dim)}
+
+/* ===== RESPONSIVE ===== */
+@media(max-width:900px){
+  .sidebar{transform:translateX(-100%)}
+  .sidebar.open{transform:translateX(0)}
+  .main{margin-left:0}
+  .form-grid{grid-template-columns:1fr}
+  .stats-bar{grid-template-columns:1fr 1fr}
+  .filter-bar{flex-direction:column;align-items:stretch}
+  .filter-group{width:100%}
+  .filter-group input,.filter-group select{width:100%}
+}
+@media(max-width:600px){
+  .stats-bar{grid-template-columns:1fr}
+  .content{padding:16px}
+  .instance-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- SIDEBAR -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-brand">
+      <div class="logo">V</div>
+      <div><h1>VastAPI</h1><span>Buyer Console</span></div>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="nav-section">
+        <div class="nav-section-title">Overview</div>
+        <div class="nav-item" onclick="navigate('dashboard')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          Dashboard
+        </div>
+      </div>
+      <div class="nav-section">
+        <div class="nav-section-title">GPU Marketplace</div>
+        <div class="nav-item active" onclick="navigate('offers')" data-nav="offers">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          Compute Offers
+          <span class="nav-badge">128</span>
+        </div>
+      </div>
+      <div class="nav-section">
+        <div class="nav-section-title">Instances</div>
+        <div class="nav-item" onclick="navigate('instances')" data-nav="instances">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><circle cx="6" cy="6" r="1"/><circle cx="6" cy="18" r="1"/></svg>
+          My Instances
+          <span class="nav-badge" id="instanceCount">3</span>
+        </div>
+        <div class="nav-item" onclick="navigate('logs')" data-nav="logs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          Runtime Logs
+        </div>
+      </div>
+      <div class="nav-section">
+        <div class="nav-section-title">Account</div>
+        <div class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          Profile
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          API Keys
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          Help
+        </div>
+      </div>
+    </nav>
+  </aside>
+
+  <div class="main">
+    <!-- TOPBAR -->
+    <header class="topbar">
+      <button class="topbar-btn" id="menuToggle" style="display:none" onclick="document.getElementById('sidebar').classList.toggle('open')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="topbar-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        <input type="text" placeholder="Search offers, instances, GPU types..." id="globalSearch" oninput="handleGlobalSearch(this.value)">
+      </div>
+      <div class="topbar-right">
+        <button class="topbar-btn" onclick="showToast('No new notifications','info')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </button>
+        <button class="topbar-btn" onclick="refreshData()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        </button>
+        <div class="user-pill">
+          <div class="user-avatar">JD</div>
+          <span>j.doe@example.com</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- CONTENT -->
+    <div class="content" id="contentArea">
+
+      <!-- ==================== DASHBOARD VIEW ==================== -->
+      <div id="view-dashboard" style="display:none">
+        <div style="margin-bottom:24px">
+          <h2 style="font-size:22px;font-weight:700;margin-bottom:4px">Dashboard</h2>
+          <p style="color:var(--text-muted);font-size:13px">Overview of your GPU resource usage and spending</p>
+        </div>
+        <div class="stats-bar">
+          <div class="stat-card"><div class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><circle cx="6" cy="6" r="1"/><circle cx="6" cy="18" r="1"/></svg></div><div class="stat-info"><h3>3</h3><p>Active Instances</p><div class="stat-trend up">+1 this week</div></div></div>
+          <div class="stat-card"><div class="stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div><div class="stat-info"><h3>$4.87</h3><p>Current Hourly Cost</p><div class="stat-trend down">-12% vs avg</div></div></div>
+          <div class="stat-card"><div class="stat-icon yellow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div><div class="stat-info"><h3>1,280</h3><p>GPU Hours (MTD)</p><div class="stat-trend up">+340 this month</div></div></div>
+          <div class="stat-card"><div class="stat-icon cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div><div class="stat-info"><h3>$156.40</h3><p>Monthly Spend</p><div class="stat-trend down">Under budget</div></div></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h2>Recent Activity</h2></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Time</th><th>Event</th><th>Instance</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr><td style="color:var(--text-muted)">5 min ago</td><td>Instance started</td><td>llm-training-a100-02</td><td><span class="tag tag-online">Online</span></td></tr>
+                <tr><td style="color:var(--text-muted)">23 min ago</td><td>SSH key updated</td><td>inference-rtx4090-01</td><td><span class="tag tag-online">Online</span></td></tr>
+                <tr><td style="color:var(--text-muted)">1 hr ago</td><td>Bid placed</td><td>H100 offer #4821</td><td><span class="tag tag-pending">Pending</span></td></tr>
+                <tr><td style="color:var(--text-muted)">2 hr ago</td><td>Instance stopped</td><td>eval-h100-01</td><td><span class="tag tag-offline">Offline</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== OFFERS VIEW ==================== -->
+      <div id="view-offers">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+          <div>
+            <h2 style="font-size:22px;font-weight:700;margin-bottom:4px">Compute Offers</h2>
+            <p style="color:var(--text-muted);font-size:13px">Browse and filter GPU pricing from cloud providers</p>
+          </div>
+          <button class="btn btn-primary" onclick="openCreateModal()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            New Instance
+          </button>
+        </div>
+        <div class="card">
+          <div class="filter-bar">
+            <div class="filter-group">
+              <label>Search</label>
+              <input type="text" placeholder="GPU, provider..." id="offerSearch" oninput="filterOffers()" style="width:180px">
+            </div>
+            <div class="filter-group">
+              <label>GPU Type</label>
+              <select id="filterGpu" onchange="filterOffers()">
+                <option value="">All GPUs</option>
+                <option value="A100 80GB">A100 80GB</option>
+                <option value="A100 40GB">A100 40GB</option>
+                <option value="H100 80GB">H100 80GB</option>
+                <option value="RTX 4090">RTX 4090</option>
+                <option value="RTX 3090">RTX 3090</option>
+                <option value="RTX A6000">RTX A6000</option>
+                <option value="L40S">L40S</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label>Min VRAM</label>
+              <select id="filterVram" onchange="filterOffers()">
+                <option value="">Any</option>
+                <option value="24">24 GB+</option>
+                <option value="48">48 GB+</option>
+                <option value="80">80 GB+</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label>Max $/hr</label>
+              <input type="number" placeholder="0.00" id="filterPrice" oninput="filterOffers()" style="width:100px" min="0" step="0.01">
+            </div>
+            <div class="filter-group">
+              <label>Sort By</label>
+              <select id="sortOffers" onchange="filterOffers()">
+                <option value="price_asc">Price: Low to High</option>
+                <option value="price_desc">Price: High to Low</option>
+                <option value="vram_desc">VRAM: Highest</option>
+                <option value="score_desc">Reliability Score</option>
+              </select>
+            </div>
+            <div class="filter-spacer"></div>
+            <div class="filter-group" style="justify-content:flex-end">
+              <label>&nbsp;</label>
+              <button class="btn btn-ghost btn-sm" onclick="resetFilters()">Reset Filters</button>
+            </div>
+          </div>
+          <div class="card-header" style="padding:12px 20px">
+            <span style="font-size:12px;color:var(--text-muted)" id="offerCount">Showing 12 offers</span>
+            <div class="pagination" id="offerPagination"></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>GPU</th>
+                  <th>Provider / Region</th>
+                  <th>VRAM</th>
+                  <th>vCPUs</th>
+                  <th>RAM</th>
+                  <th>Disk</th>
+                  <th>$/hr</th>
+                  <th>Score</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="offersBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== INSTANCES VIEW ==================== -->
+      <div id="view-instances" style="display:none">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+          <div>
+            <h2 style="font-size:22px;font-weight:700;margin-bottom:4px">My Instances</h2>
+            <p style="color:var(--text-muted);font-size:13px">Manage your running and stopped GPU instances</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <div class="tabs" id="instanceFilterTabs">
+              <button class="tab-btn active" onclick="filterInstances('all',this)">All</button>
+              <button class="tab-btn" onclick="filterInstances('online',this)">Running</button>
+              <button class="tab-btn" onclick="filterInstances('creating',this)">Creating</button>
+              <button class="tab-btn" onclick="filterInstances('offline',this)">Stopped</button>
+            </div>
+            <div class="view-toggle">
+              <button class="view-btn active" id="viewGrid" onclick="setInstanceView('grid')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+              </button>
+              <button class="view-btn" id="viewList" onclick="setInstanceView('list')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              </button>
+            </div>
+            <button class="btn btn-primary" onclick="openCreateModal()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              New Instance
+            </button>
+          </div>
+        </div>
+        <div class="stats-bar" style="margin-bottom:16px">
+          <div class="stat-card"><div class="stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg></div><div class="stat-info"><h3 id="statRunning">2</h3><p>Running</p></div></div>
+          <div class="stat-card"><div class="stat-icon yellow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div><div class="stat-info"><h3 id="statCreating">1</h3><p>Creating</p></div></div>
+          <div class="stat-card"><div class="stat-icon red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></div><div class="stat-info"><h3 id="statStopped">0</h3><p>Stopped</p></div></div>
+          <div class="stat-card"><div class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div><div class="stat-info"><h3 id="statHourly">$4.87</h3><p>Hourly Cost</p></div></div>
+        </div>
+        <div id="instancesGridView" class="instance-grid"></div>
+        <div id="instancesListView" style="display:none">
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Status</th><th>Name</th><th>GPU</th><th>IP Address</th><th>Cost/hr</th><th>Uptime</th><th>Actions</th></tr></thead>
+                <tbody id="instancesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== LOGS VIEW ==================== -->
+      <div id="view-logs" style="display:none">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+          <div>
+            <h2 style="font-size:22px;font-weight:700;margin-bottom:4px">Runtime Logs</h2>
+            <p style="color:var(--text-muted);font-size:13px">View real-time logs from your GPU instances</p>
+          </div>
+        </div>
+        <div class="filter-bar" style="padding:12px 16px">
+          <div class="filter-group">
+            <label>Instance</label>
+            <select id="logInstanceSelect" onchange="loadLogs()">
+              <option value="all">All Instances</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label>Level</label>
+            <select id="logLevel" onchange="filterLogs()">
+              <option value="all">All Levels</option>
+              <option value="info">Info</option>
+              <option value="warn">Warning</option>
+              <option value="error">Error</option>
+              <option value="debug">Debug</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label>Search</label>
+            <input type="text" placeholder="Filter logs..." id="logSearch" oninput="filterLogs()" style="width:200px">
+          </div>
+          <div class="filter-spacer"></div>
+          <div class="filter-group" style="justify-content:flex-end">
+            <label>&nbsp;</label>
+            <div style="display:flex;gap:6px">
+              <button class="btn btn-ghost btn-sm" onclick="clearLogs()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                Clear
+              </button>
+              <button class="btn btn-ghost btn-sm" id="autoScrollBtn" onclick="toggleAutoScroll()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/></svg>
+                Auto-scroll
+              </button>
+              <button class="btn btn-ghost btn-sm" onclick="exportLogs()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Export
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="log-viewer" id="logViewer">
+            <div class="log-toolbar">
+              <span style="font-size:11px;font-weight:600;color:var(--text-muted)">LOG OUTPUT</span>
+              <span style="margin-left:auto;font-size:11px;color:var(--text-muted)" id="logCount">0 entries</span>
+            </div>
+            <div id="logContent"></div>
+            <div class="log-line-input visible">
+              <input type="text" placeholder="Type to filter logs..." oninput="filterLogs(this.value)">
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /content -->
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<!-- CREATE INSTANCE MODAL -->
+<div class="modal-overlay" id="createModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>Create New Instance</h2>
+      <button class="modal-close" onclick="closeCreateModal()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Instance Name <span class="req">*</span></label>
+          <input type="text" id="newInstanceName" placeholder="my-gpu-instance">
+        </div>
+        <div class="form-group">
+          <label>GPU Type <span class="req">*</span></label>
+          <select id="newInstanceGpu">
+            <option value="">Select GPU</option>
+            <option value="NVIDIA A100 80GB PCIe">A100 80GB PCIe</option>
+            <option value="NVIDIA A100 40GB PCIe">A100 40GB PCIe</option>
+            <option value="NVIDIA H100 80GB PCIe">H100 80GB PCIe</option>
+            <option value="NVIDIA RTX 4090">RTX 4090</option>
+            <option value="NVIDIA RTX 3090">RTX 3090</option>
+            <option value="NVIDIA L40S">L40S</option>
+            <option value="NVIDIA RTX A6000">RTX A6000</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Number of GPUs <span class="req">*</span></label>
+          <select id="newInstanceGpuCount">
+            <option value="1">1x GPU</option>
+            <option value="2">2x GPUs</option>
+            <option value="4">4x GPUs</option>
+            <option value="8">8x GPUs</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Image</label>
+          <select id="newInstanceImage">
+            <option value="pytorch/pytorch:2.1.0-cuda12.1-cudnn8-devel">PyTorch 2.1 (CUDA 12.1)</option>
+            <option value="nvidia/cuda:12.2.0-base-ubuntu22.04">CUDA 12.2 Base</option>
+            <option value="tensorflow/tensorflow:2.14.0-gpu">TensorFlow 2.14 GPU</option>
+            <option value="ubuntu:22.04">Ubuntu 22.04 (No Framework)</option>
+            <option value="custom">Custom Image</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Disk Size (GB)</label>
+          <input type="number" id="newInstanceDisk" value="100" min="10" max="2000" step="10">
+          <span class="hint">Minimum 10 GB, SSD storage</span>
+        </div>
+        <div class="form-group">
+          <label>SSH Public Key</label>
+          <input type="text" id="newInstanceSsh" placeholder="ssh-rsa AAAA... or key ID">
+          <span class="hint">Paste your public key or select from saved keys</span>
+        </div>
+        <div class="form-group">
+          <label>Bid Price ($/hr)</label>
+          <input type="number" id="newInstanceBid" value="" placeholder="Market rate" min="0" step="0.01">
+          <span class="hint">Leave empty for on-demand pricing</span>
+        </div>
+        <div class="form-group">
+          <label>Max Duration (hours)</label>
+          <select id="newInstanceDuration">
+            <option value="0">Unlimited</option>
+            <option value="1">1 hour</option>
+            <option value="6">6 hours</option>
+            <option value="24">24 hours</option>
+            <option value="72">3 days</option>
+            <option value="168">7 days</option>
+          </select>
+        </div>
+        <div class="form-group full">
+          <label>Startup Script (optional)</label>
+          <textarea id="newInstanceScript" placeholder="#!/bin/bash&#10;pip install transformers datasets&#10;python train.py"></textarea>
+        </div>
+        <div class="form-group full">
+          <label>Launch Options</label>
+          <div style="display:flex;gap:20px;font-size:13px;margin-top:4px">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text-dim)">
+              <input type="checkbox" id="newInstanceDocker" checked style="width:auto"> Run in Docker
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text-dim)">
+              <input type="checkbox" id="newInstanceJupyter" style="width:auto"> Enable Jupyter
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text-dim)">
+              <input type="checkbox" id="newInstanceTmux" checked style="width:auto"> Enable Tmux
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeCreateModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="createInstance()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        Launch Instance
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- CONFIRM MODAL -->
+<div class="modal-overlay" id="confirmModal">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-header">
+      <h2 id="confirmTitle">Confirm Action</h2>
+      <button class="modal-close" onclick="closeConfirm()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p id="confirmMsg" style="color:var(--text-dim);font-size:14px"></p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeConfirm()">Cancel</button>
+      <button class="btn btn-danger" id="confirmAction" onclick="closeConfirm()">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST CONTAINER -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+// ===== DATA STORE =====
+const OFFERS_DATA = [
+  { id:1, gpu:"A100 80GB", provider:"Lambda Labs", region:"us-west-2", vram:80, vcpu:16, ram:128, disk:500, price:1.09, score:0.97, available:true },
+  { id:2, gpu:"A100 80GB", provider:"CoreWeave", region:"us-east-1", vram:80, vcpu:12, ram:120, disk:400, price:1.15, score:0.95, available:true },
+  { id:3, gpu:"A100 40GB", provider:"Vast.ai Host", region:"eu-west-1", vram:40, vcpu:8, ram:64, disk:200, price:0.44, score:0.88, available:true },
+  { id:4, gpu:"H100 80GB", provider:"RunPod", region:"us-west-1", vram:80, vcpu:16, ram:128, disk:500, price:2.89, score:0.99, available:true },
+  { id:5, gpu:"H100 80GB", provider:"FluidStack", region:"us-east-2", vram:80, vcpu:14, ram:100, disk:400, price:3.10, score:0.91, available:true },
+  { id:6, gpu:"RTX 4090", provider:"Vast.ai Host", region:"us-central-1", vram:24, vcpu:8, ram:32, disk:150, price:0.34, score:0.86, available:true },
+  { id:7, gpu:"RTX 4090", provider:"RunPod", region:"eu-central-1", vram:24, vcpu:6, ram:24, disk:100, price:0.38, score:0.82, available:true },
+  { id:8, gpu:"RTX 3090", provider:"Vast.ai Host", region:"us-west-2", vram:24, vcpu:6, ram:24, disk:100, price:0.19, score:0.79, available:true },
+  { id:9, gpu:"RTX 3090", provider:"Vast.ai Host", region:"ap-southeast-1", vram:24, vcpu:6, ram:30, disk:120, price:0.22, score:0.76, available:true },
+  { id:10, gpu:"RTX A6000", provider:"Lambda Labs", region:"us-east-1", vram:48, vcpu:12, ram:64, disk:300, price:0.69, score:0.90, available:true },
+  { id:11, gpu:"L40S", provider:"CoreWeave", region:"us-west-2", vram:48, vcpu:10, ram:64, disk:250, price:0.58, score:0.87, available:true },
+  { id:12, gpu:"A100 80GB", provider:"RunPod", region:"eu-west-1", vram:80, vcpu:18, ram:160, disk:600, price:1.29, score:0.94, available:true },
+];
+
+let instances = [
+  { id:"i-x7k2m", name:"llm-training-a100-01", gpu:"A100 80GB", gpuCount:1, provider:"Lambda Labs", region:"us-west-2", ip:"192.168.1.101", status:"online", cost:1.09, uptime:"4h 23m", disk:500, ram:128, image:"pytorch/pytorch:2.1.0-cuda12.1-cudnn8-devel", createdAt: new Date(Date.now()-4*3600000-23*60000) },
+  { id:"i-p3n8q", name:"inference-rtx4090-01", gpu:"RTX 4090", gpuCount:1, provider:"RunPod", region:"eu-central-1", ip:"192.168.1.142", status:"online", cost:0.38, uptime:"12h 05m", disk:150, ram:32, image:"nvidia/cuda:12.2.0-base-ubuntu22.04", createdAt: new Date(Date.now()-12*3600000-5*60000) },
+  { id:"i-r9t4w", name:"eval-h100-cluster", gpu:"H100 80GB", gpuCount:2, provider:"CoreWeave", region:"us-east-2", ip:"--", status:"creating", cost:5.78, uptime:"--", disk:800, ram:256, image:"pytorch/pytorch:2.1.0-cuda12.1-cudnn8-devel", createdAt: new Date(Date.now()-3*60000) },
+];
+
+let logEntries = [];
+let autoScroll = true;
+let logInterval = null;
+let currentView = 'offers';
+let instanceViewMode = 'grid';
+let currentInstanceFilter = 'all';
+let nextInstanceId = 1;
+
+// ===== NAVIGATION =====
+function navigate(view) {
+  document.querySelectorAll('[id^="view-"]').forEach(v => v.style.display = 'none');
+  document.getElementById('view-' + view).style.display = '';
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  const navItem = document.querySelector(`[data-nav="${view}"]`);
+  if (navItem) navItem.classList.add('active');
+  currentView = view;
+  if (view === 'instances') renderInstances();
+  if (view === 'logs') { populateLogInstanceSelect(); startLogStream(); }
+  if (view !== 'logs') stopLogStream();
+}
+
+// ===== OFFERS =====
+function renderOffers(offers) {
+  const body = document.getElementById('offersBody');
+  if (offers.length === 0) {
+    body.innerHTML = `<tr><td colspan="9"><div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><h3>No matching offers</h3><p>Try adjusting your filters or search criteria</p></div></td></tr>`;
+    return;
+  }
+  body.innerHTML = offers.map((o, i) => {
+    const scoreColor = o.score >= 0.93 ? 'var(--green)' : o.score >= 0.85 ? 'var(--yellow)' : 'var(--text-muted)';
+    return `<tr style="animation:fadeUp .25s ease-out ${i*30}ms both">
+      <td><span class="gpu-badge">${o.gpu}</span></td>
+      <td><div style="font-weight:500">${o.provider}</div><div style="font-size:11px;color:var(--text-muted)">${o.region}</div></td>
+      <td>${o.vram} GB</td>
+      <td>${o.vcpu}</td>
+      <td>${o.ram} GB</td>
+      <td>${o.disk} GB</td>
+      <td><span class="price">$${o.price.toFixed(2)}</span> <span class="price-unit">/hr</span></td>
+      <td><span style="color:${scoreColor};font-weight:600;font-family:var(--mono);font-size:13px">${(o.score*100).toFixed(0)}%</span></td>
+      <td><button class="btn btn-primary btn-sm" onclick="quickCreate('${o.gpu}',${o.price})">Rent</button></td>
+    </tr>`;
+  }).join('');
+  document.getElementById('offerCount').textContent = `Showing ${offers.length} offers`;
+}
+
+function filterOffers() {
+  let results = [...OFFERS_DATA];
+  const search = document.getElementById('offerSearch').value.toLowerCase();
+  const gpu = document.getElementById('filterGpu').value;
+  const vram = parseInt(document.getElementById('filterVram').value) || 0;
+  const maxPrice = parseFloat(document.getElementById('filterPrice').value) || Infinity;
+  const sort = document.getElementById('sortOffers').value;
+
+  if (search) results = results.filter(o => o.gpu.toLowerCase().includes(search) || o.provider.toLowerCase().includes(search) || o.region.toLowerCase().includes(search));
+  if (gpu) results = results.filter(o => o.gpu === gpu);
+  if (vram) results = results.filter(o => o.vram >= vram);
+  if (maxPrice < Infinity) results = results.filter(o => o.price <= maxPrice);
+
+  switch(sort) {
+    case 'price_asc': results.sort((a,b) => a.price - b.price); break;
+    case 'price_desc': results.sort((a,b) => b.price - a.price); break;
+    case 'vram_desc': results.sort((a,b) => b.vram - a.vram); break;
+    case 'score_desc': results.sort((a,b) => b.score - a.score); break;
+  }
+  renderOffers(results);
+}
+
+function resetFilters() {
+  document.getElementById('offerSearch').value = '';
+  document.getElementById('filterGpu').value = '';
+  document.getElementById('filterVram').value = '';
+  document.getElementById('filterPrice').value = '';
+  document.getElementById('sortOffers').value = 'price_asc';
+  filterOffers();
+}
+
+function quickCreate(gpu, price) {
+  openCreateModal();
+  const gpuMap = {"A100 80GB":"NVIDIA A100 80GB PCIe","A100 40GB":"NVIDIA A100 40GB PCIe","H100 80GB":"NVIDIA H100 80GB PCIe","RTX 4090":"NVIDIA RTX 4090","RTX 3090":"NVIDIA RTX 3090","RTX A6000":"NVIDIA RTX A6000","L40S":"NVIDIA L40S"};
+  document.getElementById('newInstanceGpu').value = gpuMap[gpu] || gpu;
+  document.getElementById('newInstanceBid').value = price.toFixed(2);
+  document.getElementById('newInstanceName').value = gpu.toLowerCase().replace(/[^a-z0-9]/g,'-').substring(0,20) + '-' + Date.now().toString(36).slice(-4);
+}
+
+// ===== INSTANCE CREATION MODAL =====
+function openCreateModal() { document.getElementById('createModal').classList.add('open'); }
+function closeCreateModal() { document.getElementById('createModal').classList.remove('open'); }
+
+function createInstance() {
+  const name = document.getElementById('newInstanceName').value.trim();
+  const gpu = document.getElementById('newInstanceGpu').value;
+  if (!name) return showToast('Please enter an instance name','error');
+  if (!gpu) return showToast('Please select a GPU type','error');
+
+  const gpuShort = gpu.replace('NVIDIA ','');
+  const newInst = {
+    id: 'i-' + Math.random().toString(36).substring(3,8),
+    name,
+    gpu: gpuShort,
+    gpuCount: parseInt(document.getElementById('newInstanceGpuCount').value),
+    provider: 'Vast.ai',
+    region: 'us-west-1',
+    ip: '--',
+    status: 'creating',
+    cost: (OFFERS_DATA.find(o => o.gpu === gpuShort)?.price || 1.00) * parseInt(document.getElementById('newInstanceGpuCount').value),
+    uptime: '--',
+    disk: parseInt(document.getElementById('newInstanceDisk').value),
+    ram: 64,
+    image: document.getElementById('newInstanceImage').value.split(':')[0],
+    createdAt: new Date()
+  };
+  instances.unshift(newInst);
+  closeCreateModal();
+  updateInstanceCount();
+  showToast(`Instance "${name}" is being provisioned...`,'success');
+  // Simulate coming online
+  setTimeout(() => {
+    newInst.status = 'online';
+    newInst.ip = `10.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}`;
+    newInst.uptime = '0h 1m';
+    showToast(`Instance "${name}" is now online!`,'success');
+    if (currentView === 'instances') renderInstances();
+    updateInstanceCount();
+  }, 4000 + Math.random()*3000);
+  if (currentView === 'instances') renderInstances();
+  // Reset form
+  document.getElementById('newInstanceName').value = '';
+  document.getElementById('newInstanceGpu').value = '';
+  document.getElementById('newInstanceBid').value = '';
+}
+
+// ===== INSTANCES =====
+function renderInstances() {
+  let filtered = currentInstanceFilter === 'all' ? instances : instances.filter(i => i.status === currentInstanceFilter);
+  updateInstanceStats();
+
+  if (instanceViewMode === 'grid') {
+    document.getElementById('instancesGridView').style.display = '';
+    document.getElementById('instancesListView').style.display = 'none';
+    renderInstanceGrid(filtered);
+  } else {
+    document.getElementById('instancesGridView').style.display = 'none';
+    document.getElementById('instancesListView').style.display = '';
+    renderInstanceList(filtered);
+  }
+}
+
+function renderInstanceGrid(list) {
+  const el = document.getElementById('instancesGridView');
+  if (list.length === 0) {
+    el.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/></svg><h3>No instances found</h3><p>Create a new instance to get started</p></div>`;
+    return;
+  }
+  el.innerHTML = list.map(inst => {
+    const statusTag = inst.status === 'online' ? `<span class="tag tag-online">Online</span>` :
+                      inst.status === 'creating' ? `<span class="tag tag-creating">Creating</span>` :
+                      `<span class="tag tag-offline">Offline</span>`;
+    return `<div class="card instance-card fade-up">
+      <div class="instance-card-header">
+        <div class="instance-name"><span class="instance-dot ${inst.status}"></span> ${inst.name}</div>
+        <div class="dropdown">
+          <button class="topbar-btn" style="width:28px;height:28px" onclick="toggleDropdown(event,'dropdown-${inst.id}')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>
+          </button>
+          <div class="dropdown-menu" id="dropdown-${inst.id}">
+            <div class="dropdown-item" onclick="instanceAction('${inst.id}','ssh')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg> SSH Connect</div>
+            <div class="dropdown-item" onclick="instanceAction('${inst.id}','restart')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Restart</div>
+            <div class="dropdown-item" onclick="instanceAction('${inst.id}','logs')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> View Logs</div>
+            <div class="dropdown-item danger" onclick="instanceAction('${inst.id}','stop')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg> Terminate</div>
+          </div>
+        </div>
+      </div>
+      <div class="instance-card-body">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+          <span class="gpu-badge">${inst.gpu}${inst.gpuCount > 1 ? ' x'+inst.gpuCount : ''}</span>
+          ${statusTag}
+        </div>
+        <div class="instance-specs">
+          <div class="instance-spec"><div class="label">IP Address</div><div class="value">${inst.ip}</div></div>
+          <div class="instance-spec"><div class="label">Cost</div><div class="value" style="color:var(--green)">$${inst.cost.toFixed(2)}/hr</div></div>
+          <div class="instance-spec"><div class="label">Uptime</div><div class="value">${inst.uptime}</div></div>
+          <div class="instance-spec"><div class="label">Disk</div><div class="value">${inst.disk} GB</div></div>
+        </div>
+      </div>
+      <div class="instance-card-footer">
+        <span style="font-size:11px;color:var(--text-muted)">${inst.provider}</span>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-ghost btn-sm" onclick="instanceAction('${inst.id}','ssh')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            SSH
+          </button>
+          <button class="btn btn-danger btn-sm" onclick="instanceAction('${inst.id}','stop')">Terminate</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderInstanceList(list) {
+  const body = document.getElementById('instancesTableBody');
+  if (list.length === 0) {
+    body.innerHTML = `<tr><td colspan="7"><div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/></svg><h3>No instances found</h3><p>Create a new instance to get started</p></div></td></tr>`;
+    return;
+  }
+  body.innerHTML = list.map(inst => {
+    const statusTag = inst.status === 'online' ? `<span class="tag tag-online">Online</span>` :
+                      inst.status === 'creating' ? `<span class="tag tag-creating">Creating</span>` :
+                      `<span class="tag tag-offline">Offline</span>`;
+    return `<tr>
+      <td>${statusTag}</td>
+      <td style="font-weight:600">${inst.name}</td>
+      <td><span class="gpu-badge">${inst.gpu}${inst.gpuCount > 1 ? ' x'+inst.gpuCount : ''}</span></td>
+      <td style="font-family:var(--mono);font-size:12px;color:var(--text-dim)">${inst.ip}</td>
+      <td><span class="price">$${inst.cost.toFixed(2)}</span> <span class="price-unit">/hr</span></td>
+      <td style="color:var(--text-dim)">${inst.uptime}</td>
+      <td style="white-space:nowrap">
+        <div style="display:flex;gap:4px">
+          <button class="btn btn-ghost btn-sm" onclick="instanceAction('${inst.id}','ssh')">SSH</button>
+          <button class="btn btn-ghost btn-sm" onclick="instanceAction('${inst.id}','restart')">Restart</button>
+          <button class="btn btn-danger btn-sm" onclick="instanceAction('${inst.id}','stop')">Stop</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function filterInstances(filter, btn) {
+  currentInstanceFilter = filter;
+  document.querySelectorAll('#instanceFilterTabs .tab-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderInstances();
+}
+
+function setInstanceView(mode) {
+  instanceViewMode = mode;
+  document.getElementById('viewGrid').classList.toggle('active', mode === 'grid');
+  document.getElementById('viewList').classList.toggle('active', mode === 'list');
+  renderInstances();
+}
+
+function instanceAction(id, action) {
+  const inst = instances.find(i => i.id === id);
+  if (!inst) return;
+  closeAllDropdowns();
+  switch(action) {
+    case 'ssh':
+      if (inst.status === 'creating') return showToast('Instance is still being created','error');
+      if (inst.status === 'offline') return showToast('Instance is not running','error');
+      showToast(`SSH: ssh root@${inst.ip}`,'info');
+      addLog(inst.name, 'info', `SSH connection opened from ${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}`);
+      break;
+    case 'restart':
+      if (inst.status !== 'online') return showToast('Cannot restart this instance','error');
+      inst.status = 'creating';
+      inst.ip = '--';
+      renderInstances();
+      showToast(`Restarting "${inst.name}"...`,'info');
+      setTimeout(() => {
+        inst.status = 'online';
+        inst.ip = `10.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}`;
+        showToast(`"${inst.name}" restarted successfully`,'success');
+        renderInstances(); updateInstanceCount();
+      }, 5000+Math.random()*3000);
+      break;
+    case 'stop':
+      showConfirm('Terminate Instance',`Are you sure you want to terminate "${inst.name}"? This action cannot be undone.`, () => {
+        inst.status = 'offline';
+        inst.ip = '--';
+        inst.uptime = '--';
+        renderInstances(); updateInstanceCount();
+        showToast(`Instance "${inst.name}" terminated`,'success');
+      });
+      break;
+    case 'logs':
+      navigate('logs');
+      document.getElementById('logInstanceSelect').value = inst.name;
+      loadLogs();
+      break;
+  }
+}
+
+function updateInstanceStats() {
+  const running = instances.filter(i => i.status === 'online').length;
+  const creating = instances.filter(i => i.status === 'creating').length;
+  const stopped = instances.filter(i => i.status === 'offline').length;
+  const hourly = instances.filter(i => i.status === 'online').reduce((s,i) => s+i.cost,0);
+  document.getElementById('statRunning').textContent = running;
+  document.getElementById('statCreating').textContent = creating;
+  document.getElementById('statStopped').textContent = stopped;
+  document.getElementById('statHourly').textContent = '$' + hourly.toFixed(2);
+}
+
+function updateInstanceCount() {
+  const el = document.getElementById('instanceCount');
+  el.textContent = instances.length;
+}
+
+// ===== LOGS =====
+const LOG_MESSAGES = {
+  info: [
+    "Container started successfully",
+    "GPU driver loaded: NVIDIA {gpu}",
+    "CUDA version: 12.2.0",
+    "Allocated {vram} GB GPU memory",
+    "Process started with PID {pid}",
+    "Disk usage: {disk}%",
+    "Network throughput: {net} MB/s",
+    "Heartbeat check passed",
+    "SSH daemon listening on port 22",
+    "Jupyter Notebook accessible on port 8888",
+    "Docker container healthy",
+    "Mounting volumes...",
+  ],
+  warn: [
+    "GPU temperature elevated: {temp}C",
+    "Memory usage above 85%: {mem}% utilized",
+    "Disk space running low: {disk}% used",
+    "High CPU utilization detected: {cpu}%",
+    "Network latency spike: {lat}ms",
+    "Rate limit approaching for API calls",
+    "Swap usage increasing: {swap} GB",
+  ],
+  error: [
+    "CUDA out of memory error",
+    "Connection timeout to peer {peer}",
+    "Process crashed with exit code {code}",
+    "Failed to allocate GPU memory",
+    "Health check failed: container unresponsive",
+  ],
+  debug: [
+    "Loading model weights from checkpoint",
+    "Batch {batch}: loss={loss}, lr={lr}",
+    "GC freed {gc} MB of memory",
+    "Scheduler tick: {tick}",
+    "Received {msgs} messages from queue",
+  ]
+};
+
+function generateLogLine() {
+  const levels = ['info','info','info','info','warn','warn','debug','debug','debug','error'];
+  const level = levels[Math.floor(Math.random()*levels.length)];
+  const msgs = LOG_MESSAGES[level];
+  let msg = msgs[Math.floor(Math.random()*msgs.length)];
+  msg = msg.replace('{gpu}','A100/H100/RTX')
+    .replace('{pid}', Math.floor(Math.random()*65535))
+    .replace('{disk}', Math.floor(40+Math.random()*55))
+    .replace('{net}', (Math.random()*500).toFixed(1))
+    .replace('{mem}', Math.floor(70+Math.random()*28))
+    .replace('{cpu}', Math.floor(60+Math.random()*38))
+    .replace('{temp}', Math.floor(72+Math.random()*15))
+    .replace('{lat}', Math.floor(100+Math.random()*400))
+    .replace('{swap}', (Math.random()*4).toFixed(1))
+    .replace('{peer}', `10.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}`)
+    .replace('{code}', Math.floor(Math.random()*3)+1)
+    .replace('{batch}', Math.floor(Math.random()*1000))
+    .replace('{loss}', (Math.random()*2).toFixed(4))
+    .replace('{lr}', (Math.random()*0.001).toFixed(6))
+    .replace('{gc}', Math.floor(Math.random()*500))
+    .replace('{tick}', Math.floor(Date.now()/5000))
+    .replace('{msgs}', Math.floor(Math.random()*50));
+  const instNames = instances.map(i => i.name).concat(['docker daemon','system','service-monitor']);
+  const now = new Date();
+  const time = now.toTimeString().split(' ')[0];
+  return { time, level, instance: instNames[Math.floor(Math.random()*instNames.length)], msg, ts: now.getTime() };
+}
+
+function addLog(instance, level, msg) {
+  const now = new Date();
+  logEntries.push({ time: now.toTimeString().split(' ')[0], level, instance: instance || 'system', msg, ts: now.getTime() });
+  renderLogs();
+}
+
+function startLogStream() {
+  if (logInterval) clearInterval(logInterval);
+  // Seed some logs
+  if (logEntries.length === 0) {
+    for (let i = 0; i < 30; i++) logEntries.push(generateLogLine());
+    // make sure timestamps are ascending for display
+    logEntries.sort((a,b) => a.ts - b.ts);
+    const base = logEntries[0].ts;
+    logEntries.forEach((l,i) => {
+      l.ts = base + i * (500 + Math.random()*2000);
+      const d = new Date(l.ts);
+      l.time = d.toTimeString().split(' ')[0];
+    });
+  }
+  renderLogs();
+  logInterval = setInterval(() => {
+    logEntries.push(generateLogLine());
+    if (logEntries.length > 500) logEntries = logEntries.slice(-400);
+    renderLogs();
+  }, 1500 + Math.random()*2000);
+}
+
+function stopLogStream() {
+  if (logInterval) { clearInterval(logInterval); logInterval = null; }
+}
+
+function renderLogs() {
+  const inst = document.getElementById('logInstanceSelect').value;
+  const level = document.getElementById('logLevel').value;
+  const search = document.getElementById('logSearch').value.toLowerCase();
+
+  let filtered = logEntries.filter(l => {
+    if (inst !== 'all' && l.instance !== inst) return false;
+    if (level !== 'all' && l.level !== level) return false;
+    if (search && !l.msg.toLowerCase().includes(search) && !l.instance.toLowerCase().includes(search)) return false;
+    return true;
+  });
+
+  const el = document.getElementById('logContent');
+  el.innerHTML = filtered.map(l => `<div class="log-line"><span class="log-time">${l.time}</span><span class="log-level ${l.level}">${l.level}</span><span style="color:var(--text-muted);flex-shrink:0;min-width:160px;font-size:11px">[${l.instance}]</span><span class="log-msg">${escapeHtml(l.msg)}</span></div>`).join('');
+  document.getElementById('logCount').textContent = `${filtered.length} entries`;
+
+  if (autoScroll) {
+    const viewer = document.getElementById('logViewer');
+    viewer.scrollTop = viewer.scrollHeight;
+  }
+}
+
+function filterLogs() { renderLogs(); }
+function loadLogs() { renderLogs(); }
+
+function clearLogs() {
+  logEntries = [];
+  renderLogs();
+  showToast('Logs cleared','info');
+}
+
+function toggleAutoScroll() {
+  autoScroll = !autoScroll;
+  const btn = document.getElementById('autoScrollBtn');
+  btn.classList.toggle('btn-primary', autoScroll);
+  btn.classList.toggle('btn-ghost', !autoScroll);
+}
+
+function exportLogs() {
+  const inst = document.getElementById('logInstanceSelect').value;
+  const level = document.getElementById('logLevel').value;
+  let filtered = logEntries.filter(l => {
+    if (inst !== 'all' && l.instance !== inst) return false;
+    if (level !== 'all' && l.level !== level) return false;
+    return true;
+  });
+  const text = filtered.map(l => `${l.time} [${l.level.toUpperCase()}] [${l.instance}] ${l.msg}`).join('\n');
+  const blob = new Blob([text], { type:'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'vastapi-logs.txt'; a.click();
+  URL.revokeObjectURL(url);
+  showToast(`Exported ${filtered.length} log entries`,'success');
+}
+
+function populateLogInstanceSelect() {
+  const sel = document.getElementById('logInstanceSelect');
+  const current = sel.value;
+  sel.innerHTML = '<option value="all">All Instances</option>' + instances.map(i => `<option value="${i.name}">${i.name}</option>`).join('');
+  sel.value = current;
+}
+
+// ===== CONFIRM MODAL =====
+let confirmCallback = null;
+function showConfirm(title, msg, callback) {
+  document.getElementById('confirmTitle').textContent = title;
+  document.getElementById('confirmMsg').textContent = msg;
+  confirmCallback = callback;
+  document.getElementById('confirmAction').onclick = () => { if (confirmCallback) confirmCallback(); closeConfirm(); };
+  document.getElementById('confirmModal').classList.add('open');
+}
+function closeConfirm() { document.getElementById('confirmModal').classList.remove('open'); confirmCallback = null; }
+
+// ===== TOAST =====
+function showToast(message, type='info') {
+  const container = document.getElementById('toastContainer');
+  const icons = {
+    success: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+    error: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>'
+  };
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.innerHTML = icons[type] + `<span class="toast-text">${message}</span>`;
+  container.appendChild(toast);
+  setTimeout(() => { toast.style.opacity = '0'; toast.style.transform = 'translateX(100px)'; toast.style.transition = 'all .3s'; setTimeout(() => toast.remove(), 300); }, 3500);
+}
+
+// ===== DROPDOWN =====
+function toggleDropdown(e, id) {
+  e.stopPropagation();
+  const menu = document.getElementById(id);
+  const wasOpen = menu.classList.contains('open');
+  closeAllDropdowns();
+  if (!wasOpen) menu.classList.add('open');
+}
+function closeAllDropdowns() { document.querySelectorAll('.dropdown-menu').forEach(m => m.classList.remove('open')); }
+document.addEventListener('click', closeAllDropdowns);
+
+// ===== GLOBAL SEARCH =====
+function handleGlobalSearch(val) {
+  if (!val) return;
+  const v = val.toLowerCase();
+  if (v.includes('offer') || v.includes('gpu') || v.includes('a100') || v.includes('h100')) navigate('offers');
+  else if (v.includes('instance') || v.includes('running')) navigate('instances');
+  else if (v.includes('log')) navigate('logs');
+}
+
+// ===== REFRESH =====
+function refreshData() {
+  showToast('Data refreshed','info');
+  filterOffers();
+  if (currentView === 'instances') renderInstances();
+  // Uptime tick
+  instances.forEach(inst => {
+    if (inst.status === 'online') {
+      const parts = inst.uptime.match(/(\d+)h (\d+)m/);
+      if (parts) {
+        let m = parseInt(parts[2]) + 1;
+        let h = parseInt(parts[1]);
+        if (m >= 60) { m = 0; h++; }
+        inst.uptime = `${h}h ${m}m`;
+      }
+    }
+  });
+}
+
+// ===== UTILS =====
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+// ===== RESPONSIVE =====
+function checkResponsive() {
+  const toggle = document.getElementById('menuToggle');
+  if (window.innerWidth <= 900) toggle.style.display = 'flex';
+  else { toggle.style.display = 'none'; document.getElementById('sidebar').classList.remove('open'); }
+}
+window.addEventListener('resize', checkResponsive);
+
+// ===== INIT =====
+checkResponsive();
+filterOffers();
+updateInstanceCount();
+// Auto-scroll starts active
+document.getElementById('autoScrollBtn').classList.remove('btn-ghost');
+document.getElementById('autoScrollBtn').classList.add('btn-primary');
+</script>
+
+</body>
+</html>

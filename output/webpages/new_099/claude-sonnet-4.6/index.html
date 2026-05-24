@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>密码工具 — 强度检测与生成器</title>
+  <style>
+    /* ── Reset & Base ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0f1117;
+      --surface:   #1a1d27;
+      --surface2:  #22263a;
+      --border:    #2e3250;
+      --accent:    #6c63ff;
+      --accent2:   #a78bfa;
+      --text:      #e2e8f0;
+      --muted:     #7c849e;
+      --red:       #f87171;
+      --orange:    #fb923c;
+      --yellow:    #facc15;
+      --teal:      #2dd4bf;
+      --green:     #4ade80;
+      --radius:    12px;
+      --shadow:    0 8px 32px rgba(0,0,0,.45);
+    }
+
+    html { font-size: 15px; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 16px 80px;
+    }
+
+    /* ── Header ── */
+    header {
+      text-align: center;
+      margin-bottom: 40px;
+    }
+    header h1 {
+      font-size: 2rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, var(--accent2), var(--teal));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: -.5px;
+    }
+    header p {
+      color: var(--muted);
+      margin-top: 6px;
+      font-size: .9rem;
+    }
+
+    /* ── Card ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      width: 100%;
+      max-width: 680px;
+      padding: 28px 28px 32px;
+    }
+
+    .section-title {
+      font-size: .75rem;
+      font-weight: 600;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    /* ── Password Input ── */
+    .input-wrap {
+      position: relative;
+      margin-bottom: 20px;
+    }
+    .input-wrap input {
+      width: 100%;
+      padding: 14px 96px 14px 16px;
+      background: var(--surface2);
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 1.05rem;
+      font-family: 'Courier New', monospace;
+      letter-spacing: .08em;
+      outline: none;
+      transition: border-color .2s;
+    }
+    .input-wrap input:focus { border-color: var(--accent); }
+    .input-wrap input::placeholder { color: var(--muted); letter-spacing: 0; font-family: inherit; }
+
+    .input-actions {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      gap: 6px;
+    }
+    .icon-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 6px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: color .2s, background .2s;
+    }
+    .icon-btn:hover { color: var(--text); background: var(--border); }
+    .icon-btn svg { width: 18px; height: 18px; }
+
+    /* ── Strength Meter ── */
+    .strength-bar-track {
+      height: 6px;
+      background: var(--surface2);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-bottom: 8px;
+    }
+    .strength-bar-fill {
+      height: 100%;
+      border-radius: 99px;
+      width: 0%;
+      transition: width .4s cubic-bezier(.4,0,.2,1), background .4s;
+    }
+
+    .strength-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 22px;
+    }
+    .strength-label {
+      font-size: .85rem;
+      font-weight: 600;
+    }
+    .strength-score {
+      font-size: .78rem;
+      color: var(--muted);
+    }
+
+    /* Score segment bars */
+    .score-bars {
+      display: flex;
+      gap: 5px;
+      margin-bottom: 24px;
+    }
+    .score-bar {
+      flex: 1;
+      height: 5px;
+      border-radius: 99px;
+      background: var(--surface2);
+      transition: background .35s;
+    }
+
+    /* ── Criteria List ── */
+    .criteria-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 20px;
+      margin-bottom: 28px;
+    }
+    @media (max-width: 480px) { .criteria-grid { grid-template-columns: 1fr; } }
+
+    .criteria-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: .82rem;
+      color: var(--muted);
+      transition: color .2s;
+    }
+    .criteria-item.pass { color: var(--green); }
+    .criteria-item .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--border);
+      flex-shrink: 0;
+      transition: background .2s, box-shadow .2s;
+    }
+    .criteria-item.pass .dot {
+      background: var(--green);
+      box-shadow: 0 0 6px var(--green);
+    }
+
+    /* ── Entropy & Crack Time ── */
+    .stats-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    @media (max-width: 420px) { .stats-row { grid-template-columns: 1fr; } }
+
+    .stat-card {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+    }
+    .stat-label {
+      font-size: .7rem;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .stat-value {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    /* ── Divider ── */
+    .divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 24px 0;
+    }
+
+    /* ── Generator Controls ── */
+    .gen-options {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+
+    /* Length slider */
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .slider-row label {
+      font-size: .85rem;
+      color: var(--muted);
+      white-space: nowrap;
+      min-width: 56px;
+    }
+    .slider-row input[type=range] {
+      flex: 1;
+      -webkit-appearance: none;
+      height: 5px;
+      border-radius: 99px;
+      background: var(--border);
+      outline: none;
+      cursor: pointer;
+    }
+    .slider-row input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px rgba(108,99,255,.6);
+      cursor: pointer;
+      transition: transform .15s;
+    }
+    .slider-row input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.15); }
+    .slider-val {
+      font-size: .85rem;
+      font-weight: 600;
+      color: var(--text);
+      min-width: 28px;
+      text-align: right;
+    }
+
+    /* Toggle checkboxes */
+    .toggles-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    @media (max-width: 420px) { .toggles-grid { grid-template-columns: 1fr; } }
+
+    .toggle-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      user-select: none;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--surface2);
+      border: 1.5px solid var(--border);
+      transition: border-color .2s, background .2s;
+    }
+    .toggle-item:hover { border-color: var(--accent); }
+    .toggle-item input[type=checkbox] { display: none; }
+    .toggle-item .check-box {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      border: 2px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background .2s, border-color .2s;
+    }
+    .toggle-item input:checked ~ .check-box {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .toggle-item .check-box svg {
+      width: 12px;
+      height: 12px;
+      stroke: #fff;
+      opacity: 0;
+      transition: opacity .15s;
+    }
+    .toggle-item input:checked ~ .check-box svg { opacity: 1; }
+    .toggle-item .toggle-label {
+      font-size: .82rem;
+      color: var(--text);
+    }
+    .toggle-item .toggle-chars {
+      margin-left: auto;
+      font-size: .7rem;
+      color: var(--muted);
+      font-family: monospace;
+    }
+
+    /* Exclude ambiguous */
+    .excl-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      user-select: none;
+      font-size: .82rem;
+      color: var(--muted);
+    }
+    .excl-row input[type=checkbox] { display: none; }
+    .mini-check {
+      width: 15px;
+      height: 15px;
+      border-radius: 4px;
+      border: 2px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background .2s, border-color .2s;
+    }
+    .excl-row input:checked ~ .mini-check {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .mini-check svg { width: 10px; height: 10px; stroke: #fff; opacity: 0; transition: opacity .15s; }
+    .excl-row input:checked ~ .mini-check svg { opacity: 1; }
+
+    /* Generate button */
+    .btn-generate {
+      width: 100%;
+      padding: 14px;
+      background: linear-gradient(135deg, var(--accent), #8b5cf6);
+      border: none;
+      border-radius: 8px;
+      color: #fff;
+      font-size: .95rem;
+      font-weight: 600;
+      cursor: pointer;
+      letter-spacing: .03em;
+      box-shadow: 0 4px 20px rgba(108,99,255,.35);
+      transition: opacity .2s, transform .15s, box-shadow .2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .btn-generate:hover { opacity: .9; transform: translateY(-1px); box-shadow: 0 6px 24px rgba(108,99,255,.5); }
+    .btn-generate:active { transform: translateY(0); }
+    .btn-generate svg { width: 18px; height: 18px; }
+
+    /* ── Copy Toast ── */
+    .toast {
+      position: fixed;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--green);
+      color: #052e16;
+      padding: 10px 20px;
+      border-radius: 99px;
+      font-size: .85rem;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .3s, transform .3s;
+      white-space: nowrap;
+      z-index: 999;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* ── History ── */
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: 200px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .history-list::-webkit-scrollbar { width: 4px; }
+    .history-list::-webkit-scrollbar-track { background: transparent; }
+    .history-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
+
+    .history-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-size: .82rem;
+      font-family: monospace;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color .2s;
+    }
+    .history-item:hover { border-color: var(--accent); }
+    .history-item .hist-pw { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .history-item .hist-strength {
+      font-size: .7rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 99px;
+    }
+    .hist-very-strong { background: rgba(74,222,128,.15); color: var(--green); }
+    .hist-strong      { background: rgba(45,212,191,.15); color: var(--teal); }
+    .hist-medium      { background: rgba(250,204,21,.15); color: var(--yellow); }
+    .hist-weak        { background: rgba(251,146,60,.15); color: var(--orange); }
+    .hist-very-weak   { background: rgba(248,113,113,.15); color: var(--red); }
+
+    .empty-history {
+      text-align: center;
+      color: var(--muted);
+      font-size: .82rem;
+      padding: 16px 0;
+    }
+
+    /* Animated placeholder dots for empty pw field */
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>密码工具</h1>
+  <p>实时强度检测 · 随机密码生成 · 特征校验分析</p>
+</header>
+
+<!-- ───────── CHECKER CARD ───────── -->
+<div class="card" style="margin-bottom:20px">
+  <div class="section-title">密码强度检测</div>
+
+  <div class="input-wrap">
+    <input type="password" id="pwInput" placeholder="在此输入密码以检测强度…" autocomplete="off" spellcheck="false" />
+    <div class="input-actions">
+      <button class="icon-btn" id="toggleVisible" title="显示/隐藏密码">
+        <svg id="eyeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="clearBtn" title="清空">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="copyInputBtn" title="复制密码">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Score segment bars -->
+  <div class="score-bars" id="scoreBars">
+    <div class="score-bar" id="bar0"></div>
+    <div class="score-bar" id="bar1"></div>
+    <div class="score-bar" id="bar2"></div>
+    <div class="score-bar" id="bar3"></div>
+    <div class="score-bar" id="bar4"></div>
+  </div>
+
+  <div class="strength-row">
+    <span class="strength-label" id="strengthLabel" style="color:var(--muted)">— 未输入 —</span>
+    <span class="strength-score" id="strengthScore"></span>
+  </div>
+
+  <!-- Criteria -->
+  <div class="criteria-grid" id="criteriaGrid">
+    <div class="criteria-item" id="cr-len">    <span class="dot"></span>长度 ≥ 8 位</div>
+    <div class="criteria-item" id="cr-upper">  <span class="dot"></span>含大写字母 (A-Z)</div>
+    <div class="criteria-item" id="cr-lower">  <span class="dot"></span>含小写字母 (a-z)</div>
+    <div class="criteria-item" id="cr-digit">  <span class="dot"></span>含数字 (0-9)</div>
+    <div class="criteria-item" id="cr-special"><span class="dot"></span>含特殊符号 (!@#…)</div>
+    <div class="criteria-item" id="cr-len16">  <span class="dot"></span>长度 ≥ 16 位（推荐）</div>
+    <div class="criteria-item" id="cr-norepeat"><span class="dot"></span>无连续重复字符</div>
+    <div class="criteria-item" id="cr-noderive"><span class="dot"></span>非常见弱密码模式</div>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-label">信息熵</div>
+      <div class="stat-value" id="entropyVal">— bits</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">暴力破解预估时间</div>
+      <div class="stat-value" id="crackTime">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">字符集大小</div>
+      <div class="stat-value" id="charsetVal">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">密码长度</div>
+      <div class="stat-value" id="pwLen">—</div>
+    </div>
+  </div>
+</div>
+
+<!-- ───────── GENERATOR CARD ───────── -->
+<div class="card" style="margin-bottom:20px">
+  <div class="section-title">密码生成器</div>
+
+  <div class="gen-options">
+    <!-- Length slider -->
+    <div class="slider-row">
+      <label>长度</label>
+      <input type="range" id="lenSlider" min="6" max="64" value="16" />
+      <span class="slider-val" id="lenVal">16</span>
+    </div>
+
+    <!-- Char set toggles -->
+    <div class="toggles-grid">
+      <label class="toggle-item">
+        <input type="checkbox" id="useUpper" checked />
+        <span class="check-box"><svg viewBox="0 0 12 12" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2,6 5,9 10,3"/></svg></span>
+        <span class="toggle-label">大写字母</span>
+        <span class="toggle-chars">A-Z</span>
+      </label>
+      <label class="toggle-item">
+        <input type="checkbox" id="useLower" checked />
+        <span class="check-box"><svg viewBox="0 0 12 12" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2,6 5,9 10,3"/></svg></span>
+        <span class="toggle-label">小写字母</span>
+        <span class="toggle-chars">a-z</span>
+      </label>
+      <label class="toggle-item">
+        <input type="checkbox" id="useDigits" checked />
+        <span class="check-box"><svg viewBox="0 0 12 12" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2,6 5,9 10,3"/></svg></span>
+        <span class="toggle-label">数字</span>
+        <span class="toggle-chars">0-9</span>
+      </label>
+      <label class="toggle-item">
+        <input type="checkbox" id="useSymbols" checked />
+        <span class="check-box"><svg viewBox="0 0 12 12" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2,6 5,9 10,3"/></svg></span>
+        <span class="toggle-label">特殊符号</span>
+        <span class="toggle-chars">!@#…</span>
+      </label>
+    </div>
+
+    <!-- Exclude ambiguous -->
+    <label class="excl-row">
+      <input type="checkbox" id="excludeAmbig" />
+      <span class="mini-check"><svg viewBox="0 0 10 10" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="1,5 4,8 9,2"/></svg></span>
+      排除易混淆字符（0 O o 1 l I | ` ' " , .）
+    </label>
+  </div>
+
+  <button class="btn-generate" id="genBtn">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
+      <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+    </svg>
+    生成随机密码
+  </button>
+</div>
+
+<!-- ───────── HISTORY CARD ───────── -->
+<div class="card">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+    <div class="section-title" style="margin-bottom:0">最近生成记录</div>
+    <button class="icon-btn" id="clearHistBtn" title="清空记录" style="font-size:.72rem;gap:4px;padding:5px 10px;color:var(--muted);border:1px solid var(--border);border-radius:6px">
+      清空
+    </button>
+  </div>
+  <div class="history-list" id="historyList">
+    <div class="empty-history" id="emptyHist">暂无记录，点击"生成随机密码"开始</div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast">已复制到剪贴板 ✓</div>
+
+<script>
+/* ════════════════════════════════════════════
+   Utility helpers
+════════════════════════════════════════════ */
+const $ = id => document.getElementById(id);
+
+function showToast(msg = '已复制到剪贴板 ✓') {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function copyText(text) {
+  if (!text) return;
+  navigator.clipboard.writeText(text).then(() => showToast()).catch(() => {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.cssText = 'position:fixed;top:-999px';
+    document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove();
+    showToast();
+  });
+}
+
+/* ════════════════════════════════════════════
+   Strength analyser
+════════════════════════════════════════════ */
+const COMMON_PATTERNS = [
+  /^(password|passwd|pass|pwd|qwerty|abc|123|1234|12345|123456|letmein|welcome|admin|root|test|guest|login|iloveyou|monkey|dragon|master|sunshine|princess|shadow|superman|batman|trustno1)/i,
+  /^[0-9]+$/,         // digits only
+  /^[a-zA-Z]+$/,      // letters only
+  /(.)\1{2,}/,        // same char 3+ times
+  /(?:012|123|234|345|456|567|678|789|890|abc|bcd|cde|def|efg|fgh|ghi|hij|ijk|jkl|klm|lmn|mno|nop|opq|pqr|qrs|rst|stu|tuv|uvw|vwx|wxy|xyz)/i,
+];
+
+function calcCharset(pw) {
+  let n = 0;
+  if (/[a-z]/.test(pw)) n += 26;
+  if (/[A-Z]/.test(pw)) n += 26;
+  if (/[0-9]/.test(pw)) n += 10;
+  if (/[^a-zA-Z0-9]/.test(pw)) n += 32;
+  return n || 1;
+}
+
+function calcEntropy(pw) {
+  if (!pw) return 0;
+  return +(pw.length * Math.log2(calcCharset(pw))).toFixed(1);
+}
+
+function estimateCrackTime(entropy) {
+  // assume 10^10 guesses/sec (GPU cluster)
+  const guesses = Math.pow(2, entropy);
+  const seconds = guesses / 1e10;
+  if (seconds < 0.001)        return '瞬间破解';
+  if (seconds < 1)            return `${(seconds*1000).toFixed(0)} 毫秒`;
+  if (seconds < 60)           return `${seconds.toFixed(1)} 秒`;
+  if (seconds < 3600)         return `${(seconds/60).toFixed(1)} 分钟`;
+  if (seconds < 86400)        return `${(seconds/3600).toFixed(1)} 小时`;
+  if (seconds < 2592000)      return `${(seconds/86400).toFixed(1)} 天`;
+  if (seconds < 31536000)     return `${(seconds/2592000).toFixed(1)} 个月`;
+  if (seconds < 3153600000)   return `${(seconds/31536000).toFixed(0)} 年`;
+  if (seconds < 3.154e13)     return `${(seconds/3153600000).toFixed(0)} 千年`;
+  return '极难破解';
+}
+
+function getScore(pw) {
+  if (!pw) return 0;
+  let score = 0;
+  if (pw.length >= 8)  score++;
+  if (pw.length >= 12) score++;
+  if (pw.length >= 16) score++;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
+  if (/[0-9]/.test(pw)) score++;
+  if (/[^a-zA-Z0-9]/.test(pw)) score++;
+  // penalise
+  if (COMMON_PATTERNS.some(r => r.test(pw))) score = Math.max(0, score - 3);
+  if (/(.)\1{2,}/.test(pw)) score = Math.max(0, score - 1);
+  return Math.min(score, 5);
+}
+
+const SCORE_META = [
+  { label: '极弱', color: '#f87171', cls: 'hist-very-weak' },
+  { label: '弱',   color: '#fb923c', cls: 'hist-weak' },
+  { label: '一般', color: '#facc15', cls: 'hist-medium' },
+  { label: '强',   color: '#2dd4bf', cls: 'hist-strong' },
+  { label: '很强', color: '#4ade80', cls: 'hist-very-strong' },
+  { label: '极强', color: '#4ade80', cls: 'hist-very-strong' },
+];
+
+function analyse(pw) {
+  const score   = getScore(pw);
+  const entropy = calcEntropy(pw);
+  const charset = calcCharset(pw);
+  const meta    = pw ? SCORE_META[score] : null;
+
+  const criteria = {
+    'cr-len':      pw.length >= 8,
+    'cr-upper':    /[A-Z]/.test(pw),
+    'cr-lower':    /[a-z]/.test(pw),
+    'cr-digit':    /[0-9]/.test(pw),
+    'cr-special':  /[^a-zA-Z0-9]/.test(pw),
+    'cr-len16':    pw.length >= 16,
+    'cr-norepeat': !/(.)\1{2,}/.test(pw),
+    'cr-noderive': !COMMON_PATTERNS.some(r => r.test(pw)),
+  };
+
+  return { score, entropy, charset, meta, criteria };
+}
+
+/* ════════════════════════════════════════════
+   UI update
+════════════════════════════════════════════ */
+function updateUI(pw) {
+  const { score, entropy, charset, meta, criteria } = analyse(pw);
+
+  // Segment bars
+  for (let i = 0; i < 5; i++) {
+    const bar = $(`bar${i}`);
+    if (!pw) { bar.style.background = 'var(--surface2)'; continue; }
+    bar.style.background = i <= score - 1 ? (meta ? meta.color : '#444') : 'var(--surface2)';
+  }
+
+  // Label
+  const lbl = $('strengthLabel');
+  if (!pw) {
+    lbl.textContent = '— 未输入 —';
+    lbl.style.color = 'var(--muted)';
+  } else {
+    lbl.textContent = meta.label;
+    lbl.style.color = meta.color;
+  }
+
+  // Score
+  $('strengthScore').textContent = pw ? `得分 ${score} / 5` : '';
+
+  // Criteria
+  Object.entries(criteria).forEach(([id, pass]) => {
+    const el = $(id);
+    if (pw) {
+      el.classList.toggle('pass', pass);
+    } else {
+      el.classList.remove('pass');
+    }
+  });
+
+  // Stats
+  $('entropyVal').textContent  = pw ? `${entropy} bits` : '—';
+  $('crackTime').textContent   = pw ? estimateCrackTime(entropy) : '—';
+  $('charsetVal').textContent  = pw ? charset + ' 个字符' : '—';
+  $('pwLen').textContent       = pw ? pw.length + ' 位' : '—';
+}
+
+/* ════════════════════════════════════════════
+   Input events
+════════════════════════════════════════════ */
+$('pwInput').addEventListener('input', e => updateUI(e.target.value));
+
+// Toggle visibility
+$('toggleVisible').addEventListener('click', () => {
+  const inp = $('pwInput');
+  const showing = inp.type === 'text';
+  inp.type = showing ? 'password' : 'text';
+  $('eyeIcon').innerHTML = showing
+    ? `<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>`
+    : `<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+       <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+       <line x1="1" y1="1" x2="23" y2="23"/>`;
+});
+
+$('clearBtn').addEventListener('click', () => {
+  $('pwInput').value = '';
+  updateUI('');
+});
+
+$('copyInputBtn').addEventListener('click', () => {
+  const v = $('pwInput').value;
+  if (v) copyText(v); else showToast('请先输入密码');
+});
+
+/* ════════════════════════════════════════════
+   Generator
+════════════════════════════════════════════ */
+const UPPER   = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const LOWER   = 'abcdefghijklmnopqrstuvwxyz';
+const DIGITS  = '0123456789';
+const SYMBOLS = '!@#$%^&*()-_=+[]{}|;:,.<>?/~`';
+const AMBIG   = new Set([...'0Oo1lI|`\'",.']);
+
+$('lenSlider').addEventListener('input', e => { $('lenVal').textContent = e.target.value; });
+
+function buildCharset() {
+  const excl = $('excludeAmbig').checked;
+  const filter = s => excl ? [...s].filter(c => !AMBIG.has(c)).join('') : s;
+  let pool = '';
+  if ($('useUpper').checked)   pool += filter(UPPER);
+  if ($('useLower').checked)   pool += filter(LOWER);
+  if ($('useDigits').checked)  pool += filter(DIGITS);
+  if ($('useSymbols').checked) pool += filter(SYMBOLS);
+  return pool;
+}
+
+function generatePassword() {
+  const len  = +$('lenSlider').value;
+  const pool = buildCharset();
+  if (!pool) { showToast('请至少选择一种字符类型'); return null; }
+
+  // Ensure at least one char from each selected group
+  const groups = [];
+  const excl = $('excludeAmbig').checked;
+  const filter = s => excl ? [...s].filter(c => !AMBIG.has(c)).join('') : s;
+  if ($('useUpper').checked  && filter(UPPER))   groups.push(filter(UPPER));
+  if ($('useLower').checked  && filter(LOWER))   groups.push(filter(LOWER));
+  if ($('useDigits').checked && filter(DIGITS))  groups.push(filter(DIGITS));
+  if ($('useSymbols').checked && filter(SYMBOLS)) groups.push(filter(SYMBOLS));
+
+  const arr = new Uint32Array(len);
+  crypto.getRandomValues(arr);
+
+  // Fill mandatory chars from each group first
+  const chars = Array.from({length: len}, (_, i) => {
+    if (i < groups.length) {
+      const g = groups[i];
+      return g[arr[i] % g.length];
+    }
+    return pool[arr[i] % pool.length];
+  });
+
+  // Fisher-Yates shuffle using crypto randomness
+  const shuf = new Uint32Array(len);
+  crypto.getRandomValues(shuf);
+  for (let i = len - 1; i > 0; i--) {
+    const j = shuf[i] % (i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+
+  return chars.join('');
+}
+
+/* ════════════════════════════════════════════
+   History
+════════════════════════════════════════════ */
+let history = [];
+
+function renderHistory() {
+  const list = $('historyList');
+  const empty = $('emptyHist');
+  if (!history.length) {
+    empty.style.display = '';
+    // remove all items
+    [...list.querySelectorAll('.history-item')].forEach(el => el.remove());
+    return;
+  }
+  empty.style.display = 'none';
+  // rebuild
+  [...list.querySelectorAll('.history-item')].forEach(el => el.remove());
+  history.forEach(({pw, meta}) => {
+    const div = document.createElement('div');
+    div.className = 'history-item';
+    div.innerHTML = `<span class="hist-pw">${escHtml(pw)}</span>
+      <span class="hist-strength ${meta.cls}">${meta.label}</span>`;
+    div.addEventListener('click', () => {
+      copyText(pw);
+      // also load into input
+      $('pwInput').value = pw;
+      updateUI(pw);
+    });
+    list.prepend(div);
+  });
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+$('genBtn').addEventListener('click', () => {
+  const pw = generatePassword();
+  if (!pw) return;
+  // Send to input
+  $('pwInput').value = pw;
+  updateUI(pw);
+  // Add to history (max 20)
+  const { meta } = analyse(pw);
+  history.unshift({ pw, meta });
+  if (history.length > 20) history.pop();
+  renderHistory();
+  copyText(pw);
+});
+
+$('clearHistBtn').addEventListener('click', () => {
+  history = [];
+  renderHistory();
+});
+
+/* ════════════════════════════════════════════
+   Init
+════════════════════════════════════════════ */
+updateUI('');
+renderHistory();
+</script>
+</body>
+</html>

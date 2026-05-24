@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>物流异常预警监控系统</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://unpkg.com/@tailwindcss/cdn@4/dist/index.global.js"></script>
+
+    <!-- ECharts -->
+    <script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <style type="text/tailwindcss">
+        @layer base {
+            :root {
+                --color-bg: #0f172a;
+                --color-card: #1e293b;
+                --color-border: #334155;
+                --color-text: #f1f5f9;
+                --color-text-secondary: #94a3b8;
+                --color-primary: #3b82f6;
+                --color-success: #10b981;
+                --color-warning: #f59e0b;
+                --color-danger: #ef4444;
+                --color-info: #06b6d4;
+            }
+            body {
+                background-color: var(--color-bg);
+                color: var(--color-text);
+            }
+        }
+
+        @layer components {
+            .glass-panel {
+                background: rgba(30, 41, 59, 0.8);
+                backdrop-filter: blur(12px);
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                border-radius: 16px;
+            }
+
+            .metric-card {
+                @apply glass-panel p-6 transition-all duration-300 hover:scale-[1.02] cursor-pointer;
+            }
+
+            .metric-card:hover {
+                box-shadow: 0 0 30px rgba(59, 130, 246, 0.15);
+            }
+
+            .status-badge {
+                @apply px-3 py-1 rounded-full text-xs font-medium;
+            }
+
+            .status-pending {
+                @apply bg-yellow-500/20 text-yellow-400 border border-yellow-500/30;
+            }
+
+            .status-processing {
+                @apply bg-blue-500/20 text-blue-400 border border-blue-500/30;
+            }
+
+            .status-resolved {
+                @apply bg-green-500/20 text-green-400 border border-green-500/30;
+            }
+
+            .priority-high {
+                @apply bg-red-500/20 text-red-400 border border-red-500/30;
+            }
+
+            .priority-medium {
+                @apply bg-orange-500/20 text-orange-400 border border-orange-500/30;
+            }
+
+            .priority-low {
+                @apply bg-gray-500/20 text-gray-400 border border-gray-500/30;
+            }
+
+            .table-row-hover {
+                @apply transition-all duration-200 hover:bg-white/5;
+            }
+
+            .btn-primary {
+                @apply px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-all duration-200 flex items-center gap-2;
+            }
+
+            .btn-secondary {
+                @apply px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg transition-all duration-200 flex items-center gap-2;
+            }
+
+            .input-field {
+                @apply px-4 py-2 bg-slate-800 border border-slate-600 rounded-lg text-white placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all;
+            }
+
+            .animate-pulse-slow {
+                animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+            }
+
+            .glow-text {
+                text-shadow: 0 0 20px rgba(59, 130, 246, 0.5);
+            }
+
+            .chart-container {
+                @apply relative w-full h-full min-h-[300px];
+            }
+
+            /* Scrollbar */
+            ::-webkit-scrollbar {
+                width: 8px;
+                height: 8px;
+            }
+            ::-webkit-scrollbar-track {
+                background: #1e293b;
+            }
+            ::-webkit-scrollbar-thumb {
+                background: #475569;
+                border-radius: 4px;
+            }
+            ::-webkit-scrollbar-thumb:hover {
+                background: #64748b;
+            }
+
+            /* Selection highlight */
+            ::selection {
+                background: rgba(59, 130, 246, 0.3);
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+    <!-- Navigation -->
+    <nav class="fixed top-0 left-0 right-0 h-16 glass-panel z-50 border-b border-slate-700/50">
+        <div class="h-full px-6 flex items-center justify-between">
+            <div class="flex items-center gap-4">
+                <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-cyan-500 rounded-xl flex items-center justify-center">
+                    <i class="ph ph-truck text-white text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold text-white">物流异常预警监控</h1>
+                    <p class="text-xs text-slate-400">Logistics Exception Monitoring System</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-4">
+                <div class="flex items-center gap-2 px-3 py-1.5 bg-green-500/10 border border-green-500/20 rounded-lg">
+                    <div class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                    <span class="text-sm text-green-400">系统正常运行</span>
+                </div>
+                <div class="text-right">
+                    <p class="text-sm text-slate-300" id="current-time">--:--:--</p>
+                    <p class="text-xs text-slate-500" id="current-date">----/--/--</p>
+                </div>
+                <div class="w-10 h-10 bg-slate-700 rounded-full flex items-center justify-center cursor-pointer hover:bg-slate-600 transition-colors">
+                    <i class="ph ph-bell text-slate-300 text-lg"></i>
+                    <span class="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-xs flex items-center justify-center">3</span>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="pt-20 pb-8 px-6">
+        <!-- Metrics Dashboard -->
+        <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
+            <!-- Alert Count -->
+            <div class="metric-card">
+                <div class="flex items-start justify-between mb-4">
+                    <div>
+                        <p class="text-slate-400 text-sm mb-1">今日告警总数</p>
+                        <h3 class="text-3xl font-bold text-white glow-text" id="alert-count">0</h3>
+                    </div>
+                    <div class="w-12 h-12 bg-red-500/20 rounded-xl flex items-center justify-center">
+                        <i class="ph ph-warning text-red-400 text-2xl"></i>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-red-400 text-sm flex items-center gap-1">
+                        <i class="ph ph-trend-up"></i>
+                        <span id="alert-trend">+12.5%</span>
+                    </span>
+                    <span class="text-slate-500 text-sm">较昨日</span>
+                </div>
+            </div>
+
+            <!-- Processed Count -->
+            <div class="metric-card">
+                <div class="flex items-start justify-between mb-4">
+                    <div>
+                        <p class="text-slate-400 text-sm mb-1">已处理工单</p>
+                        <h3 class="text-3xl font-bold text-white" id="processed-count">0</h3>
+                    </div>
+                    <div class="w-12 h-12 bg-green-500/20 rounded-xl flex items-center justify-center">
+                        <i class="ph ph-check-circle text-green-400 text-2xl"></i>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-green-400 text-sm flex items-center gap-1">
+                        <i class="ph ph-trend-up"></i>
+                        <span id="processed-trend">+8.3%</span>
+                    </span>
+                    <span class="text-slate-500 text-sm">处理率 <span id="process-rate">85%</span></span>
+                </div>
+            </div>
+
+            <!-- Pending Timeout -->
+            <div class="metric-card">
+                <div class="flex items-start justify-between mb-4">
+                    <div>
+                        <p class="text-slate-400 text-sm mb-1">待处理超时</p>
+                        <h3 class="text-3xl font-bold text-white" id="timeout-count">0</h3>
+                    </div>
+                    <div class="w-12 h-12 bg-yellow-500/20 rounded-xl flex items-center justify-center">
+                        <i class="ph ph-clock text-yellow-400 text-2xl"></i>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-yellow-400 text-sm flex items-center gap-1">
+                        <i class="ph ph-warning"></i>
+                        <span id="timeout-rate">需优先处理</span>
+                    </span>
+                    <span class="text-slate-500 text-sm">平均响应 <span id="avg-response">2.5h</span></span>
+                </div>
+            </div>
+
+            <!-- Device Anomaly -->
+            <div class="metric-card">
+                <div class="flex items-start justify-between mb-4">
+                    <div>
+                        <p class="text-slate-400 text-sm mb-1">设备异常</p>
+                        <h3 class="text-3xl font-bold text-white" id="device-count">0</h3>
+                    </div>
+                    <div class="w-12 h-12 bg-purple-500/20 rounded-xl flex items-center justify-center">
+                        <i class="ph ph-gear text-purple-400 text-2xl"></i>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-purple-400 text-sm flex items-center gap-1">
+                        <i class="ph ph-cpu"></i>
+                        <span id="device-status">2台离线</span>
+                    </span>
+                    <span class="text-slate-500 text-sm">在线率 <span id="online-rate">98%</span></span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Charts Section -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+            <!-- Trend Chart -->
+            <div class="glass-panel p-6 lg:col-span-2">
+                <div class="flex items-center justify-between mb-6">
+                    <div>
+                        <h3 class="text-lg font-semibold text-white">异常趋势分析</h3>
+                        <p class="text-sm text-slate-400">近7天异常告警数量变化趋势</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button class="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg">7天</button>
+                        <button class="px-3 py-1.5 text-sm bg-slate-700 text-slate-300 rounded-lg hover:bg-slate-600">30天</button>
+                        <button class="px-3 py-1.5 text-sm bg-slate-700 text-slate-300 rounded-lg hover:bg-slate-600">90天</button>
+                    </div>
+                </div>
+                <div id="trend-chart" class="chart-container" style="height: 320px;"></div>
+            </div>
+
+            <!-- Distribution Chart -->
+            <div class="glass-panel p-6">
+                <div class="flex items-center justify-between mb-6">
+                    <div>
+                        <h3 class="text-lg font-semibold text-white">异常类型分布</h3>
+                        <p class="text-sm text-slate-400">各类异常占比统计</p>
+                    </div>
+                    <button class="p-2 bg-slate-700 rounded-lg hover:bg-slate-600 transition-colors">
+                        <i class="ph ph-dots-three text-slate-300"></i>
+                    </button>
+                </div>
+                <div id="distribution-chart" class="chart-container" style="height: 320px;"></div>
+            </div>
+        </section>
+
+        <!-- Alert List Section -->
+        <section class="glass-panel p-6">
+            <!-- Filters & Actions -->
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
+                <div class="flex flex-wrap items-center gap-3">
+                    <h3 class="text-lg font-semibold text-white">异常工单列表</h3>
+                    <span class="px-2 py-1 bg-slate-700 rounded text-sm text-slate-300" id="total-count">共 0 条</span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3">
+                    <!-- Search -->
+                    <div class="relative">
+                        <i class="ph ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                        <input type="text" id="search-input" placeholder="搜索工单号、物流单号..." class="input-field pl-10 w-64">
+                    </div>
+
+                    <!-- Type Filter -->
+                    <select id="type-filter" class="input-field">
+                        <option value="">全部类型</option>
+                        <option value="delay">运输延误</option>
+                        <option value="damage">货物损坏</option>
+                        <option value="lost">货物丢失</option>
+                        <option value="route">路线异常</option>
+                        <option value="device">设备故障</option>
+                    </select>
+
+                    <!-- Status Filter -->
+                    <select id="status-filter" class="input-field">
+                        <option value="">全部状态</option>
+                        <option value="pending">待处理</option>
+                        <option value="processing">处理中</option>
+                        <option value="resolved">已解决</option>
+                    </select>
+
+                    <!-- Priority Filter -->
+                    <select id="priority-filter" class="input-field">
+                        <option value="">全部优先级</option>
+                        <option value="high">高优先级</option>
+                        <option value="medium">中优先级</option>
+                        <option value="low">低优先级</option>
+                    </select>
+
+                    <button class="btn-secondary" onclick="resetFilters()">
+                        <i class="ph ph-arrow-counter-clockwise"></i>
+                        重置
+                    </button>
+                </div>
+            </div>
+
+            <!-- Batch Actions -->
+            <div class="flex items-center justify-between mb-4 p-3 bg-slate-800/50 rounded-lg" id="batch-actions" style="display: none;">
+                <div class="flex items-center gap-3">
+                    <span class="text-sm text-slate-300">已选择 <span id="selected-count" class="text-blue-400 font-semibold">0</span> 项</span>
+                    <button class="text-sm text-slate-400 hover:text-white" onclick="clearSelection()">清空选择</button>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button class="btn-secondary text-sm" onclick="batchProcess('assign')">
+                        <i class="ph ph-user-plus"></i>
+                        批量分配
+                    </button>
+                    <button class="btn-secondary text-sm" onclick="batchProcess('process')">
+                        <i class="ph ph-play-circle"></i>
+                        批量处理
+                    </button>
+                    <button class="btn-primary text-sm bg-green-600 hover:bg-green-500" onclick="batchProcess('resolve')">
+                        <i class="ph ph-check-circle"></i>
+                        批量解决
+                    </button>
+                </div>
+            </div>
+
+            <!-- Table -->
+            <div class="overflow-x-auto">
+                <table class="w-full">
+                    <thead>
+                        <tr class="border-b border-slate-700">
+                            <th class="py-3 px-4 text-left">
+                                <input type="checkbox" id="select-all" class="w-4 h-4 rounded border-slate-600 bg-slate-800 text-blue-600 focus:ring-blue-500">
+                            </th>
+                            <th class="py-3 px-4 text-left text-sm font-medium text-slate-400 cursor-pointer hover:text-white" onclick="sortTable('id')">
+                                工单号 <i class="ph ph-caret-up-down inline"></i>
+                            </th>
+                            <th class="py-3 px-4 text-left text-sm font-medium text-slate-400 cursor-pointer hover:text-white" onclick="sortTable('type')">
+                                异常类型 <i class="ph ph-caret-up-down inline"></i>
+                            </th>
+                            <th class="py-3 px-4 text-left text-sm font-medium text-slate-400">
+                                物流单号
+                            </th>
+                            <th class="py-3 px-4 text-left text-sm font-medium text-slate-400 cursor-pointer hover:text-white" onclick="sortTable('priority')">
+                                优先级 <i class="ph ph-caret-up-down inline"></i>
+                            </th>
+                            <th class="py-3 px-4 text-left text-sm font-medium text-slate-400 cursor-pointer hover:text-white" onclick="sortTable('status')">
+                                状态 <i class="ph ph-caret-up-down inline"></i>
+                            </th>
+                            <th class="py-3 px-4 text-left text-sm font-medium text-slate-400">
+                                发生时间
+                            </th>
+                            <th class="py-3 px-4 text-left text-sm font-medium text-slate-400">
+                                处理人
+                            </th>
+                            <th class="py-3 px-4 text-left text-sm font-medium text-slate-400">
+                                操作
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody id="alert-table-body">
+                        <!-- Dynamic content -->
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Pagination -->
+            <div class="flex items-center justify-between mt-6 pt-4 border-t border-slate-700">
+                <div class="flex items-center gap-2">
+                    <span class="text-sm text-slate-400">每页显示</span>
+                    <select id="page-size" class="input-field py-1 text-sm" onchange="changePageSize()">
+                        <option value="10">10</option>
+                        <option value="20">20</option>
+                        <option value="50">50</option>
+                    </select>
+                    <span class="text-sm text-slate-400">条</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button class="p-2 bg-slate-700 rounded-lg hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed" id="prev-page" onclick="prevPage()">
+                        <i class="ph ph-caret-left text-slate-300"></i>
+                    </button>
+                    <div id="pagination-numbers" class="flex items-center gap-1">
+                        <!-- Dynamic pagination -->
+                    </div>
+                    <button class="p-2 bg-slate-700 rounded-lg hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed" id="next-page" onclick="nextPage()">
+                        <i class="ph ph-caret-right text-slate-300"></i>
+                    </button>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Detail Modal -->
+    <div id="detail-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center">
+        <div class="glass-panel w-full max-w-2xl m-4 max-h-[90vh] overflow-y-auto">
+            <div class="sticky top-0 bg-slate-800/95 backdrop-blur p-6 border-b border-slate-700 flex items-center justify-between">
+                <h3 class="text-xl font-bold text-white">工单详情</h3>
+                <button onclick="closeModal()" class="p-2 hover:bg-slate-700 rounded-lg transition-colors">
+                    <i class="ph ph-x text-slate-400 text-xl"></i>
+                </button>
+            </div>
+            <div class="p-6" id="modal-content">
+                <!-- Dynamic content -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-6 right-6 glass-panel px-6 py-4 flex items-center gap-3 transform translate-y-20 opacity-0 transition-all duration-300 z-50">
+        <i class="ph ph-check-circle text-green-400 text-xl"></i>
+        <span id="toast-message" class="text-white">操作成功</span>
+    </div>
+
+    <script>
+        // ==================== Data & State ====================
+        const alertTypes = {
+            delay: { label: '运输延误', icon: 'ph-clock', color: 'text-yellow-400' },
+            damage: { label: '货物损坏', icon: 'ph-package', color: 'text-red-400' },
+            lost: { label: '货物丢失', icon: 'ph-magnifying-glass', color: 'text-orange-400' },
+            route: { label: '路线异常', icon: 'ph-map-pin', color: 'text-purple-400' },
+            device: { label: '设备故障', icon: 'ph-gear', color: 'text-cyan-400' }
+        };
+
+        const statusMap = {
+            pending: { label: '待处理', class: 'status-pending' },
+            processing: { label: '处理中', class: 'status-processing' },
+            resolved: { label: '已解决', class: 'status-resolved' }
+        };
+
+        const priorityMap = {
+            high: { label: '高', class: 'priority-high' },
+            medium: { label: '中', class: 'priority-medium' },
+            low: { label: '低', class: 'priority-low' }
+        };
+
+        // Generate mock data
+        function generateMockData(count = 50) {
+            const data = [];
+            const types = Object.keys(alertTypes);
+            const statuses = Object.keys(statusMap);
+            const priorities = Object.keys(priorityMap);
+
+            for (let i = 0; i < count; i++) {
+                const type = types[Math.floor(Math.random() * types.length)];
+                const status = statuses[Math.floor(Math.random() * statuses.length)];
+                const priority = priorities[Math.floor(Math.random() * priorities.length)];
+
+                data.push({
+                    id: `WO${String(20240001 + i).padStart(8, '0')}`,
+                    type: type,
+                    trackingNo: `LG${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+                    priority: priority,
+                    status: status,
+                    createdAt: new Date(Date.now() - Math.floor(Math.random() * 7 * 24 * 60 * 60 * 1000)),
+                    assignee: status === 'pending' ? '-' : ['张工', '李工', '王工', '赵工'][Math.floor(Math.random() * 4)],
+                    description: `发现${alertTypes[type].label}异常，需要及时处理`,
+                    location: ['北京', '上海', '广州', '深圳', '杭州'][Math.floor(Math.random() * 5)],
+                    selected: false
+                });
+            }
+            return data.sort((a, b) => b.createdAt - a.createdAt);
+        }
+
+        let allAlerts = generateMockData(50);
+        let filteredAlerts = [...allAlerts];
+        let currentPage = 1;
+        let pageSize = 10;
+        let selectedAlerts = new Set();
+        let sortField = 'createdAt';
+        let sortOrder = 'desc';
+
+        // ==================== Charts ====================
+        let trendChart, distributionChart;
+
+        function initCharts() {
+            // Trend Chart
+            trendChart = echarts.init(document.getElementById('trend-chart'));
+            updateTrendChart();
+
+            // Distribution Chart
+            distributionChart = echarts.init(document.getElementById('distribution-chart'));
+            updateDistributionChart();
+
+            // Responsive
+            window.addEventListener('resize', () => {
+                trendChart.resize();
+                distributionChart.resize();
+            });
+        }
+
+        function updateTrendChart() {
+            const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+            const data = days.map(() => Math.floor(Math.random() * 30) + 10);
+
+            const option = {
+                tooltip: {
+                    trigger: 'axis',
+                    backgroundColor: 'rgba(30, 41, 59, 0.9)',
+                    borderColor: '#475569',
+                    textStyle: { color: '#f1f5f9' }
+                },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    bottom: '3%',
+                    containLabel: true
+                },
+                xAxis: {
+                    type: 'category',
+                    data: days,
+                    axisLine: { lineStyle: { color: '#475569' } },
+                    axisLabel: { color: '#94a3b8' }
+                },
+                yAxis: {
+                    type: 'value',
+                    axisLine: { lineStyle: { color: '#475569' } },
+                    axisLabel: { color: '#94a3b8' },
+                    splitLine: { lineStyle: { color: '#334155' } }
+                },
+                series: [{
+                    name: '告警数量',
+                    type: 'line',
+                    smooth: true,
+                    data: data,
+                    lineStyle: {
+                        color: '#3b82f6',
+                        width: 3
+                    },
+                    areaStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            { offset: 0, color: 'rgba(59, 130, 246, 0.3)' },
+                            { offset: 1, color: 'rgba(59, 130, 246, 0.05)' }
+                        ])
+                    },
+                    itemStyle: { color: '#3b82f6' }
+                }]
+            };
+            trendChart.setOption(option);
+        }
+
+        function updateDistributionChart() {
+            const typeCounts = {};
+            allAlerts.forEach(alert => {
+                typeCounts[alert.type] = (typeCounts[alert.type] || 0) + 1;
+            });
+
+            const data = Object.entries(typeCounts).map(([type, count]) => ({
+                name: alertTypes[type].label,
+                value: count
+            }));
+
+            const option = {
+                tooltip: {
+                    trigger: 'item',
+                    backgroundColor: 'rgba(30, 41, 59, 0.9)',
+                    borderColor: '#475569',
+                    textStyle: { color: '#f1f5f9' },
+                    formatter: '{b}: {c} ({d}%)'
+                },
+                legend: {
+                    orient: 'vertical',
+                    right: '5%',
+                    top: 'center',
+                    textStyle: { color: '#94a3b8' }
+                },
+                series: [{
+                    type: 'pie',
+                    radius: ['40%', '70%'],
+                    center: ['40%', '50%'],
+                    avoidLabelOverlap: false,
+                    itemStyle: {
+                        borderRadius: 8,
+                        borderColor: '#1e293b',
+                        borderWidth: 2
+                    },
+                    label: { show: false },
+                    emphasis: {
+                        label: {
+                            show: true,
+                            fontSize: 14,
+                            fontWeight: 'bold',
+                            color: '#f1f5f9'
+                        }
+                    },
+                    data: data,
+                    color: ['#f59e0b', '#ef4444', '#f97316', '#a855f7', '#06b6d4']
+                }]
+            };
+            distributionChart.setOption(option);
+        }
+
+        // ==================== Table ====================
+        function renderTable() {
+            const tbody = document.getElementById('alert-table-body');
+            const start = (currentPage - 1) * pageSize;
+            const end = start + pageSize;
+            const pageData = filteredAlerts.slice(start, end);
+
+            tbody.innerHTML = pageData.map(alert => `
+                <tr class="border-b border-slate-700/50 table-row-hover">
+                    <td class="py-4 px-4">
+                        <input type="checkbox" class="alert-checkbox w-4 h-4 rounded border-slate-600 bg-slate-800 text-blue-600 focus:ring-blue-500"
+                               data-id="${alert.id}" ${alert.selected ? 'checked' : ''}>
+                    </td>
+                    <td class="py-4 px-4">
+                        <span class="text-blue-400 font-mono cursor-pointer hover:underline" onclick="showDetail('${alert.id}')">${alert.id}</span>
+                    </td>
+                    <td class="py-4 px-4">
+                        <div class="flex items-center gap-2">
+                            <i class="ph ${alertTypes[alert.type].icon} ${alertTypes[alert.type].color}"></i>
+                            <span class="text-slate-300">${alertTypes[alert.type].label}</span>
+                        </div>
+                    </td>
+                    <td class="py-4 px-4 text-slate-400 font-mono">${alert.trackingNo}</td>
+                    <td class="py-4 px-4">
+                        <span class="status-badge ${priorityMap[alert.priority].class}">${priorityMap[alert.priority].label}</span>
+                    </td>
+                    <td class="py-4 px-4">
+                        <span class="status-badge ${statusMap[alert.status].class}">${statusMap[alert.status].label}</span>
+                    </td>
+                    <td class="py-4 px-4 text-slate-400">${formatDate(alert.createdAt)}</td>
+                    <td class="py-4 px-4 text-slate-400">${alert.assignee}</td>
+                    <td class="py-4 px-4">
+                        <div class="flex items-center gap-2">
+                            <button class="p-2 bg-slate-700 rounded-lg hover:bg-blue-600 transition-colors" onclick="showDetail('${alert.id}')" title="查看详情">
+                                <i class="ph ph-eye text-slate-300"></i>
+                            </button>
+                            ${alert.status !== 'resolved' ? `
+                                <button class="p-2 bg-slate-700 rounded-lg hover:bg-green-600 transition-colors" onclick="resolveAlert('${alert.id}')" title="标记解决">
+                                    <i class="ph ph-check text-slate-300"></i>
+                                </button>
+                            ` : ''}
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+
+            // Update checkbox listeners
+            document.querySelectorAll('.alert-checkbox').forEach(cb => {
+                cb.addEventListener('change', (e) => toggleSelection(e.target.dataset.id, e.target.checked));
+            });
+
+            updatePagination();
+        }
+
+        function updatePagination() {
+            const totalPages = Math.ceil(filteredAlerts.length / pageSize);
+            const numbersContainer = document.getElementById('pagination-numbers');
+
+            let html = '';
+            for (let i = 1; i <= totalPages; i++) {
+                if (i === 1 || i === totalPages || (i >= currentPage - 1 && i <= currentPage + 1)) {
+                    html += `
+                        <button class="w-10 h-10 rounded-lg text-sm font-medium transition-colors ${i === currentPage ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}"
+                                onclick="goToPage(${i})">${i}</button>
+                    `;
+                } else if (i === currentPage - 2 || i === currentPage + 2) {
+                    html += `<span class="text-slate-500">...</span>`;
+                }
+            }
+            numbersContainer.innerHTML = html;
+
+            document.getElementById('prev-page').disabled = currentPage === 1;
+            document.getElementById('next-page').disabled = currentPage === totalPages;
+            document.getElementById('total-count').textContent = `共 ${filteredAlerts.length} 条`;
+        }
+
+        // ==================== Filtering & Sorting ====================
+        function filterAlerts() {
+            const search = document.getElementById('search-input').value.toLowerCase();
+            const type = document.getElementById('type-filter').value;
+            const status = document.getElementById('status-filter').value;
+            const priority = document.getElementById('priority-filter').value;
+
+            filteredAlerts = allAlerts.filter(alert => {
+                const matchSearch = !search ||
+                    alert.id.toLowerCase().includes(search) ||
+                    alert.trackingNo.toLowerCase().includes(search);
+                const matchType = !type || alert.type === type;
+                const matchStatus = !status || alert.status === status;
+                const matchPriority = !priority || alert.priority === priority;
+                return matchSearch && matchType && matchStatus && matchPriority;
+            });
+
+            // Apply sorting
+            sortAlerts();
+            currentPage = 1;
+            renderTable();
+        }
+
+        function sortTable(field) {
+            if (sortField === field) {
+                sortOrder = sortOrder === 'asc' ? 'desc' : 'asc';
+            } else {
+                sortField = field;
+                sortOrder = 'asc';
+            }
+            sortAlerts();
+            renderTable();
+        }
+
+        function sortAlerts() {
+            filteredAlerts.sort((a, b) => {
+                let valA = a[sortField];
+                let valB = b[sortField];
+
+                if (valA instanceof Date) valA = valA.getTime();
+                if (valB instanceof Date) valB = valB.getTime();
+
+                if (valA < valB) return sortOrder === 'asc' ? -1 : 1;
+                if (valA > valB) return sortOrder === 'asc' ? 1 : -1;
+                return 0;
+            });
+        }
+
+        function resetFilters() {
+            document.getElementById('search-input').value = '';
+            document.getElementById('type-filter').value = '';
+            document.getElementById('status-filter').value = '';
+            document.getElementById('priority-filter').value = '';
+            filterAlerts();
+        }
+
+        // ==================== Pagination ====================
+        function changePageSize() {
+            pageSize = parseInt(document.getElementById('page-size').value);
+            currentPage = 1;
+            renderTable();
+        }
+
+        function goToPage(page) {
+            currentPage = page;
+            renderTable();
+        }
+
+        function prevPage() {
+            if (currentPage > 1) {
+                currentPage--;
+                renderTable();
+            }
+        }
+
+        function nextPage() {
+            const totalPages = Math.ceil(filteredAlerts.length / pageSize);
+            if (currentPage < totalPages) {
+                currentPage++;
+                renderTable();
+            }
+        }
+
+        // ==================== Selection & Batch Operations ====================
+        function toggleSelection(id, selected) {
+            const alert = allAlerts.find(a => a.id === id);
+            if (alert) {
+                alert.selected = selected;
+                if (selected) {
+                    selectedAlerts.add(id);
+                } else {
+                    selectedAlerts.delete(id);
+                }
+            }
+            updateBatchActions();
+        }
+
+        function updateBatchActions() {
+            const count = selectedAlerts.size;
+            document.getElementById('selected-count').textContent = count;
+            document.getElementById('batch-actions').style.display = count > 0 ? 'flex' : 'none';
+        }
+
+        function clearSelection() {
+            selectedAlerts.clear();
+            allAlerts.forEach(a => a.selected = false);
+            document.getElementById('select-all').checked = false;
+            renderTable();
+            updateBatchActions();
+        }
+
+        function batchProcess(action) {
+            const ids = Array.from(selectedAlerts);
+            if (ids.length === 0) return;
+
+            let message = '';
+            switch (action) {
+                case 'assign':
+                    message = `已将 ${ids.length} 个工单分配给处理人`;
+                    break;
+                case 'process':
+                    message = `已将 ${ids.length} 个工单标记为处理中`;
+                    ids.forEach(id => {
+                        const alert = allAlerts.find(a => a.id === id);
+                        if (alert) alert.status = 'processing';
+                    });
+                    break;
+                case 'resolve':
+                    message = `已成功解决 ${ids.length} 个工单`;
+                    ids.forEach(id => {
+                        const alert = allAlerts.find(a => a.id === id);
+                        if (alert) alert.status = 'resolved';
+                    });
+                    break;
+            }
+
+            clearSelection();
+            updateMetrics();
+            renderTable();
+            showToast(message);
+        }
+
+        // ==================== Detail Modal ====================
+        function showDetail(id) {
+            const alert = allAlerts.find(a => a.id === id);
+            if (!alert) return;
+
+            const modal = document.getElementById('detail-modal');
+            const content = document.getElementById('modal-content');
+
+            content.innerHTML = `
+                <div class="space-y-6">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="p-4 bg-slate-800/50 rounded-lg">
+                            <p class="text-slate-400 text-sm mb-1">工单编号</p>
+                            <p class="text-white font-mono">${alert.id}</p>
+                        </div>
+                        <div class="p-4 bg-slate-800/50 rounded-lg">
+                            <p class="text-slate-400 text-sm mb-1">物流单号</p>
+                            <p class="text-white font-mono">${alert.trackingNo}</p>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-4">
+                        <div class="p-4 bg-slate-800/50 rounded-lg">
+                            <p class="text-slate-400 text-sm mb-1">异常类型</p>
+                            <div class="flex items-center gap-2">
+                                <i class="ph ${alertTypes[alert.type].icon} ${alertTypes[alert.type].color}"></i>
+                                <span class="text-white">${alertTypes[alert.type].label}</span>
+                            </div>
+                        </div>
+                        <div class="p-4 bg-slate-800/50 rounded-lg">
+                            <p class="text-slate-400 text-sm mb-1">优先级</p>
+                            <span class="status-badge ${priorityMap[alert.priority].class}">${priorityMap[alert.priority].label}</span>
+                        </div>
+                        <div class="p-4 bg-slate-800/50 rounded-lg">
+                            <p class="text-slate-400 text-sm mb-1">当前状态</p>
+                            <span class="status-badge ${statusMap[alert.status].class}">${statusMap[alert.status].label}</span>
+                        </div>
+                    </div>
+
+                    <div class="p-4 bg-slate-800/50 rounded-lg">
+                        <p class="text-slate-400 text-sm mb-2">异常描述</p>
+                        <p class="text-white">${alert.description}</p>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="p-4 bg-slate-800/50 rounded-lg">
+                            <p class="text-slate-400 text-sm mb-1">发生地点</p>
+                            <p class="text-white flex items-center gap-2">
+                                <i class="ph ph-map-pin text-blue-400"></i>
+                                ${alert.location}
+                            </p>
+                        </div>
+                        <div class="p-4 bg-slate-800/50 rounded-lg">
+                            <p class="text-slate-400 text-sm mb-1">发生时间</p>
+                            <p class="text-white">${formatDateTime(alert.createdAt)}</p>
+                        </div>
+                    </div>
+
+                    <div class="p-4 bg-slate-800/50 rounded-lg">
+                        <p class="text-slate-400 text-sm mb-1">处理人</p>
+                        <p class="text-white">${alert.assignee}</p>
+                    </div>
+
+                    ${alert.status !== 'resolved' ? `
+                        <div class="flex gap-3 pt-4 border-t border-slate-700">
+                            <button class="btn-primary flex-1 justify-center" onclick="resolveAlert('${alert.id}'); closeModal();">
+                                <i class="ph ph-check-circle"></i>
+                                标记为已解决
+                            </button>
+                            <button class="btn-secondary flex-1 justify-center" onclick="closeModal()">
+                                关闭
+                            </button>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('detail-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function resolveAlert(id) {
+            const alert = allAlerts.find(a => a.id === id);
+            if (alert) {
+                alert.status = 'resolved';
+                updateMetrics();
+                renderTable();
+                showToast('工单已标记为已解决');
+            }
+        }
+
+        // ==================== Metrics ====================
+        function updateMetrics() {
+            const total = allAlerts.length;
+            const processed = allAlerts.filter(a => a.status === 'resolved').length;
+            const pending = allAlerts.filter(a => a.status === 'pending').length;
+            const timeout = allAlerts.filter(a => a.status === 'pending' && (Date.now() - a.createdAt) > 24 * 60 * 60 * 1000).length;
+            const device = allAlerts.filter(a => a.type === 'device').length;
+
+            animateNumber('alert-count', total);
+            animateNumber('processed-count', processed);
+            animateNumber('timeout-count', timeout);
+            animateNumber('device-count', device);
+
+            document.getElementById('process-rate').textContent = Math.round((processed / total) * 100) + '%';
+        }
+
+        function animateNumber(elementId, target) {
+            const element = document.getElementById(elementId);
+            const start = parseInt(element.textContent) || 0;
+            const duration = 500;
+            const startTime = performance.now();
+
+            function update(currentTime) {
+                const elapsed = currentTime - startTime;
+                const progress = Math.min(elapsed / duration, 1);
+                const easeProgress = 1 - Math.pow(1 - progress, 3);
+                const current = Math.round(start + (target - start) * easeProgress);
+                element.textContent = current;
+
+                if (progress < 1) {
+                    requestAnimationFrame(update);
+                }
+            }
+
+            requestAnimationFrame(update);
+        }
+
+        // ==================== Utilities ====================
+        function formatDate(date) {
+            const d = new Date(date);
+            return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        }
+
+        function formatDateTime(date) {
+            const d = new Date(date);
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+        }
+
+        function updateTime() {
+            const now = new Date();
+            document.getElementById('current-time').textContent = now.toLocaleTimeString('zh-CN');
+            document.getElementById('current-date').textContent = now.toLocaleDateString('zh-CN');
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-message').textContent = message;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        // ==================== Event Listeners ====================
+        document.addEventListener('DOMContentLoaded', () => {
+            // Initialize
+            initCharts();
+            updateMetrics();
+            renderTable();
+            updateTime();
+            setInterval(updateTime, 1000);
+
+            // Filter events
+            document.getElementById('search-input').addEventListener('input', debounce(filterAlerts, 300));
+            document.getElementById('type-filter').addEventListener('change', filterAlerts);
+            document.getElementById('status-filter').addEventListener('change', filterAlerts);
+            document.getElementById('priority-filter').addEventListener('change', filterAlerts);
+
+            // Select all
+            document.getElementById('select-all').addEventListener('change', (e) => {
+                const checkboxes = document.querySelectorAll('.alert-checkbox');
+                checkboxes.forEach(cb => {
+                    cb.checked = e.target.checked;
+                    toggleSelection(cb.dataset.id, e.target.checked);
+                });
+            });
+
+            // Close modal on outside click
+            document.getElementById('detail-modal').addEventListener('click', (e) => {
+                if (e.target.id === 'detail-modal') closeModal();
+            });
+
+            // Simulate real-time updates
+            setInterval(() => {
+                if (Math.random() > 0.7) {
+                    // Randomly update a metric
+                    updateMetrics();
+                }
+            }, 5000);
+        });
+
+        function debounce(func, wait) {
+            let timeout;
+            return function executedFunction(...args) {
+                const later = () => {
+                    clearTimeout(timeout);
+                    func(...args);
+                };
+                clearTimeout(timeout);
+                timeout = setTimeout(later, wait);
+            };
+        }
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeModal();
+        });
+    </script>
+</body>
+</html>

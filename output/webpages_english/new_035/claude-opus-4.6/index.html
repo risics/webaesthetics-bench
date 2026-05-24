@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Device &amp; Channel Distribution Analysis</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#f0f2f5;--card:#fff;--primary:#4f6ef7;--primary-light:#eef1ff;
+    --text:#1e2a3b;--text-secondary:#6b7a90;--border:#e2e8f0;
+    --green:#22c55e;--red:#ef4444;--orange:#f59e0b;--purple:#8b5cf6;
+    --shadow:0 1px 3px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04);
+    --shadow-md:0 4px 6px rgba(0,0,0,.05),0 2px 4px rgba(0,0,0,.03);
+    --radius:12px;
+  }
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+    background:var(--bg);color:var(--text);line-height:1.5;min-height:100vh;
+  }
+
+  /* ── Header ─────────────────────────────────────────── */
+  .header{
+    background:linear-gradient(135deg,#4f6ef7 0%,#7c3aed 100%);
+    color:#fff;padding:0 32px;height:64px;display:flex;align-items:center;
+    justify-content:space-between;position:sticky;top:0;z-index:50;
+    box-shadow:0 2px 10px rgba(79,110,247,.35);
+  }
+  .header h1{font-size:18px;font-weight:700;letter-spacing:-.3px;display:flex;align-items:center;gap:10px}
+  .header h1 .icon{width:28px;height:28px;background:rgba(255,255,255,.2);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:15px}
+  .header-right{display:flex;align-items:center;gap:16px}
+  .header-badge{background:rgba(255,255,255,.18);border-radius:20px;padding:4px 14px;font-size:12px;font-weight:500}
+  .header-time{font-size:13px;opacity:.85}
+
+  /* ── Controls Bar ───────────────────────────────────── */
+  .controls{
+    display:flex;flex-wrap:wrap;gap:12px;padding:20px 32px;
+    align-items:center;background:var(--card);border-bottom:1px solid var(--border);
+  }
+  .control-group{display:flex;align-items:center;gap:8px}
+  .control-group label{font-size:13px;color:var(--text-secondary);font-weight:500;white-space:nowrap}
+  select,button.btn{
+    height:36px;border-radius:8px;border:1px solid var(--border);
+    padding:0 14px;font-size:13px;background:var(--card);color:var(--text);
+    cursor:pointer;transition:all .15s;outline:none;
+  }
+  select:hover,button.btn:hover{border-color:var(--primary)}
+  select:focus,button.btn:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(79,110,247,.15)}
+  button.btn-primary{background:var(--primary);color:#fff;border-color:var(--primary);font-weight:600}
+  button.btn-primary:hover{background:#3b5de7}
+  .spacer{flex:1}
+
+  /* ── KPI Cards ──────────────────────────────────────── */
+  .kpi-grid{
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+    gap:16px;padding:20px 32px;
+  }
+  .kpi-card{
+    background:var(--card);border-radius:var(--radius);padding:20px 24px;
+    box-shadow:var(--shadow);border:1px solid var(--border);
+    display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden;
+    transition:transform .2s,box-shadow .2s;
+  }
+  .kpi-card:hover{transform:translateY(-2px);box-shadow:var(--shadow-md)}
+  .kpi-card .kpi-icon{
+    width:40px;height:40px;border-radius:10px;display:flex;align-items:center;
+    justify-content:center;font-size:18px;margin-bottom:4px;
+  }
+  .kpi-card .kpi-label{font-size:13px;color:var(--text-secondary);font-weight:500}
+  .kpi-card .kpi-value{font-size:28px;font-weight:700;letter-spacing:-.5px}
+  .kpi-card .kpi-change{font-size:12px;font-weight:600;display:flex;align-items:center;gap:4px}
+  .kpi-card .kpi-change.up{color:var(--green)}
+  .kpi-card .kpi-change.down{color:var(--red)}
+
+  /* ── Chart Grid ─────────────────────────────────────── */
+  .chart-grid{
+    display:grid;grid-template-columns:1fr 1fr;
+    gap:20px;padding:0 32px 24px;
+  }
+  .chart-card{
+    background:var(--card);border-radius:var(--radius);padding:24px;
+    box-shadow:var(--shadow);border:1px solid var(--border);
+    display:flex;flex-direction:column;
+  }
+  .chart-card.full{grid-column:1/-1}
+  .chart-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap;gap:8px}
+  .chart-title{font-size:15px;font-weight:700}
+  .chart-subtitle{font-size:12px;color:var(--text-secondary);margin-top:2px}
+  .chart-actions{display:flex;gap:4px}
+  .chart-actions button{
+    background:transparent;border:1px solid var(--border);border-radius:6px;
+    padding:4px 12px;font-size:12px;color:var(--text-secondary);cursor:pointer;
+    transition:all .15s;
+  }
+  .chart-actions button:hover,
+  .chart-actions button.active{background:var(--primary);color:#fff;border-color:var(--primary)}
+  .chart-body{flex:1;position:relative;min-height:280px}
+  .chart-body canvas{width:100%!important}
+
+  /* ── Table ──────────────────────────────────────────── */
+  .table-card{
+    background:var(--card);border-radius:var(--radius);padding:24px;
+    box-shadow:var(--shadow);border:1px solid var(--border);margin:0 32px 32px;
+  }
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  thead th{
+    text-align:left;padding:10px 14px;font-weight:600;color:var(--text-secondary);
+    border-bottom:2px solid var(--border);font-size:12px;text-transform:uppercase;
+    letter-spacing:.5px;white-space:nowrap;
+  }
+  tbody td{padding:12px 14px;border-bottom:1px solid var(--border)}
+  tbody tr:last-child td{border-bottom:none}
+  tbody tr{transition:background .1s}
+  tbody tr:hover{background:#f8fafc}
+  .badge{
+    display:inline-block;padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600;
+  }
+  .badge-blue{background:#dbeafe;color:#1d4ed8}
+  .badge-green{background:#dcfce7;color:#15803d}
+  .badge-orange{background:#fef3c7;color:#b45309}
+  .badge-purple{background:#ede9fe;color:#6d28d9}
+  .badge-red{background:#fee2e2;color:#dc2626}
+  .progress-bar{
+    width:120px;height:6px;background:#e5e7eb;border-radius:3px;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:8px;
+  }
+  .progress-fill{height:100%;border-radius:3px;transition:width .6s ease}
+
+  /* ── Footer ─────────────────────────────────────────── */
+  .footer{
+    text-align:center;padding:20px 32px;font-size:12px;color:var(--text-secondary);
+    border-top:1px solid var(--border);background:var(--card);
+  }
+
+  /* ── Responsive ─────────────────────────────────────── */
+  @media(max-width:900px){
+    .chart-grid{grid-template-columns:1fr}
+    .controls,.kpi-grid{padding-left:16px;padding-right:16px}
+    .chart-grid,.table-card{margin-left:16px;margin-right:16px;padding-left:16px;padding-right:16px}
+    .header{padding:0 16px}
+  }
+  @media(max-width:600px){
+    .kpi-grid{grid-template-columns:1fr 1fr}
+    .header h1 span.full{display:none}
+    .header h1 span.short{display:inline}
+  }
+  .header h1 span.short{display:none}
+
+  /* ── Animations ─────────────────────────────────────── */
+  @keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+  .kpi-card,.chart-card,.table-card{animation:fadeUp .45s ease both}
+  .kpi-card:nth-child(2){animation-delay:.06s}
+  .kpi-card:nth-child(3){animation-delay:.12s}
+  .kpi-card:nth-child(4){animation-delay:.18s}
+  .kpi-card:nth-child(5){animation-delay:.24s}
+  .chart-card:nth-child(1){animation-delay:.15s}
+  .chart-card:nth-child(2){animation-delay:.2s}
+  .chart-card:nth-child(3){animation-delay:.25s}
+  .chart-card:nth-child(4){animation-delay:.3s}
+  .chart-card:nth-child(5){animation-delay:.35s}
+
+  /* Tooltip override */
+  .chart-body canvas{cursor:pointer}
+</style>
+</head>
+<body>
+
+<!-- ═══════════ HEADER ═══════════ -->
+<header class="header">
+  <h1>
+    <span class="icon">📊</span>
+    <span class="full">Device &amp; Channel Distribution Analysis</span>
+    <span class="short">Analytics</span>
+  </h1>
+  <div class="header-right">
+    <span class="header-badge">Live Dashboard</span>
+    <span class="header-time" id="headerTime"></span>
+  </div>
+</header>
+
+<!-- ═══════════ CONTROLS ═══════════ -->
+<div class="controls">
+  <div class="control-group">
+    <label for="dateRange">Date Range</label>
+    <select id="dateRange">
+      <option value="7d">Last 7 Days</option>
+      <option value="30d" selected>Last 30 Days</option>
+      <option value="90d">Last 90 Days</option>
+      <option value="12m">Last 12 Months</option>
+    </select>
+  </div>
+  <div class="control-group">
+    <label for="region">Region</label>
+    <select id="region">
+      <option value="all">All Regions</option>
+      <option value="na">North America</option>
+      <option value="eu">Europe</option>
+      <option value="apac">Asia Pacific</option>
+      <option value="latam">Latin America</option>
+    </select>
+  </div>
+  <div class="control-group">
+    <label for="segment">Segment</label>
+    <select id="segment">
+      <option value="all">All Users</option>
+      <option value="new">New Users</option>
+      <option value="returning">Returning Users</option>
+    </select>
+  </div>
+  <div class="spacer"></div>
+  <button class="btn btn-primary" onclick="refreshData()">&#8635; Refresh</button>
+  <button class="btn" onclick="exportReport()">&#11123; Export</button>
+</div>
+
+<!-- ═══════════ KPI CARDS ═══════════ -->
+<div class="kpi-grid" id="kpiGrid"></div>
+
+<!-- ═══════════ CHARTS ═══════════ -->
+<div class="chart-grid">
+  <!-- 1. Device Type Distribution -->
+  <div class="chart-card">
+    <div class="chart-header">
+      <div><div class="chart-title">Device Type Distribution</div><div class="chart-subtitle">Sessions by device category</div></div>
+      <div class="chart-actions">
+        <button class="active" onclick="toggleDeviceChart('doughnut',this)">Donut</button>
+        <button onclick="toggleDeviceChart('bar',this)">Bar</button>
+      </div>
+    </div>
+    <div class="chart-body"><canvas id="deviceChart"></canvas></div>
+  </div>
+
+  <!-- 2. OS Distribution -->
+  <div class="chart-card">
+    <div class="chart-header">
+      <div><div class="chart-title">Operating System Distribution</div><div class="chart-subtitle">Sessions by OS platform</div></div>
+      <div class="chart-actions">
+        <button class="active" onclick="toggleOSChart('polarArea',this)">Polar</button>
+        <button onclick="toggleOSChart('pie',this)">Pie</button>
+      </div>
+    </div>
+    <div class="chart-body"><canvas id="osChart"></canvas></div>
+  </div>
+
+  <!-- 3. Traffic Source Channels -->
+  <div class="chart-card full">
+    <div class="chart-header">
+      <div><div class="chart-title">Traffic Source Channel Analysis</div><div class="chart-subtitle">User acquisition channels with conversion metrics</div></div>
+      <div class="chart-actions">
+        <button class="active" onclick="toggleChannelChart('bar',this)">Bar</button>
+        <button onclick="toggleChannelChart('line',this)">Trend</button>
+      </div>
+    </div>
+    <div class="chart-body" style="min-height:320px"><canvas id="channelChart"></canvas></div>
+  </div>
+
+  <!-- 4. Browser Distribution -->
+  <div class="chart-card">
+    <div class="chart-header">
+      <div><div class="chart-title">Browser Distribution</div><div class="chart-subtitle">Market share comparison</div></div>
+    </div>
+    <div class="chart-body"><canvas id="browserChart"></canvas></div>
+  </div>
+
+  <!-- 5. Device + OS Trend -->
+  <div class="chart-card">
+    <div class="chart-header">
+      <div><div class="chart-title">Device Trend (30 Days)</div><div class="chart-subtitle">Daily sessions by device type</div></div>
+    </div>
+    <div class="chart-body"><canvas id="trendChart"></canvas></div>
+  </div>
+</div>
+
+<!-- ═══════════ DETAIL TABLE ═══════════ -->
+<div class="table-card">
+  <div class="chart-header">
+    <div><div class="chart-title">Channel Performance Details</div><div class="chart-subtitle">Detailed metrics per traffic channel</div></div>
+  </div>
+  <div style="overflow-x:auto">
+    <table>
+      <thead>
+        <tr>
+          <th>Channel</th>
+          <th>Sessions</th>
+          <th>Users</th>
+          <th>Bounce Rate</th>
+          <th>Avg. Duration</th>
+          <th>Conversions</th>
+          <th>Conv. Rate</th>
+          <th>Revenue</th>
+          <th>Share</th>
+        </tr>
+      </thead>
+      <tbody id="channelTableBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<footer class="footer">Data Analytics Platform &mdash; Device &amp; Channel Distribution &mdash; Data refreshed in real-time</footer>
+
+<script>
+// ─────────────────────────────────────────────────────────────
+//  DATA SETS  (simulated realistic analytics data)
+// ─────────────────────────────────────────────────────────────
+const DATA = {
+  '7d': generateDataSet(0.7),
+  '30d': generateDataSet(1),
+  '90d': generateDataSet(2.8),
+  '12m': generateDataSet(11),
+};
+
+function generateDataSet(multiplier) {
+  const m = multiplier;
+  return {
+    kpi: {
+      totalSessions: Math.round(284930 * m),
+      totalUsers: Math.round(198412 * m),
+      mobileShare: 58.3 + (Math.random()*4-2),
+      avgSessionDuration: '3m 42s',
+      bounceRate: 42.1 + (Math.random()*3-1.5),
+      sessionsChange: 12.4 + (Math.random()*4-2),
+      usersChange: 8.7 + (Math.random()*3-1.5),
+      mobileChange: 3.2 + (Math.random()*2-1),
+      bounceChange: -(1.8 + (Math.random()*2-1)),
+      durationChange: 5.1 + (Math.random()*2-1),
+    },
+    devices: {
+      labels: ['Mobile', 'Desktop', 'Tablet', 'Smart TV', 'Wearable'],
+      data: [58.3, 31.2, 7.8, 1.9, 0.8].map(v => +(v + (Math.random()*2-1)).toFixed(1)),
+      sessions: [166078, 88898, 22225, 5414, 2315].map(v => Math.round(v * m)),
+    },
+    os: {
+      labels: ['Android', 'iOS', 'Windows', 'macOS', 'Linux', 'Chrome OS', 'Other'],
+      data: [34.2, 24.1, 22.8, 11.4, 4.8, 1.9, 0.8].map(v => +(v + (Math.random()*1.5-0.75)).toFixed(1)),
+      colors: ['#34A853','#A3AAAE','#0078D4','#333','#FCC624','#4285F4','#9CA3AF'],
+    },
+    channels: {
+      labels: ['Organic Search', 'Direct', 'Social Media', 'Paid Search', 'Email', 'Referral', 'Display Ads', 'Affiliate'],
+      sessions: [98420, 62180, 45310, 34720, 18960, 12840, 8320, 4180].map(v => Math.round(v * m)),
+      users: [78200, 51400, 38600, 28100, 15200, 10300, 6800, 3400].map(v => Math.round(v * m)),
+      bounceRates: [38.2, 29.4, 52.1, 41.6, 33.8, 45.7, 58.3, 47.2],
+      avgDurations: ['4m 12s','5m 08s','2m 34s','3m 45s','4m 52s','3m 18s','1m 56s','3m 02s'],
+      conversions: [4820, 3960, 1580, 2410, 1620, 540, 280, 310].map(v => Math.round(v * m)),
+      convRates: [4.9, 6.4, 3.5, 6.9, 8.5, 4.2, 3.4, 7.4],
+      revenue: [148200, 132800, 38400, 96200, 68400, 18200, 8600, 14200].map(v => Math.round(v * m)),
+      colors: ['#4f6ef7','#22c55e','#f43f5e','#f59e0b','#8b5cf6','#06b6d4','#ec4899','#14b8a6'],
+    },
+    browsers: {
+      labels: ['Chrome', 'Safari', 'Edge', 'Firefox', 'Samsung Internet', 'Opera', 'Other'],
+      data: [63.8, 18.9, 5.2, 4.1, 3.8, 2.1, 2.1].map(v => +(v + (Math.random()*1-0.5)).toFixed(1)),
+      colors: ['#4285F4','#006CFF','#0078D4','#FF7139','#1428A0','#FF1B2D','#9CA3AF'],
+    },
+    trend: generateTrend(m),
+  };
+}
+
+function generateTrend(m) {
+  const days = 30;
+  const labels = [];
+  const mobile = [], desktop = [], tablet = [];
+  const now = new Date();
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(d.getDate() - i);
+    labels.push(d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+    const base = 8000 + Math.sin(i / 4) * 1500;
+    mobile.push(Math.round((base * 0.58 + (Math.random() * 800 - 400)) * m));
+    desktop.push(Math.round((base * 0.31 + (Math.random() * 500 - 250)) * m));
+    tablet.push(Math.round((base * 0.08 + (Math.random() * 200 - 100)) * m));
+  }
+  return { labels, mobile, desktop, tablet };
+}
+
+// ─────────────────────────────────────────────────────────────
+//  CHART INSTANCES
+// ─────────────────────────────────────────────────────────────
+let charts = {};
+let currentRange = '30d';
+
+function getData() { return DATA[currentRange]; }
+
+// ─── KPI ─────────────────────────────────────────────────────
+function renderKPIs() {
+  const k = getData().kpi;
+  const cards = [
+    { label:'Total Sessions', value:fmtNum(k.totalSessions), change:k.sessionsChange, icon:'👁', bg:'#eef1ff' },
+    { label:'Unique Users', value:fmtNum(k.totalUsers), change:k.usersChange, icon:'👤', bg:'#ecfdf5' },
+    { label:'Mobile Share', value:k.mobileShare.toFixed(1)+'%', change:k.mobileChange, icon:'📱', bg:'#fef3c7' },
+    { label:'Bounce Rate', value:k.bounceRate.toFixed(1)+'%', change:k.bounceChange, icon:'↩', bg:'#fee2e2', invertColor:true },
+    { label:'Avg. Duration', value:k.avgSessionDuration, change:k.durationChange, icon:'⏱', bg:'#ede9fe' },
+  ];
+  document.getElementById('kpiGrid').innerHTML = cards.map(c => {
+    const up = c.invertColor ? c.change < 0 : c.change > 0;
+    const cls = up ? 'up' : 'down';
+    const arrow = c.change > 0 ? '▲' : '▼';
+    return `<div class="kpi-card">
+      <div class="kpi-icon" style="background:${c.bg}">${c.icon}</div>
+      <div class="kpi-label">${c.label}</div>
+      <div class="kpi-value">${c.value}</div>
+      <div class="kpi-change ${cls}">${arrow} ${Math.abs(c.change).toFixed(1)}% vs prior period</div>
+    </div>`;
+  }).join('');
+}
+
+// ─── DEVICE CHART ────────────────────────────────────────────
+function renderDeviceChart(type) {
+  const d = getData().devices;
+  if (charts.device) charts.device.destroy();
+  const isDoughnut = type === 'doughnut';
+  charts.device = new Chart(document.getElementById('deviceChart'), {
+    type: isDoughnut ? 'doughnut' : 'bar',
+    data: {
+      labels: d.labels,
+      datasets: [{
+        data: d.data,
+        backgroundColor: ['#4f6ef7','#22c55e','#f59e0b','#8b5cf6','#ec4899'],
+        borderWidth: isDoughnut ? 3 : 0,
+        borderColor: '#fff',
+        borderRadius: isDoughnut ? 0 : 6,
+        hoverOffset: isDoughnut ? 12 : 0,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      cutout: isDoughnut ? '62%' : undefined,
+      plugins: {
+        legend: { position: isDoughnut ? 'bottom' : 'top', labels: { padding: 16, usePointStyle: true, pointStyleWidth: 10, font:{size:12} } },
+        tooltip: {
+          callbacks: {
+            label: ctx => ` ${ctx.label}: ${ctx.parsed}% (${fmtNum(d.sessions[ctx.dataIndex])} sessions)`
+          }
+        }
+      },
+      scales: isDoughnut ? {} : {
+        y: { beginAtZero: true, grid:{color:'#f1f5f9'}, ticks:{font:{size:11},callback:v=>v+'%'} },
+        x: { grid:{display:false}, ticks:{font:{size:11}} }
+      }
+    }
+  });
+}
+function toggleDeviceChart(type, btn) {
+  btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderDeviceChart(type);
+}
+
+// ─── OS CHART ────────────────────────────────────────────────
+function renderOSChart(type) {
+  const d = getData().os;
+  if (charts.os) charts.os.destroy();
+  charts.os = new Chart(document.getElementById('osChart'), {
+    type,
+    data: {
+      labels: d.labels,
+      datasets: [{
+        data: d.data,
+        backgroundColor: d.colors.map(c => c + 'CC'),
+        borderWidth: 2,
+        borderColor: '#fff',
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { padding: 14, usePointStyle: true, pointStyleWidth: 10, font:{size:11} } },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${ctx.parsed.r || ctx.parsed}%` } }
+      },
+      scales: type === 'polarArea' ? { r: { ticks: { display: false }, grid: { color: '#e5e7eb' } } } : {}
+    }
+  });
+}
+function toggleOSChart(type, btn) {
+  btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderOSChart(type);
+}
+
+// ─── CHANNEL CHART ───────────────────────────────────────────
+function renderChannelChart(type) {
+  const d = getData().channels;
+  if (charts.channel) charts.channel.destroy();
+  if (type === 'bar') {
+    charts.channel = new Chart(document.getElementById('channelChart'), {
+      type: 'bar',
+      data: {
+        labels: d.labels,
+        datasets: [
+          { label: 'Sessions', data: d.sessions, backgroundColor: '#4f6ef7', borderRadius: 6, barPercentage: 0.6, categoryPercentage: 0.7 },
+          { label: 'Conversions', data: d.conversions.map(v => v * 10), backgroundColor: '#22c55e', borderRadius: 6, barPercentage: 0.6, categoryPercentage: 0.7 },
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { labels: { usePointStyle: true, pointStyleWidth: 10, font:{size:12} } },
+          tooltip: {
+            callbacks: {
+              label: ctx => {
+                if (ctx.datasetIndex === 1) return ` Conversions: ${fmtNum(ctx.parsed.y / 10)}`;
+                return ` ${ctx.dataset.label}: ${fmtNum(ctx.parsed.y)}`;
+              }
+            }
+          }
+        },
+        scales: {
+          y: { beginAtZero: true, grid:{color:'#f1f5f9'}, ticks:{font:{size:11}, callback:v=>fmtNum(v)} },
+          x: { grid:{display:false}, ticks:{font:{size:11}, maxRotation:45} }
+        }
+      }
+    });
+  } else {
+    // trend line showing weekly channel data
+    const weeks = ['Week 1','Week 2','Week 3','Week 4'];
+    const sets = d.labels.slice(0,5).map((label, i) => ({
+      label,
+      data: weeks.map((_, w) => Math.round(d.sessions[i] / 4 * (0.85 + Math.random()*0.3 + w*0.05))),
+      borderColor: d.colors[i],
+      backgroundColor: d.colors[i] + '18',
+      fill: false, tension: 0.4, pointRadius: 4, pointHoverRadius: 6, borderWidth: 2.5,
+    }));
+    charts.channel = new Chart(document.getElementById('channelChart'), {
+      type: 'line',
+      data: { labels: weeks, datasets: sets },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { labels: { usePointStyle: true, pointStyleWidth: 10, font:{size:12} } },
+          tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: ${fmtNum(ctx.parsed.y)} sessions` } }
+        },
+        scales: {
+          y: { beginAtZero: true, grid:{color:'#f1f5f9'}, ticks:{font:{size:11}, callback:v=>fmtNum(v)} },
+          x: { grid:{display:false}, ticks:{font:{size:11}} }
+        }
+      }
+    });
+  }
+}
+function toggleChannelChart(type, btn) {
+  btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderChannelChart(type);
+}
+
+// ─── BROWSER CHART ───────────────────────────────────────────
+function renderBrowserChart() {
+  const d = getData().browsers;
+  if (charts.browser) charts.browser.destroy();
+  charts.browser = new Chart(document.getElementById('browserChart'), {
+    type: 'doughnut',
+    data: {
+      labels: d.labels,
+      datasets: [{
+        data: d.data,
+        backgroundColor: d.colors,
+        borderWidth: 3, borderColor: '#fff', hoverOffset: 10,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      cutout: '58%',
+      plugins: {
+        legend: { position: 'right', labels: { padding: 12, usePointStyle: true, pointStyleWidth: 10, font:{size:11} } },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${ctx.parsed}%` } }
+      }
+    }
+  });
+}
+
+// ─── TREND CHART ─────────────────────────────────────────────
+function renderTrendChart() {
+  const d = getData().trend;
+  if (charts.trend) charts.trend.destroy();
+  charts.trend = new Chart(document.getElementById('trendChart'), {
+    type: 'line',
+    data: {
+      labels: d.labels,
+      datasets: [
+        { label:'Mobile', data:d.mobile, borderColor:'#4f6ef7', backgroundColor:'#4f6ef720', fill:true, tension:0.35, pointRadius:0, pointHoverRadius:5, borderWidth:2.5 },
+        { label:'Desktop', data:d.desktop, borderColor:'#22c55e', backgroundColor:'#22c55e20', fill:true, tension:0.35, pointRadius:0, pointHoverRadius:5, borderWidth:2.5 },
+        { label:'Tablet', data:d.tablet, borderColor:'#f59e0b', backgroundColor:'#f59e0b20', fill:true, tension:0.35, pointRadius:0, pointHoverRadius:5, borderWidth:2.5 },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode:'index', intersect: false },
+      plugins: {
+        legend: { labels: { usePointStyle: true, pointStyleWidth: 10, font:{size:11} } },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: ${fmtNum(ctx.parsed.y)}` } }
+      },
+      scales: {
+        y: { beginAtZero: true, grid:{color:'#f1f5f9'}, ticks:{font:{size:10}, callback:v=>fmtNum(v)} },
+        x: { grid:{display:false}, ticks:{font:{size:10}, maxTicksLimit:10} }
+      }
+    }
+  });
+}
+
+// ─── TABLE ───────────────────────────────────────────────────
+function renderTable() {
+  const d = getData().channels;
+  const totalSessions = d.sessions.reduce((a,b)=>a+b,0);
+  const badgeClasses = ['badge-blue','badge-green','badge-red','badge-orange','badge-purple','badge-blue','badge-red','badge-green'];
+  document.getElementById('channelTableBody').innerHTML = d.labels.map((label, i) => {
+    const share = (d.sessions[i] / totalSessions * 100).toFixed(1);
+    const bounceColor = d.bounceRates[i] > 50 ? '#ef4444' : d.bounceRates[i] > 40 ? '#f59e0b' : '#22c55e';
+    return `<tr>
+      <td><span class="badge ${badgeClasses[i]}">${label}</span></td>
+      <td><strong>${fmtNum(d.sessions[i])}</strong></td>
+      <td>${fmtNum(d.users[i])}</td>
+      <td style="color:${bounceColor};font-weight:600">${d.bounceRates[i]}%</td>
+      <td>${d.avgDurations[i]}</td>
+      <td><strong>${fmtNum(d.conversions[i])}</strong></td>
+      <td style="color:#22c55e;font-weight:600">${d.convRates[i]}%</td>
+      <td>$${fmtNum(d.revenue[i])}</td>
+      <td>
+        <span class="progress-bar"><span class="progress-fill" style="width:${share}%;background:${d.colors[i]}"></span></span>
+        ${share}%
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+// ─── HELPERS ─────────────────────────────────────────────────
+function fmtNum(n) {
+  if (n >= 1e6) return (n/1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return n.toLocaleString('en-US');
+  return String(n);
+}
+
+function updateClock() {
+  const now = new Date();
+  document.getElementById('headerTime').textContent = now.toLocaleString('en-US', {
+    month:'short', day:'numeric', year:'numeric', hour:'2-digit', minute:'2-digit'
+  });
+}
+
+// ─── GLOBAL ACTIONS ──────────────────────────────────────────
+function renderAll() {
+  renderKPIs();
+  renderDeviceChart('doughnut');
+  renderOSChart('polarArea');
+  renderChannelChart('bar');
+  renderBrowserChart();
+  renderTrendChart();
+  renderTable();
+}
+
+function refreshData() {
+  // Re-generate the current dataset for "refresh" effect
+  DATA[currentRange] = generateDataSet(currentRange === '7d' ? 0.7 : currentRange === '30d' ? 1 : currentRange === '90d' ? 2.8 : 11);
+  renderAll();
+  // brief visual feedback
+  const btn = document.querySelector('.btn-primary');
+  btn.textContent = '✓ Refreshed';
+  setTimeout(() => { btn.innerHTML = '&#8635; Refresh'; }, 1200);
+}
+
+function exportReport() {
+  const d = getData();
+  let csv = 'Channel,Sessions,Users,Bounce Rate,Conversions,Conv Rate,Revenue\n';
+  d.channels.labels.forEach((l,i) => {
+    csv += `"${l}",${d.channels.sessions[i]},${d.channels.users[i]},${d.channels.bounceRates[i]}%,${d.channels.conversions[i]},${d.channels.convRates[i]}%,$${d.channels.revenue[i]}\n`;
+  });
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `analytics_report_${currentRange}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ─── EVENT LISTENERS ─────────────────────────────────────────
+document.getElementById('dateRange').addEventListener('change', e => {
+  currentRange = e.target.value;
+  renderAll();
+});
+document.getElementById('region').addEventListener('change', () => {
+  // Simulate region filtering by regenerating data
+  const m = currentRange === '7d' ? 0.7 : currentRange === '30d' ? 1 : currentRange === '90d' ? 2.8 : 11;
+  const regionMul = { all:1, na:0.42, eu:0.31, apac:0.19, latam:0.08 };
+  const r = document.getElementById('region').value;
+  DATA[currentRange] = generateDataSet(m * regionMul[r]);
+  renderAll();
+});
+document.getElementById('segment').addEventListener('change', () => {
+  const m = currentRange === '7d' ? 0.7 : currentRange === '30d' ? 1 : currentRange === '90d' ? 2.8 : 11;
+  const segMul = { all:1, new:0.55, returning:0.45 };
+  const s = document.getElementById('segment').value;
+  DATA[currentRange] = generateDataSet(m * segMul[s]);
+  renderAll();
+});
+
+// ─── INIT ────────────────────────────────────────────────────
+Chart.defaults.font.family = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif";
+Chart.defaults.animation.duration = 750;
+Chart.defaults.animation.easing = 'easeOutQuart';
+
+updateClock();
+setInterval(updateClock, 30000);
+renderAll();
+</script>
+</body>
+</html>

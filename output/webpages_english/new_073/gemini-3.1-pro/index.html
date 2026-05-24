@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Database Query Interface</title>
+
+    <!-- CodeMirror for SQL Editing -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/codemirror.min.css">
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/theme/monokai.min.css">
+    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/codemirror.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/codemirror/5.65.13/mode/sql/sql.min.js"></script>
+
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-dark: #1e1e1e;
+            --bg-panel: #252526;
+            --bg-sidebar: #333333;
+            --text-light: #cccccc;
+            --text-active: #ffffff;
+            --border-color: #444444;
+            --accent-color: #007acc;
+            --accent-hover: #005f9e;
+            --bg-tab-active: #1e1e1e;
+            --bg-tab-inactive: #2d2d2d;
+            --row-hover: #2a2d2e;
+            --row-alt: #222222;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-light);
+            height: 100vh;
+            display: flex;
+            overflow: hidden;
+        }
+
+        /* Sidebar - Database Tree */
+        .sidebar {
+            width: 300px;
+            background-color: var(--bg-panel);
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            resize: horizontal;
+            overflow: auto;
+        }
+
+        .sidebar-header {
+            padding: 15px;
+            font-weight: 600;
+            border-bottom: 1px solid var(--border-color);
+            background-color: var(--bg-sidebar);
+            color: var(--text-active);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .tree-container {
+            flex-grow: 1;
+            overflow-y: auto;
+            padding: 10px;
+        }
+
+        ul.tree {
+            list-style-type: none;
+        }
+
+        ul.tree li {
+            margin: 4px 0;
+            white-space: nowrap;
+        }
+
+        ul.tree ul {
+            padding-left: 20px;
+            display: none;
+        }
+
+        ul.tree ul.active {
+            display: block;
+        }
+
+        .tree-node {
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            padding: 4px;
+            border-radius: 4px;
+        }
+
+        .tree-node:hover {
+            background-color: var(--row-hover);
+            color: var(--text-active);
+        }
+
+        .tree-icon {
+            margin-right: 8px;
+            width: 16px;
+            text-align: center;
+            font-size: 14px;
+        }
+
+        .toggle-icon {
+            margin-right: 4px;
+            width: 12px;
+            font-size: 10px;
+            transition: transform 0.2s;
+        }
+
+        .toggle-icon.open {
+            transform: rotate(90deg);
+        }
+
+        /* Main Content */
+        .main-content {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+
+        /* Tabs */
+        .tabs-header {
+            display: flex;
+            background-color: var(--bg-panel);
+            overflow-x: auto;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .tabs-header::-webkit-scrollbar {
+            height: 4px;
+        }
+        .tabs-header::-webkit-scrollbar-thumb {
+            background: var(--border-color);
+        }
+
+        .tab {
+            padding: 10px 15px;
+            background-color: var(--bg-tab-inactive);
+            border-right: 1px solid var(--border-color);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            min-width: 120px;
+            max-width: 200px;
+            border-top: 2px solid transparent;
+            user-select: none;
+        }
+
+        .tab.active {
+            background-color: var(--bg-tab-active);
+            color: var(--text-active);
+            border-top: 2px solid var(--accent-color);
+            border-bottom: 1px solid transparent;
+            margin-bottom: -1px;
+        }
+
+        .tab-title {
+            flex-grow: 1;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            margin-right: 10px;
+            font-size: 14px;
+        }
+
+        .tab-close {
+            font-size: 12px;
+            opacity: 0.6;
+        }
+
+        .tab-close:hover {
+            opacity: 1;
+            color: #ff5555;
+        }
+
+        .add-tab {
+            padding: 10px 15px;
+            cursor: pointer;
+            background-color: var(--bg-panel);
+        }
+        .add-tab:hover {
+            color: var(--text-active);
+        }
+
+        /* Editor Area */
+        .editor-container {
+            height: 40%;
+            display: flex;
+            flex-direction: column;
+            border-bottom: 1px solid var(--border-color);
+            position: relative;
+        }
+
+        .CodeMirror {
+            height: 100% !important;
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 14px;
+        }
+
+        .action-bar {
+            padding: 8px 15px;
+            background-color: var(--bg-sidebar);
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        button {
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: background-color 0.2s;
+        }
+
+        button:hover {
+            background-color: var(--accent-hover);
+        }
+
+        button.secondary {
+            background-color: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-light);
+        }
+
+        button.secondary:hover {
+            background-color: var(--row-hover);
+            color: var(--text-active);
+        }
+
+        /* Results Area */
+        .results-container {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            background-color: var(--bg-dark);
+            overflow: hidden;
+        }
+
+        .results-header {
+            padding: 10px 15px;
+            background-color: var(--bg-sidebar);
+            font-size: 13px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .table-wrapper {
+            flex-grow: 1;
+            overflow: auto;
+            position: relative;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        th {
+            background-color: var(--bg-panel);
+            color: var(--text-active);
+            font-weight: 500;
+            text-align: left;
+            padding: 8px 12px;
+            position: sticky;
+            top: 0;
+            cursor: pointer;
+            border-bottom: 1px solid var(--border-color);
+            border-right: 1px solid var(--border-color);
+            user-select: none;
+        }
+
+        th:hover {
+            background-color: var(--bg-sidebar);
+        }
+
+        th i {
+            margin-left: 5px;
+            font-size: 10px;
+            opacity: 0.5;
+        }
+
+        th.sorted-asc i.fa-sort-up,
+        th.sorted-desc i.fa-sort-down {
+            opacity: 1;
+            color: var(--accent-color);
+        }
+
+        td {
+            padding: 6px 12px;
+            border-bottom: 1px solid var(--border-color);
+            border-right: 1px solid var(--border-color);
+            max-width: 200px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        tr:nth-child(even) {
+            background-color: var(--row-alt);
+        }
+
+        tr:hover {
+            background-color: var(--row-hover);
+        }
+
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: #666;
+            font-size: 14px;
+        }
+
+        .empty-state i {
+            font-size: 48px;
+            margin-bottom: 10px;
+            opacity: 0.5;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Sidebar -->
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <span>Database Objects</span>
+            <i class="fas fa-database"></i>
+        </div>
+        <div class="tree-container">
+            <ul class="tree" id="db-tree">
+                <!-- Tree will be generated by JS -->
+            </ul>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <div class="main-content">
+        <!-- Tabs -->
+        <div class="tabs-header" id="tabs-container">
+            <!-- Tabs will be generated by JS -->
+            <div class="add-tab" id="add-tab-btn" title="New Query">
+                <i class="fas fa-plus"></i>
+            </div>
+        </div>
+
+        <!-- Editor Area -->
+        <div class="editor-container">
+            <div class="action-bar">
+                <button id="run-query-btn">
+                    <i class="fas fa-play"></i> Run Query
+                </button>
+                <button id="format-query-btn" class="secondary">
+                    <i class="fas fa-align-left"></i> Format
+                </button>
+                <span style="margin-left: auto; font-size: 12px; color: #888;" id="query-status"></span>
+            </div>
+            <textarea id="sql-editor"></textarea>
+        </div>
+
+        <!-- Results Area -->
+        <div class="results-container">
+            <div class="results-header">
+                <span id="results-message">Results</span>
+                <span id="results-time"></span>
+            </div>
+            <div class="table-wrapper" id="table-wrapper">
+                <div class="empty-state">
+                    <i class="fas fa-table"></i>
+                    <span>Execute a query to see results</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Mock Data ---
+        const dbSchema = [
+            {
+                name: 'sales_db',
+                type: 'database',
+                children: [
+                    {
+                        name: 'customers',
+                        type: 'table',
+                        children: [
+                            { name: 'id', type: 'column', dtype: 'INT' },
+                            { name: 'first_name', type: 'column', dtype: 'VARCHAR' },
+                            { name: 'last_name', type: 'column', dtype: 'VARCHAR' },
+                            { name: 'email', type: 'column', dtype: 'VARCHAR' },
+                            { name: 'created_at', type: 'column', dtype: 'TIMESTAMP' }
+                        ]
+                    },
+                    {
+                        name: 'orders',
+                        type: 'table',
+                        children: [
+                            { name: 'id', type: 'column', dtype: 'INT' },
+                            { name: 'customer_id', type: 'column', dtype: 'INT' },
+                            { name: 'order_date', type: 'column', dtype: 'DATE' },
+                            { name: 'total_amount', type: 'column', dtype: 'DECIMAL' },
+                            { name: 'status', type: 'column', dtype: 'VARCHAR' }
+                        ]
+                    }
+                ]
+            },
+            {
+                name: 'hr_db',
+                type: 'database',
+                children: [
+                    {
+                        name: 'employees',
+                        type: 'table',
+                        children: [
+                            { name: 'emp_id', type: 'column', dtype: 'INT' },
+                            { name: 'name', type: 'column', dtype: 'VARCHAR' },
+                            { name: 'department', type: 'column', dtype: 'VARCHAR' },
+                            { name: 'salary', type: 'column', dtype: 'INT' }
+                        ]
+                    }
+                ]
+            }
+        ];
+
+        // Mock result data for demonstration
+        const mockResults = [
+            { id: 1, first_name: 'John', last_name: 'Doe', email: 'john@example.com', total_spent: 1250.50, status: 'Active' },
+            { id: 2, first_name: 'Jane', last_name: 'Smith', email: 'jane@example.com', total_spent: 3400.00, status: 'Premium' },
+            { id: 3, first_name: 'Bob', last_name: 'Johnson', email: 'bob@example.com', total_spent: 120.75, status: 'Active' },
+            { id: 4, first_name: 'Alice', last_name: 'Williams', email: 'alice@example.com', total_spent: 980.20, status: 'Active' },
+            { id: 5, first_name: 'Charlie', last_name: 'Brown', email: 'charlie@example.com', total_spent: 0.00, status: 'Inactive' },
+            { id: 6, first_name: 'David', last_name: 'Miller', email: 'david@example.com', total_spent: 560.00, status: 'Active' },
+            { id: 7, first_name: 'Eva', last_name: 'Davis', email: 'eva@example.com', total_spent: 4500.00, status: 'Premium' }
+        ];
+
+        // --- State Management ---
+        let tabs = [];
+        let activeTabId = null;
+        let tabCounter = 1;
+        let editor;
+
+        // --- Initialization ---
+        document.addEventListener('DOMContentLoaded', () => {
+            initTree();
+            initEditor();
+            addNewTab(); // Create initial tab
+
+            // Event Listeners
+            document.getElementById('add-tab-btn').addEventListener('click', addNewTab);
+            document.getElementById('run-query-btn').addEventListener('click', runQuery);
+            document.getElementById('format-query-btn').addEventListener('click', formatQuery);
+        });
+
+        // --- Database Tree Implementation ---
+        function initTree() {
+            const treeContainer = document.getElementById('db-tree');
+            treeContainer.appendChild(buildTreeNodes(dbSchema));
+        }
+
+        function getIconForType(type) {
+            switch(type) {
+                case 'database': return 'fa-database';
+                case 'table': return 'fa-table';
+                case 'column': return 'fa-columns';
+                default: return 'fa-file';
+            }
+        }
+
+        function getColorForType(type) {
+            switch(type) {
+                case 'database': return '#f39c12';
+                case 'table': return '#3498db';
+                case 'column': return '#95a5a6';
+                default: return '#ccc';
+            }
+        }
+
+        function buildTreeNodes(nodes) {
+            const fragment = document.createDocumentFragment();
+
+            nodes.forEach(node => {
+                const li = document.createElement('li');
+
+                const nodeDiv = document.createElement('div');
+                nodeDiv.className = 'tree-node';
+
+                // Toggle Icon (if has children)
+                const toggleIcon = document.createElement('i');
+                if (node.children && node.children.length > 0) {
+                    toggleIcon.className = 'fas fa-chevron-right toggle-icon';
+                    nodeDiv.onclick = (e) => {
+                        e.stopPropagation();
+                        toggleNode(li, toggleIcon);
+                    };
+                } else {
+                    toggleIcon.className = 'fas fa-chevron-right toggle-icon';
+                    toggleIcon.style.visibility = 'hidden';
+                }
+                nodeDiv.appendChild(toggleIcon);
+
+                // Type Icon
+                const typeIcon = document.createElement('i');
+                typeIcon.className = `fas ${getIconForType(node.type)} tree-icon`;
+                typeIcon.style.color = getColorForType(node.type);
+                nodeDiv.appendChild(typeIcon);
+
+                // Name
+                const nameSpan = document.createElement('span');
+                nameSpan.textContent = node.name;
+                nodeDiv.appendChild(nameSpan);
+
+                // Datatype for columns
+                if (node.type === 'column' && node.dtype) {
+                    const typeSpan = document.createElement('span');
+                    typeSpan.textContent = ` (${node.dtype})`;
+                    typeSpan.style.color = '#888';
+                    typeSpan.style.fontSize = '12px';
+                    typeSpan.style.marginLeft = '4px';
+                    nodeDiv.appendChild(typeSpan);
+                }
+
+                // Double click to insert into editor
+                nodeDiv.ondblclick = (e) => {
+                    e.stopPropagation();
+                    if (editor) {
+                        const doc = editor.getDoc();
+                        const cursor = doc.getCursor();
+                        doc.replaceRange(node.name, cursor);
+                        editor.focus();
+                    }
+                };
+
+                li.appendChild(nodeDiv);
+
+                // Children
+                if (node.children && node.children.length > 0) {
+                    const ul = document.createElement('ul');
+                    ul.appendChild(buildTreeNodes(node.children));
+                    li.appendChild(ul);
+                }
+
+                fragment.appendChild(li);
+            });
+
+            return fragment;
+        }
+
+        function toggleNode(liElem, iconElem) {
+            const ul = liElem.querySelector('ul');
+            if (ul) {
+                ul.classList.toggle('active');
+                iconElem.classList.toggle('open');
+            }
+        }
+
+        // --- Editor Implementation ---
+        function initEditor() {
+            editor = CodeMirror.fromTextArea(document.getElementById('sql-editor'), {
+                mode: 'text/x-sql',
+                theme: 'monokai',
+                lineNumbers: true,
+                matchBrackets: true,
+                indentUnit: 4,
+                lineWrapping: true,
+                extraKeys: {
+                    "Ctrl-Enter": () => runQuery(),
+                    "Cmd-Enter": () => runQuery()
+                }
+            });
+
+            // Save content to active tab on change
+            editor.on('change', () => {
+                if (activeTabId !== null) {
+                    const activeTab = tabs.find(t => t.id === activeTabId);
+                    if (activeTab) {
+                        activeTab.query = editor.getValue();
+                    }
+                }
+            });
+        }
+
+        function formatQuery() {
+            // Simple placeholder for formatter
+            if (!editor) return;
+            let val = editor.getValue();
+            // Basic formatting: uppercase keywords, add newlines
+            const keywords = ['SELECT', 'FROM', 'WHERE', 'AND', 'OR', 'ORDER BY', 'GROUP BY', 'JOIN', 'LEFT JOIN', 'INNER JOIN', 'LIMIT'];
+
+            keywords.forEach(kw => {
+                const regex = new RegExp(`\\b${kw}\\b`, 'gi');
+                val = val.replace(regex, `\n${kw} `);
+            });
+
+            // Clean up leading newlines
+            val = val.replace(/^\n+/, '');
+
+            editor.setValue(val);
+        }
+
+        // --- Tabs Implementation ---
+        function addNewTab() {
+            const tabId = `tab-${tabCounter++}`;
+            const newTab = {
+                id: tabId,
+                title: `Query ${tabCounter - 1}`,
+                query: 'SELECT * FROM customers LIMIT 100;',
+                results: null, // Stores current results for this tab
+                sortCol: null,
+                sortAsc: true
+            };
+
+            tabs.push(newTab);
+            renderTabs();
+            switchTab(tabId);
+        }
+
+        function closeTab(e, tabId) {
+            e.stopPropagation();
+
+            const tabIndex = tabs.findIndex(t => t.id === tabId);
+            if (tabIndex === -1) return;
+
+            tabs.splice(tabIndex, 1);
+
+            if (tabs.length === 0) {
+                addNewTab(); // Always keep at least one tab
+            } else if (activeTabId === tabId) {
+                // Switch to previous tab, or next if it was the first
+                const nextIndex = Math.max(0, tabIndex - 1);
+                switchTab(tabs[nextIndex].id);
+            } else {
+                renderTabs();
+            }
+        }
+
+        function switchTab(tabId) {
+            activeTabId = tabId;
+            const tab = tabs.find(t => t.id === tabId);
+
+            if (tab) {
+                // Update Editor
+                if (editor) {
+                    editor.setValue(tab.query);
+                    setTimeout(() => editor.refresh(), 10);
+                }
+
+                // Update Results
+                if (tab.results) {
+                    renderTable(tab.results, tab.sortCol, tab.sortAsc);
+                } else {
+                    showEmptyResults();
+                }
+            }
+
+            renderTabs();
+        }
+
+        function renderTabs() {
+            const container = document.getElementById('tabs-container');
+            // Keep the add button, remove others
+            const addBtn = document.getElementById('add-tab-btn');
+            container.innerHTML = '';
+
+            tabs.forEach(tab => {
+                const tabEl = document.createElement('div');
+                tabEl.className = `tab ${tab.id === activeTabId ? 'active' : ''}`;
+                tabEl.onclick = () => switchTab(tab.id);
+
+                const titleSpan = document.createElement('span');
+                titleSpan.className = 'tab-title';
+                titleSpan.textContent = tab.title;
+
+                const closeBtn = document.createElement('i');
+                closeBtn.className = 'fas fa-times tab-close';
+                closeBtn.onclick = (e) => closeTab(e, tab.id);
+
+                tabEl.appendChild(titleSpan);
+                tabEl.appendChild(closeBtn);
+                container.appendChild(tabEl);
+            });
+
+            container.appendChild(addBtn);
+        }
+
+        // --- Query Execution & Results ---
+        function runQuery() {
+            if (!editor) return;
+            const query = editor.getValue().trim();
+            if (!query) return;
+
+            const statusEl = document.getElementById('query-status');
+            statusEl.textContent = 'Executing...';
+            statusEl.style.color = 'var(--text-light)';
+
+            const start = performance.now();
+
+            // Simulate network delay
+            setTimeout(() => {
+                const end = performance.now();
+                const timeStr = (end - start).toFixed(0) + ' ms';
+
+                statusEl.textContent = `Success`;
+                statusEl.style.color = '#4CAF50';
+
+                document.getElementById('results-message').textContent = `Query executed successfully`;
+                document.getElementById('results-time').textContent = timeStr;
+
+                // Generate slightly varied mock results based on query length just for demo
+                let resultsData = [...mockResults];
+                if (query.length % 2 === 0) {
+                    resultsData = resultsData.slice(0, 4);
+                }
+
+                // Update active tab state
+                const activeTab = tabs.find(t => t.id === activeTabId);
+                if (activeTab) {
+                    activeTab.results = resultsData;
+                    activeTab.sortCol = null;
+                    activeTab.sortAsc = true;
+                }
+
+                renderTable(resultsData);
+
+            }, 300);
+        }
+
+        function showEmptyResults() {
+            document.getElementById('table-wrapper').innerHTML = `
+                <div class="empty-state">
+                    <i class="fas fa-table"></i>
+                    <span>Execute a query to see results</span>
+                </div>
+            `;
+            document.getElementById('results-message').textContent = 'Results';
+            document.getElementById('results-time').textContent = '';
+        }
+
+        function sortData(data, column, asc) {
+            return [...data].sort((a, b) => {
+                let valA = a[column];
+                let valB = b[column];
+
+                if (typeof valA === 'string') valA = valA.toLowerCase();
+                if (typeof valB === 'string') valB = valB.toLowerCase();
+
+                if (valA < valB) return asc ? -1 : 1;
+                if (valA > valB) return asc ? 1 : -1;
+                return 0;
+            });
+        }
+
+        function handleSort(column) {
+            const activeTab = tabs.find(t => t.id === activeTabId);
+            if (!activeTab || !activeTab.results) return;
+
+            if (activeTab.sortCol === column) {
+                // Toggle direction
+                activeTab.sortAsc = !activeTab.sortAsc;
+            } else {
+                // New column, default asc
+                activeTab.sortCol = column;
+                activeTab.sortAsc = true;
+            }
+
+            const sortedData = sortData(activeTab.results, activeTab.sortCol, activeTab.sortAsc);
+            renderTable(sortedData, activeTab.sortCol, activeTab.sortAsc);
+        }
+
+        function renderTable(data, sortCol = null, sortAsc = true) {
+            const wrapper = document.getElementById('table-wrapper');
+
+            if (!data || data.length === 0) {
+                wrapper.innerHTML = `
+                    <div class="empty-state">
+                        <i class="fas fa-info-circle"></i>
+                        <span>No results returned</span>
+                    </div>
+                `;
+                return;
+            }
+
+            const columns = Object.keys(data[0]);
+
+            const table = document.createElement('table');
+
+            // Thead
+            const thead = document.createElement('thead');
+            const headerRow = document.createElement('tr');
+
+            columns.forEach(col => {
+                const th = document.createElement('th');
+                th.textContent = col;
+
+                const icon = document.createElement('i');
+                icon.className = 'fas fa-sort';
+                th.appendChild(icon);
+
+                if (sortCol === col) {
+                    th.className = sortAsc ? 'sorted-asc' : 'sorted-desc';
+                    icon.className = sortAsc ? 'fas fa-sort-up' : 'fas fa-sort-down';
+                }
+
+                th.onclick = () => handleSort(col);
+                headerRow.appendChild(th);
+            });
+            thead.appendChild(headerRow);
+            table.appendChild(thead);
+
+            // Tbody
+            const tbody = document.createElement('tbody');
+            data.forEach(row => {
+                const tr = document.createElement('tr');
+                columns.forEach(col => {
+                    const td = document.createElement('td');
+                    td.textContent = row[col] !== null ? row[col] : 'NULL';
+                    if (row[col] === null) td.style.color = '#888';
+                    if (typeof row[col] === 'number') td.style.textAlign = 'right';
+                    tr.appendChild(td);
+                });
+                tbody.appendChild(tr);
+            });
+            table.appendChild(tbody);
+
+            wrapper.innerHTML = '';
+            wrapper.appendChild(table);
+
+            document.getElementById('results-message').textContent = `${data.length} row(s) returned`;
+        }
+    </script>
+</body>
+</html>

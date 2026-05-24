@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JSON Formatter &amp; Validator</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#0f1117;--surface:#1a1d27;--surface2:#232734;--border:#2e3348;
+    --text:#e2e4f0;--text-muted:#7a7f9a;--accent:#6c8cff;--accent-dim:#3d5eff20;
+    --green:#4ade80;--green-dim:#4ade8018;--red:#f87171;--red-dim:#f8717118;
+    --yellow:#fbbf24;--orange:#fb923c;--purple:#c084fc;--cyan:#22d3ee;
+    --key-color:#6c8cff;--string-color:#4ade80;--number-color:#fbbf24;
+    --bool-color:#c084fc;--null-color:#f87171;--bracket-color:#7a7f9a;
+    --radius:10px;--radius-sm:6px;
+    --shadow:0 4px 24px rgba(0,0,0,.35);
+    --font-mono:'SF Mono','Cascadia Code','Fira Code','JetBrains Mono',Consolas,monospace;
+  }
+  html,body{height:100%;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text)}
+
+  /* ---- Header ---- */
+  .header{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:16px 28px;border-bottom:1px solid var(--border);
+    background:var(--surface);backdrop-filter:blur(12px);position:sticky;top:0;z-index:100;
+  }
+  .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;letter-spacing:-.3px}
+  .logo-icon{
+    width:34px;height:34px;border-radius:8px;
+    background:linear-gradient(135deg,var(--accent),#a855f7);
+    display:flex;align-items:center;justify-content:center;
+    font-size:16px;font-weight:800;color:#fff;
+  }
+  .header-actions{display:flex;gap:8px}
+
+  /* ---- Buttons ---- */
+  .btn{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:8px 16px;border-radius:var(--radius-sm);border:1px solid var(--border);
+    background:var(--surface2);color:var(--text);font-size:13px;font-weight:500;
+    cursor:pointer;transition:all .15s;user-select:none;white-space:nowrap;
+  }
+  .btn:hover{border-color:var(--accent);background:var(--accent-dim)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover{filter:brightness(1.12)}
+  .btn.danger{border-color:var(--red);color:var(--red)}
+  .btn.danger:hover{background:var(--red-dim)}
+  .btn svg{width:15px;height:15px;flex-shrink:0}
+
+  /* ---- Layout ---- */
+  .main{display:flex;height:calc(100vh - 67px);overflow:hidden}
+  .panel{flex:1;display:flex;flex-direction:column;min-width:0}
+  .panel + .panel{border-left:1px solid var(--border)}
+  .panel-header{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:12px 20px;border-bottom:1px solid var(--border);
+    background:var(--surface);min-height:50px;
+  }
+  .panel-title{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;color:var(--text-muted)}
+  .panel-body{flex:1;overflow:auto;position:relative}
+
+  /* ---- Input ---- */
+  #jsonInput{
+    width:100%;height:100%;resize:none;border:none;outline:none;
+    background:transparent;color:var(--text);
+    font-family:var(--font-mono);font-size:13.5px;line-height:1.7;
+    padding:20px;tab-size:2;
+  }
+  #jsonInput::placeholder{color:var(--text-muted)}
+
+  /* ---- Status bar ---- */
+  .status-bar{
+    display:flex;align-items:center;gap:8px;
+    padding:8px 20px;border-top:1px solid var(--border);
+    background:var(--surface);font-size:12px;min-height:36px;
+  }
+  .status-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+  .status-dot.valid{background:var(--green);box-shadow:0 0 8px var(--green)}
+  .status-dot.invalid{background:var(--red);box-shadow:0 0 8px var(--red)}
+  .status-dot.empty{background:var(--text-muted)}
+  .status-text{color:var(--text-muted)}
+  .status-text.valid{color:var(--green)}
+  .status-text.invalid{color:var(--red)}
+  .stats{margin-left:auto;color:var(--text-muted);display:flex;gap:14px}
+  .stats span{display:flex;align-items:center;gap:4px}
+
+  /* ---- Output (syntax highlighted) ---- */
+  .output-wrap{
+    padding:20px;font-family:var(--font-mono);font-size:13.5px;line-height:1.7;
+    white-space:pre;overflow:auto;height:100%;
+  }
+  .output-wrap:empty::before{
+    content:'Formatted output will appear here...';color:var(--text-muted);
+  }
+
+  /* Syntax tokens */
+  .tk-key{color:var(--key-color)}
+  .tk-str{color:var(--string-color)}
+  .tk-num{color:var(--number-color)}
+  .tk-bool{color:var(--bool-color)}
+  .tk-null{color:var(--null-color)}
+  .tk-brace,.tk-bracket{color:var(--bracket-color);font-weight:600}
+  .tk-colon{color:var(--text-muted)}
+  .tk-comma{color:var(--text-muted)}
+
+  /* Collapsible nodes */
+  .coll{position:relative;display:inline}
+  .coll-toggle{
+    display:inline-flex;align-items:center;justify-content:center;
+    width:16px;height:16px;border-radius:3px;border:none;
+    background:var(--surface2);color:var(--text-muted);
+    font-size:10px;cursor:pointer;margin-right:4px;
+    vertical-align:middle;line-height:1;transition:all .15s;
+    position:relative;top:-1px;
+  }
+  .coll-toggle:hover{background:var(--accent-dim);color:var(--accent)}
+  .coll-body{}
+  .coll.collapsed .coll-body{display:none}
+  .coll.collapsed .coll-preview{display:inline}
+  .coll-preview{display:none;color:var(--text-muted);font-style:italic;font-size:12px}
+
+  /* ---- Toolbar pills ---- */
+  .pill-group{display:flex;border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden}
+  .pill{
+    padding:6px 14px;font-size:12px;font-weight:500;cursor:pointer;
+    background:transparent;border:none;color:var(--text-muted);transition:all .15s;
+  }
+  .pill:not(:last-child){border-right:1px solid var(--border)}
+  .pill:hover{color:var(--text)}
+  .pill.active{background:var(--accent);color:#fff}
+
+  /* ---- Toast ---- */
+  .toast{
+    position:fixed;bottom:24px;right:24px;
+    padding:10px 20px;border-radius:var(--radius-sm);
+    background:var(--surface2);border:1px solid var(--border);
+    color:var(--text);font-size:13px;box-shadow:var(--shadow);
+    opacity:0;transform:translateY(10px);transition:all .25s;pointer-events:none;z-index:999;
+  }
+  .toast.show{opacity:1;transform:translateY(0)}
+
+  /* ---- Empty state ---- */
+  .empty-state{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    height:100%;gap:12px;color:var(--text-muted);padding:40px;text-align:center;
+  }
+  .empty-state svg{width:48px;height:48px;opacity:.3}
+  .empty-state p{font-size:14px;max-width:260px;line-height:1.5}
+
+  /* Indent guides */
+  .indent-guide{
+    border-left:1px solid var(--border);margin-left:1px;padding-left:11px;
+    display:inline-block;
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+  ::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}
+
+  /* ---- Responsive ---- */
+  @media(max-width:860px){
+    .main{flex-direction:column}
+    .panel+.panel{border-left:none;border-top:1px solid var(--border)}
+    .panel{min-height:0}
+    .header-actions .btn span{display:none}
+  }
+
+  /* Expand / Collapse All bar */
+  .tree-controls{display:flex;gap:6px}
+
+  /* Tab size selector */
+  .tab-selector{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)}
+  .tab-selector select{
+    background:var(--surface2);color:var(--text);border:1px solid var(--border);
+    border-radius:4px;padding:3px 6px;font-size:12px;cursor:pointer;outline:none;
+  }
+
+  /* Line numbers gutter */
+  .line-numbers{
+    position:absolute;left:0;top:0;padding:20px 0;
+    text-align:right;color:var(--text-muted);font-family:var(--font-mono);
+    font-size:12px;line-height:1.7;user-select:none;pointer-events:none;
+    opacity:.4;width:40px;
+  }
+  .has-lines .output-wrap{padding-left:52px}
+  .has-lines .line-numbers{display:block}
+
+  /* Error highlight in output */
+  .error-display{
+    padding:20px;color:var(--red);font-family:var(--font-mono);font-size:13px;
+    line-height:1.7;display:flex;flex-direction:column;gap:8px;height:100%;
+  }
+  .error-display .error-title{font-weight:700;font-size:14px;display:flex;align-items:center;gap:8px}
+  .error-display .error-detail{color:var(--text-muted);white-space:pre-wrap}
+  .error-display .error-pointer{color:var(--yellow);white-space:pre;overflow-x:auto}
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header class="header">
+  <div class="logo">
+    <div class="logo-icon">{}</div>
+    <span>JSON Formatter</span>
+  </div>
+  <div class="header-actions">
+    <button class="btn" onclick="loadSample()" title="Load sample JSON">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <span>Sample</span>
+    </button>
+    <button class="btn" onclick="copyOutput()" title="Copy output to clipboard">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      <span>Copy</span>
+    </button>
+    <button class="btn danger" onclick="clearAll()" title="Clear everything">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+      <span>Clear</span>
+    </button>
+  </div>
+</header>
+
+<!-- Main layout -->
+<div class="main">
+
+  <!-- Input Panel -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">Input</span>
+      <button class="btn" onclick="pasteFromClipboard()" style="padding:5px 12px;font-size:12px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
+        Paste
+      </button>
+    </div>
+    <div class="panel-body">
+      <textarea id="jsonInput" placeholder="Paste or type your JSON here..." spellcheck="false"></textarea>
+    </div>
+    <div class="status-bar">
+      <span id="statusDot" class="status-dot empty"></span>
+      <span id="statusText" class="status-text">Waiting for input...</span>
+      <div class="stats" id="stats"></div>
+    </div>
+  </div>
+
+  <!-- Output Panel -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">Output</span>
+      <div style="display:flex;align-items:center;gap:10px">
+        <div class="tree-controls" id="treeControls" style="display:none">
+          <button class="btn" onclick="expandAll()" style="padding:4px 10px;font-size:11px" title="Expand all nodes">Expand All</button>
+          <button class="btn" onclick="collapseAll()" style="padding:4px 10px;font-size:11px" title="Collapse all nodes">Collapse All</button>
+        </div>
+        <div class="tab-selector">
+          <label for="indentSize">Indent:</label>
+          <select id="indentSize" onchange="reformat()">
+            <option value="2" selected>2 spaces</option>
+            <option value="4">4 spaces</option>
+            <option value="tab">Tab</option>
+          </select>
+        </div>
+        <div class="pill-group">
+          <button class="pill active" data-mode="formatted" onclick="setMode('formatted',this)">Formatted</button>
+          <button class="pill" data-mode="minified" onclick="setMode('minified',this)">Minified</button>
+        </div>
+      </div>
+    </div>
+    <div class="panel-body" id="outputBody">
+      <div class="empty-state" id="emptyState">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <p>Enter valid JSON in the input panel to see formatted, syntax-highlighted output.</p>
+      </div>
+      <div class="output-wrap" id="outputWrap" style="display:none"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  // ==================== State ====================
+  let currentMode = 'formatted';
+  let parsedData = null;
+  let debounceTimer = null;
+
+  const input     = document.getElementById('jsonInput');
+  const outputWrap= document.getElementById('outputWrap');
+  const emptyState= document.getElementById('emptyState');
+  const statusDot = document.getElementById('statusDot');
+  const statusText= document.getElementById('statusText');
+  const statsEl   = document.getElementById('stats');
+  const treeCtrl  = document.getElementById('treeControls');
+
+  // ==================== Input handling ====================
+  input.addEventListener('input', () => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(processInput, 180);
+  });
+
+  // Allow tab key inside textarea
+  input.addEventListener('keydown', e => {
+    if(e.key === 'Tab'){
+      e.preventDefault();
+      const s = input.selectionStart, end = input.selectionEnd;
+      input.value = input.value.substring(0,s) + '  ' + input.value.substring(end);
+      input.selectionStart = input.selectionEnd = s + 2;
+      processInput();
+    }
+  });
+
+  // ==================== Core processing ====================
+  function processInput(){
+    const raw = input.value.trim();
+    if(!raw){
+      setStatus('empty','Waiting for input...');
+      showEmpty(true);
+      parsedData = null;
+      statsEl.innerHTML = '';
+      treeCtrl.style.display = 'none';
+      return;
+    }
+    try{
+      parsedData = JSON.parse(raw);
+      const info = computeStats(parsedData);
+      setStatus('valid','Valid JSON');
+      statsEl.innerHTML =
+        `<span>Depth: ${info.depth}</span>` +
+        `<span>Keys: ${info.keys}</span>` +
+        `<span>Size: ${formatBytes(new Blob([raw]).size)}</span>`;
+      renderOutput();
+    }catch(err){
+      parsedData = null;
+      setStatus('invalid', err.message);
+      statsEl.innerHTML = '';
+      showError(err, raw);
+    }
+  }
+
+  function setStatus(type, msg){
+    statusDot.className = 'status-dot ' + type;
+    statusText.className = 'status-text ' + type;
+    statusText.textContent = msg;
+  }
+
+  // ==================== Render output ====================
+  function renderOutput(){
+    if(!parsedData && parsedData !== 0 && parsedData !== false && parsedData !== ''){
+      showEmpty(true);
+      return;
+    }
+    showEmpty(false);
+    treeCtrl.style.display = currentMode === 'formatted' ? 'flex' : 'none';
+
+    if(currentMode === 'minified'){
+      outputWrap.textContent = JSON.stringify(parsedData);
+      outputWrap.style.whiteSpace = 'pre-wrap';
+      outputWrap.style.wordBreak = 'break-all';
+    } else {
+      outputWrap.style.whiteSpace = 'pre';
+      outputWrap.style.wordBreak = 'normal';
+      const indent = getIndent();
+      outputWrap.innerHTML = buildHighlighted(parsedData, indent, 0);
+    }
+  }
+
+  // ==================== Syntax highlighting + collapsible tree ====================
+  function buildHighlighted(data, indent, depth){
+    if(data === null)  return `<span class="tk-null">null</span>`;
+    if(typeof data === 'boolean') return `<span class="tk-bool">${data}</span>`;
+    if(typeof data === 'number')  return `<span class="tk-num">${data}</span>`;
+    if(typeof data === 'string')  return `<span class="tk-str">${escapeHTML(JSON.stringify(data))}</span>`;
+
+    const isArr = Array.isArray(data);
+    const entries = isArr ? data.map((v,i) => ({key:i, val:v})) : Object.keys(data).map(k => ({key:k, val:data[k]}));
+    const open  = isArr ? '[' : '{';
+    const close = isArr ? ']' : '}';
+    const bracketClass = isArr ? 'tk-bracket' : 'tk-brace';
+
+    if(entries.length === 0){
+      return `<span class="${bracketClass}">${open}${close}</span>`;
+    }
+
+    const id = 'n' + (nodeCounter++);
+    const preview = isArr
+      ? `[${entries.length} item${entries.length!==1?'s':''}]`
+      : `{${entries.length} key${entries.length!==1?'s':''}}`;
+
+    let html = `<span class="coll" id="${id}">`;
+    html += `<button class="coll-toggle" onclick="toggleNode('${id}')" aria-label="Toggle">&#9660;</button>`;
+    html += `<span class="${bracketClass}">${open}</span>`;
+    html += `<span class="coll-preview">${escapeHTML(preview)}<span class="${bracketClass}">${close}</span></span>`;
+    html += `<span class="coll-body">`;
+    html += '\n';
+
+    entries.forEach((entry, i) => {
+      const last = i === entries.length - 1;
+      const pad = indent.repeat(depth + 1);
+      html += `<span class="indent-guide">${pad.slice(indent.length)}`;
+      if(!isArr){
+        html += `<span class="tk-key">"${escapeHTML(String(entry.key))}"</span>`;
+        html += `<span class="tk-colon">: </span>`;
+      }
+      html += buildHighlighted(entry.val, indent, depth + 1);
+      if(!last) html += `<span class="tk-comma">,</span>`;
+      html += '\n';
+      html += `</span>`;
+    });
+
+    html += indent.repeat(depth);
+    html += `<span class="${bracketClass}">${close}</span>`;
+    html += `</span></span>`;
+
+    return html;
+  }
+
+  let nodeCounter = 0;
+
+  window.toggleNode = function(id){
+    const el = document.getElementById(id);
+    if(!el) return;
+    el.classList.toggle('collapsed');
+    const btn = el.querySelector('.coll-toggle');
+    if(el.classList.contains('collapsed')){
+      btn.innerHTML = '&#9654;';
+    } else {
+      btn.innerHTML = '&#9660;';
+    }
+  };
+
+  window.expandAll = function(){
+    outputWrap.querySelectorAll('.coll.collapsed').forEach(el => {
+      el.classList.remove('collapsed');
+      el.querySelector('.coll-toggle').innerHTML = '&#9660;';
+    });
+  };
+
+  window.collapseAll = function(){
+    outputWrap.querySelectorAll('.coll:not(.collapsed)').forEach(el => {
+      el.classList.add('collapsed');
+      el.querySelector('.coll-toggle').innerHTML = '&#9654;';
+    });
+  };
+
+  // ==================== Error display ====================
+  function showError(err, raw){
+    showEmpty(false);
+    treeCtrl.style.display = 'none';
+
+    const match = err.message.match(/position\s+(\d+)/i);
+    let pointer = '';
+    if(match){
+      const pos = parseInt(match[1]);
+      const before = raw.substring(Math.max(0, pos - 40), pos);
+      const after  = raw.substring(pos, pos + 40);
+      pointer = escapeHTML(before) + `<span style="color:var(--red);text-decoration:underline;font-weight:700">${escapeHTML(after.charAt(0) || ' ')}</span>` + escapeHTML(after.slice(1));
+    }
+
+    outputWrap.innerHTML = `<div class="error-display">
+      <div class="error-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        Parse Error
+      </div>
+      <div class="error-detail">${escapeHTML(err.message)}</div>
+      ${pointer ? `<div class="error-pointer">${pointer}</div>` : ''}
+    </div>`;
+    outputWrap.style.display = 'block';
+  }
+
+  // ==================== Mode switching ====================
+  window.setMode = function(mode, btn){
+    currentMode = mode;
+    document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    if(parsedData !== null || (typeof parsedData === 'object' && parsedData === null && input.value.trim())){
+      // re-check: parsedData might genuinely be null (valid JSON `null`)
+      if(input.value.trim()){
+        try{ parsedData = JSON.parse(input.value.trim()); renderOutput(); }catch(e){}
+      }
+    }
+    renderOutput();
+  };
+
+  window.reformat = function(){
+    nodeCounter = 0;
+    renderOutput();
+  };
+
+  // ==================== Helpers ====================
+  function getIndent(){
+    const val = document.getElementById('indentSize').value;
+    return val === 'tab' ? '\t' : ' '.repeat(parseInt(val));
+  }
+
+  function showEmpty(show){
+    emptyState.style.display = show ? 'flex' : 'none';
+    outputWrap.style.display = show ? 'none' : 'block';
+  }
+
+  function escapeHTML(s){
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function formatBytes(b){
+    if(b < 1024) return b + ' B';
+    if(b < 1048576) return (b/1024).toFixed(1) + ' KB';
+    return (b/1048576).toFixed(1) + ' MB';
+  }
+
+  function computeStats(data, d){
+    d = d || 0;
+    let keys = 0, depth = d;
+    if(data && typeof data === 'object'){
+      const entries = Array.isArray(data) ? data : Object.values(data);
+      if(!Array.isArray(data)) keys += Object.keys(data).length;
+      entries.forEach(v => {
+        const sub = computeStats(v, d + 1);
+        keys += sub.keys;
+        depth = Math.max(depth, sub.depth);
+      });
+    }
+    return {keys, depth};
+  }
+
+  function showToast(msg){
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2000);
+  }
+
+  // ==================== Toolbar actions ====================
+  window.copyOutput = function(){
+    if(!parsedData && !input.value.trim()) return showToast('Nothing to copy');
+    let text;
+    if(currentMode === 'minified'){
+      text = JSON.stringify(parsedData);
+    } else {
+      const indentVal = document.getElementById('indentSize').value;
+      const space = indentVal === 'tab' ? '\t' : parseInt(indentVal);
+      text = JSON.stringify(parsedData, null, space);
+    }
+    navigator.clipboard.writeText(text).then(() => showToast('Copied to clipboard'));
+  };
+
+  window.clearAll = function(){
+    input.value = '';
+    parsedData = null;
+    showEmpty(true);
+    setStatus('empty','Waiting for input...');
+    statsEl.innerHTML = '';
+    treeCtrl.style.display = 'none';
+    input.focus();
+  };
+
+  window.pasteFromClipboard = function(){
+    navigator.clipboard.readText().then(text => {
+      input.value = text;
+      processInput();
+    }).catch(() => showToast('Could not access clipboard'));
+  };
+
+  window.loadSample = function(){
+    const sample = {
+      "name": "JSON Formatter",
+      "version": "1.0.0",
+      "description": "A powerful JSON formatting and validation tool",
+      "features": [
+        "Real-time validation",
+        "Syntax highlighting",
+        "Node collapsing",
+        "Minification"
+      ],
+      "config": {
+        "theme": "dark",
+        "indentSize": 2,
+        "autoFormat": true
+      },
+      "stats": {
+        "users": 15420,
+        "rating": 4.8,
+        "isActive": true,
+        "lastUpdated": null
+      },
+      "tags": ["json", "formatter", "validator", "developer-tools"],
+      "repository": {
+        "type": "git",
+        "url": "https://example.com/json-formatter",
+        "branches": {
+          "main": {"protected": true, "lastCommit": "2025-01-15"},
+          "develop": {"protected": false, "lastCommit": "2025-01-20"}
+        }
+      }
+    };
+    input.value = JSON.stringify(sample, null, 2);
+    processInput();
+  };
+})();
+</script>
+</body>
+</html>

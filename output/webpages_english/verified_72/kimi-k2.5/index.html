@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Planetary Ecosystem Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Rajdhani:wght@300;500;700&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #0f172a;
+            font-family: 'Rajdhani', sans-serif;
+            color: #e2e8f0;
+        }
+
+        #canvas-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .control-group {
+            margin-bottom: 1.5rem;
+        }
+
+        .slider {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 6px;
+            background: rgba(148, 163, 184, 0.3);
+            border-radius: 3px;
+            outline: none;
+        }
+
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
+            transition: transform 0.1s;
+        }
+
+        .slider::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+
+        .btn {
+            transition: all 0.2s ease;
+        }
+        .btn:active {
+            transform: scale(0.95);
+        }
+
+        .hud-text {
+            font-family: 'Orbitron', sans-serif;
+            letter-spacing: 1px;
+        }
+
+        /* Scanline effect overlay */
+        .scanlines {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0) 50%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.1));
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 10;
+            opacity: 0.3;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container">
+        <canvas id="simCanvas"></canvas>
+        <div class="scanlines"></div>
+
+        <!-- UI Overlay -->
+        <div class="absolute top-4 left-4 w-80 glass-panel rounded-xl p-6 z-20">
+            <h1 class="text-2xl font-bold mb-1 text-sky-400 hud-text">ECO-SIM v1.0</h1>
+            <p class="text-xs text-slate-400 mb-6">Planetary Ecosystem Monitor</p>
+
+            <!-- Planet State -->
+            <div class="control-group">
+                <label class="block text-sm font-medium text-slate-300 mb-2">PLANETARY STATE</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-normal" class="btn bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded text-xs font-bold border border-emerald-400/30">NORMAL</button>
+                    <button id="btn-drought" class="btn bg-amber-700 hover:bg-amber-600 text-white py-2 rounded text-xs font-bold border border-amber-500/30">DROUGHT</button>
+                    <button id="btn-flood" class="btn bg-blue-700 hover:bg-blue-600 text-white py-2 rounded text-xs font-bold border border-blue-500/30">FLOOD</button>
+                    <button id="btn-frozen" class="btn bg-cyan-800 hover:bg-cyan-700 text-white py-2 rounded text-xs font-bold border border-cyan-500/30">FROZEN</button>
+                </div>
+            </div>
+
+            <!-- Sliders -->
+            <div class="control-group">
+                <div class="flex justify-between mb-1">
+                    <label class="text-xs text-slate-400">TIME SPEED</label>
+                    <span id="speed-val" class="text-xs text-sky-400 font-mono">1x</span>
+                </div>
+                <input type="range" id="speed-slider" min="0" max="5" step="0.1" value="1" class="slider">
+            </div>
+
+            <div class="control-group">
+                <div class="flex justify-between mb-1">
+                    <label class="text-xs text-slate-400">TREE DENSITY</label>
+                    <span id="density-val" class="text-xs text-sky-400 font-mono">MED</span>
+                </div>
+                <input type="range" id="density-slider" min="0" max="100" value="50" class="slider">
+            </div>
+
+             <div class="control-group">
+                <div class="flex justify-between mb-1">
+                    <label class="text-xs text-slate-400">CLOUD COVER</label>
+                    <span id="cloud-val" class="text-xs text-sky-400 font-mono">40%</span>
+                </div>
+                <input type="range" id="cloud-slider" min="0" max="100" value="40" class="slider">
+            </div>
+
+            <!-- Stats -->
+            <div class="mt-6 pt-4 border-t border-slate-700 grid grid-cols-2 gap-4">
+                <div>
+                    <div class="text-[10px] text-slate-500 uppercase">Water Level</div>
+                    <div id="water-stat" class="text-lg font-mono text-blue-400">100%</div>
+                </div>
+                <div>
+                    <div class="text-[10px] text-slate-500 uppercase">Population</div>
+                    <div id="pop-stat" class="text-lg font-mono text-emerald-400">0</div>
+                </div>
+                <div>
+                    <div class="text-[10px] text-slate-500 uppercase">Season</div>
+                    <div id="season-stat" class="text-lg font-mono text-amber-400">Spring</div>
+                </div>
+                <div>
+                    <div class="text-[10px] text-slate-500 uppercase">Atmosphere</div>
+                    <div id="atmos-stat" class="text-lg font-mono text-purple-400">Stable</div>
+                </div>
+            </div>
+
+            <div class="mt-6 text-center">
+                 <button id="btn-audio" class="btn text-xs text-slate-400 hover:text-white border border-slate-600 px-3 py-1 rounded">ENABLE AUDIO</button>
+            </div>
+        </div>
+
+        <!-- Tooltip -->
+        <div id="tooltip" class="absolute hidden pointer-events-none bg-black/80 border border-slate-600 text-white text-xs p-2 rounded z-30" style="top:0; left:0;"></div>
+    </div>
+
+    <script>
+        /**
+         * PLANETARY ECOSYSTEM SIMULATOR
+         * Core Logic:
+         * 1. Rendering: Canvas-based 2D renderer with depth sorting.
+         * 2. Physics: Gravity for rain, simple velocity integration.
+         * 3. Ecology: Tree lifecycle (Seed -> Sapling -> Adult -> Death).
+         * 4. Environment: Dynamic water level, state changes, clouds.
+         */
+
+        // --- AUDIO SYSTEM (Tone.js) ---
+        let audioEnabled = false;
+        let rainSynth, droneSynth, sfxSynth;
+
+        async function initAudio() {
+            if (audioEnabled) return;
+            await Tone.start();
+
+            // Rain Noise
+            rainSynth = new Tone.Noise("pink").toDestination();
+            rainSynth.volume.value = -20;
+            const rainFilter = new Tone.AutoFilter({
+                frequency: 1,
+                type: "sine",
+                depth: 0.1,
+                baseFrequency: 800,
+                octaves: 2.6,
+                filter: {
+                    type: "lowpass",
+                    rolloff: -12,
+                    Q: 1
+                }
+            }).connect(Tone.Destination);
+            rainSynth.connect(rainFilter);
+
+            // Ambient Drone
+            droneSynth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "fatsawtooth" },
+                envelope: { attack: 2, decay: 1, sustain: 0.5, release: 2 }
+            }).toDestination();
+            droneSynth.volume.value = -25;
+
+            // SFX
+            sfxSynth = new Tone.Synth().toDestination();
+            sfxSynth.volume.value = -10;
+
+            audioEnabled = true;
+            document.getElementById('btn-audio').innerText = "AUDIO ACTIVE";
+            document.getElementById('btn-audio').classList.add('text-green-400', 'border-green-600');
+
+            // Start drone chord
+            droneSynth.triggerAttack(["C2", "G2", "C3"]);
+        }
+
+        function playRainSound(intensity) {
+            if (!audioEnabled || !rainSynth) return;
+            if (intensity > 0.1) {
+                if (rainSynth.state !== 'started') rainSynth.start();
+                rainSynth.volume.rampTo(Tone.gainToDb(intensity * 0.4), 0.1);
+            } else {
+                if (rainSynth.state === 'started') rainSynth.stop();
+            }
+        }
+
+        function playSfx(type) {
+            if (!audioEnabled || !sfxSynth) return;
+            if (type === 'grow') sfxSynth.triggerAttackRelease("C5", "32n");
+            if (type === 'click') sfxSynth.triggerAttackRelease("G4", "64n");
+            if (type === 'die') sfxSynth.triggerAttackRelease("C3", "16n");
+        }
+
+
+        // --- SIMULATION ENGINE ---
+
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Configuration
+        let CONFIG = {
+            planetRadius: 180,
+            waterBaseLevel: 1.0, // 0 to 1
+            gravity: 0.2,
+            timeSpeed: 1,
+            state: 'normal', // normal, drought, flood, frozen
+            cloudDensity: 0.4,
+            targetTreeCount: 30,
+            season: 0, // 0-3 (Spring, Summer, Fall, Winter)
+            seasonTime: 0
+        };
+
+        // Entities
+        let trees = [];
+        let raindrops = [];
+        let clouds = [];
+        let stars = [];
+        let particles = []; // General particles (splash, snow)
+
+        // Assets/Colors
+        const PALETTES = {
+            normal: { water: '#3b82f6', land: '#10b981', deepWater: '#1d4ed8' },
+            drought: { water: '#92400e', land: '#b45309', deepWater: '#78350f' },
+            flood: { water: '#60a5fa', land: '#059669', deepWater: '#2563eb' },
+            frozen: { water: '#cffafe', land: '#e2e8f0', deepWater: '#a5f3fc' }
+        };
+
+        const SEASON_COLORS = {
+            spring: { leaf: '#4ade80', trunk: '#5D4037' },
+            summer: { leaf: '#15803d', trunk: '#4E342E' },
+            autumn: { leaf: '#d97706', trunk: '#3E2723' },
+            winter: { leaf: '#cbd5e1', trunk: '#374151' }
+        };
+
+        // --- CLASSES ---
+
+        class Vector {
+            constructor(x, y) { this.x = x; this.y = y; }
+            add(v) { this.x += v.x; this.y += v.y; }
+            sub(v) { this.x -= v.x; this.y -= v.y; }
+            mult(n) { this.x *= n; this.y *= n; }
+            mag() { return Math.sqrt(this.x*this.x + this.y*this.y); }
+            normalize() {
+                let m = this.mag();
+                if (m !== 0) this.mult(1/m);
+            }
+            dist(v) { return Math.sqrt((this.x-v.x)**2 + (this.y-v.y)**2); }
+        }
+
+        class Star {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height;
+                this.size = Math.random() * 1.5;
+                this.alpha = Math.random();
+                this.twinkleSpeed = Math.random() * 0.05;
+            }
+            draw() {
+                this.alpha += this.twinkleSpeed;
+                if (this.alpha > 1 || this.alpha < 0.2) this.twinkleSpeed *= -1;
+                ctx.fillStyle = `rgba(255, 255, 255, ${this.alpha})`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        class Cloud {
+            constructor() {
+                this.reset();
+                this.x = Math.random() * canvas.width; // Start anywhere initially
+            }
+            reset() {
+                this.x = -200;
+                this.y = Math.random() * (canvas.height/2);
+                this.speed = 0.2 + Math.random() * 0.3;
+                this.scale = 0.5 + Math.random() * 1.0;
+                this.puffs = [];
+                let puffCount = 3 + Math.floor(Math.random() * 5);
+                for(let i=0; i<puffCount; i++) {
+                    this.puffs.push({
+                        x: (Math.random() - 0.5) * 80,
+                        y: (Math.random() - 0.5) * 40,
+                        r: 20 + Math.random() * 30
+                    });
+                }
+            }
+            update() {
+                this.x += this.speed * CONFIG.timeSpeed;
+                if (this.x > canvas.width + 100) this.reset();
+            }
+            draw() {
+                if (Math.random() > CONFIG.cloudDensity) return;
+
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.scale(this.scale, this.scale);
+                ctx.fillStyle = CONFIG.state === 'frozen' ? 'rgba(200, 220, 255, 0.6)' : 'rgba(255, 255, 255, 0.7)';
+
+                // Draw puffs
+                ctx.beginPath();
+                this.puffs.forEach(puff => {
+                    ctx.arc(puff.x, puff.y, puff.r, 0, Math.PI*2);
+                });
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        class Raindrop {
+            constructor() {
+                this.reset();
+            }
+            reset() {
+                // Spawn in a box around the planet
+                let angle = Math.random() * Math.PI * 2;
+                let dist = CONFIG.planetRadius + 50 + Math.random() * 300;
+                this.pos = new Vector(
+                    canvas.width/2 + Math.cos(angle) * dist,
+                    canvas.height/2 + Math.sin(angle) * dist
+                );
+                this.vel = new Vector(0, 0);
+                this.active = true;
+                this.type = (CONFIG.state === 'frozen' && Math.random() > 0.7) ? 'snow' : 'rain';
+            }
+            update() {
+                if (!this.active) return;
+
+                // Gravity towards planet center
+                let center = new Vector(canvas.width/2, canvas.height/2);
+                let dir = new Vector(center.x - this.pos.x, center.y - this.pos.y);
+                dir.normalize();
+                dir.mult(CONFIG.gravity * CONFIG.timeSpeed);
+
+                this.vel.add(dir);
+                this.vel.mult(0.99); // Air resistance
+                this.pos.add(this.vel);
+
+                // Collision with planet
+                let distToCenter = this.pos.dist(center);
+                let currentWaterRadius = CONFIG.planetRadius * (0.8 + CONFIG.waterBaseLevel * 0.2);
+
+                if (distToCenter < currentWaterRadius) {
+                    // Hit water/ground
+                    this.active = false;
+                    // Splash effect
+                    if (this.type === 'rain') {
+                        createSplash(this.pos.x, this.pos.y);
+                    }
+                }
+            }
+            draw() {
+                if (!this.active) return;
+                ctx.beginPath();
+                if (this.type === 'rain') {
+                    ctx.strokeStyle = 'rgba(173, 216, 230, 0.6)';
+                    ctx.lineWidth = 1.5;
+                    ctx.moveTo(this.pos.x, this.pos.y);
+                    ctx.lineTo(this.pos.x - this.vel.x * 2, this.pos.y - this.vel.y * 2);
+                    ctx.stroke();
+                } else {
+                    // Snow
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                    ctx.arc(this.pos.x, this.pos.y, 2, 0, Math.PI*2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        class Particle {
+            constructor(x, y, type) {
+                this.pos = new Vector(x, y);
+                this.vel = new Vector((Math.random()-0.5)*2, (Math.random()-0.5)*2);
+                this.life = 1.0;
+                this.type = type; // 'splash', 'leaf', 'snow_ground'
+            }
+            update() {
+                this.pos.add(this.vel);
+                this.life -= 0.02 * CONFIG.timeSpeed;
+                if (this.type === 'splash') {
+                    this.vel.y += 0.1; // gravity
+                }
+            }
+            draw() {
+                ctx.globalAlpha = Math.max(0, this.life);
+                if (this.type === 'splash') {
+                    ctx.fillStyle = '#bae6fd';
+                    ctx.fillRect(this.pos.x, this.pos.y, 2, 2);
+                } else if (this.type === 'leaf') {
+                    ctx.fillStyle = CONFIG.season === 2 ? '#d97706' : '#4ade80';
+                    ctx.fillRect(this.pos.x, this.pos.y, 3, 3);
+                }
+                ctx.globalAlpha = 1.0;
+            }
+        }
+
+        class Tree {
+            constructor(angle) {
+                this.angle = angle; // Radians around planet
+                this.height = 0;
+                this.maxHeight = 20 + Math.random() * 30;
+                this.age = 0;
+                this.maxAge = 1000 + Math.random() * 1000;
+                this.state = 'growing'; // growing, mature, dying, dead
+                this.branches = [];
+                this.generateBranches();
+                this.seedPos = this.getSurfacePos(0);
+            }
+
+            getSurfacePos(hOffset) {
+                let center = new Vector(canvas.width/2, canvas.height/2);
+                let landRadius = CONFIG.planetRadius; // Land is at base radius
+                // Trees grow from land, which is base radius, up through water if flooded
+                let r = landRadius + hOffset;
+                return new Vector(
+                    center.x + Math.cos(this.angle) * r,
+                    center.y + Math.sin(this.angle) * r
+                );
+            }
+
+            generateBranches() {
+                // Recursive-ish structure generation
+                // Simple representation: store relative angles and lengths
+                this.branches = [
+                    { a: -0.3, l: 0.6 },
+                    { a: 0.3, l: 0.6 },
+                    { a: -0.6, l: 0.4 },
+                    { a: 0.6, l: 0.4 }
+                ];
+            }
+
+            update() {
+                if (this.state === 'dead') return;
+
+                // Growth logic
+                if (this.state === 'growing') {
+                    let growthRate = 0.1 * CONFIG.timeSpeed;
+
+                    // Drought slows growth
+                    if (CONFIG.state === 'drought') growthRate *= 0.2;
+                    // Flood might kill young trees
+                    if (CONFIG.state === 'flood' && this.age < 100) growthRate *= 0.5;
+
+                    this.height += growthRate;
+                    this.age += CONFIG.timeSpeed;
+
+                    if (this.height >= this.maxHeight) {
+                        this.height = this.maxHeight;
+                        this.state = 'mature';
+                    }
+                } else if (this.state === 'mature') {
+                    this.age += CONFIG.timeSpeed;
+
+                    // Death conditions
+                    let deathChance = 0.001;
+                    if (CONFIG.state === 'drought') deathChance = 0.005;
+                    if (CONFIG.state === 'flood') deathChance = 0.003; // Flooding kills slowly
+                    if (CONFIG.season === 3) deathChance *= 2; // Winter is harsh
+
+                    if (Math.random() < deathChance * CONFIG.timeSpeed) {
+                        this.state = 'dying';
+                    }
+                } else if (this.state === 'dying') {
+                    this.height -= 0.2 * CONFIG.timeSpeed;
+                    if (this.height <= 0) {
+                        this.state = 'dead';
+                        // Chance to drop seed
+                        if (Math.random() > 0.3) createSeed(this.angle);
+                    }
+                }
+            }
+
+            draw() {
+                if (this.state === 'dead') return;
+
+                const start = this.getSurfacePos(0);
+                const end = this.getSurfacePos(this.height);
+
+                // Calculate rotation for upright tree relative to planet center
+                // The tree grows radially outwards, so rotation is this.angle - PI/2
+                // Actually, we are drawing lines from start to end, which is already radial.
+
+                // Get colors based on season
+                let colors = SEASON_COLORS.spring;
+                if (CONFIG.season === 1) colors = SEASON_COLORS.summer;
+                if (CONFIG.season === 2) colors = SEASON_COLORS.autumn;
+                if (CONFIG.season === 3) colors = SEASON_COLORS.winter;
+
+                if (CONFIG.state === 'frozen') {
+                    colors = { leaf: '#e0f2fe', trunk: '#475569' };
+                }
+                if (CONFIG.state === 'drought') {
+                    colors = { leaf: '#713f12', trunk: '#451a03' };
+                }
+
+                // Draw Trunk
+                ctx.strokeStyle = colors.trunk;
+                ctx.lineWidth = Math.max(1, this.height / 10);
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(start.x, start.y);
+                ctx.lineTo(end.x, end.y);
+                ctx.stroke();
+
+                // Draw Branches
+                if (this.height > 5) {
+                    this.branches.forEach(b => {
+                        let branchLen = this.height * b.l;
+                        let branchAngle = this.angle + b.a;
+                        let branchStart = this.getSurfacePos(this.height * 0.6);
+                        let branchEnd = new Vector(
+                            canvas.width/2 + Math.cos(branchAngle) * (CONFIG.planetRadius + branchStart.y - canvas.height/2 + branchLen), // This math is slightly off for radial coords, let's simplify
+                            canvas.height/2 + Math.sin(branchAngle) * (CONFIG.planetRadius + branchStart.y - canvas.height/2 + branchLen)
+                        );
+
+                        // Simpler branch drawing based on vector interpolation
+                        let dx = end.x - start.x;
+                        let dy = end.y - start.y;
+                        let perpX = -dy;
+                        let perpY = dx;
+
+                        let bStartX = start.x + dx * 0.5;
+                        let bStartY = start.y + dy * 0.5;
+                        let bEndX = bStartX + dx * b.l * Math.cos(b.a) - dy * b.l * Math.sin(b.a);
+                        let bEndY = bStartY + dy * b.l * Math.cos(b.a) + dx * b.l * Math.sin(b.a);
+
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.moveTo(bStartX, bStartY);
+                        ctx.lineTo(bEndX, bEndY);
+                        ctx.stroke();
+
+                        // Leaves (as circles at branch ends)
+                        if (CONFIG.state !== 'drought' || this.age > 500) {
+                            ctx.fillStyle = colors.leaf;
+                            ctx.beginPath();
+                            let leafSize = (this.height / 10) + (Math.sin(Date.now()/500 + this.angle)*2);
+                            if (leafSize < 0) leafSize = 0;
+                            ctx.arc(bEndX, bEndY, leafSize, 0, Math.PI*2);
+                            ctx.fill();
+                        }
+                    });
+                }
+
+                // Top Leaf Cluster
+                if (CONFIG.state !== 'drought' || this.age > 300) {
+                    ctx.fillStyle = colors.leaf;
+                    ctx.beginPath();
+                    ctx.arc(end.x, end.y, this.height/4, 0, Math.PI*2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        // --- SYSTEM FUNCTIONS ---
+
+        function createSplash(x, y) {
+            for(let i=0; i<3; i++) {
+                particles.push(new Particle(x, y, 'splash'));
+            }
+        }
+
+        function createSeed(angle) {
+            // Logic to regrow tree later or nearby?
+            // For now, let's just queue a respawn if density is low
+            if (trees.filter(t => t.state !== 'dead').length < CONFIG.targetTreeCount) {
+                // Respawn nearby
+                let newAngle = angle + (Math.random() - 0.5) * 0.5;
+                trees.push(new Tree(newAngle));
+            }
+        }
+
+        function init() {
+            resize();
+            window.addEventListener('resize', resize);
+
+            // Init Stars
+            for(let i=0; i<100; i++) stars.push(new Star());
+
+            // Init Clouds
+            for(let i=0; i<10; i++) clouds.push(new Cloud());
+
+            // Init Trees
+            for(let i=0; i<CONFIG.targetTreeCount; i++) {
+                trees.push(new Tree(Math.random() * Math.PI * 2));
+            }
+
+            // Start Loop
+            requestAnimationFrame(loop);
+        }
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            CONFIG.planetRadius = Math.min(canvas.width, canvas.height) * 0.25;
+        }
+
+        function updateEnvironment() {
+            // Seasons
+            CONFIG.seasonTime += 0.001 * CONFIG.timeSpeed;
+            if (CONFIG.seasonTime > 4) CONFIG.seasonTime = 0;
+            CONFIG.season = Math.floor(CONFIG.seasonTime);
+
+            // State Handling
+            if (CONFIG.state === 'drought') {
+                if (CONFIG.waterBaseLevel > 0.2) CONFIG.waterBaseLevel -= 0.001 * CONFIG.timeSpeed;
+            } else if (CONFIG.state === 'flood') {
+                if (CONFIG.waterBaseLevel < 1.5) CONFIG.waterBaseLevel += 0.001 * CONFIG.timeSpeed;
+            } else {
+                // Return to normal slowly
+                if (CONFIG.waterBaseLevel > 1.0) CONFIG.waterBaseLevel -= 0.0005 * CONFIG.timeSpeed;
+                if (CONFIG.waterBaseLevel < 1.0) CONFIG.waterBaseLevel += 0.0005 * CONFIG.timeSpeed;
+            }
+
+            // Rain Generation based on state/clouds
+            let rainChance = 0;
+            if (CONFIG.state === 'flood') rainChance = 0.8;
+            else if (CONFIG.state === 'frozen') rainChance = 0.2; // Snow
+            else rainChance = CONFIG.cloudDensity * 0.5;
+
+            if (Math.random() < rainChance) {
+                raindrops.push(new Raindrop());
+            }
+
+            // Manage Entities
+            trees.forEach(t => t.update());
+            // Remove dead trees
+            trees = trees.filter(t => t.state !== 'dead');
+            // Replenish trees
+            if (trees.length < CONFIG.targetTreeCount && Math.random() < 0.02) {
+                trees.push(new Tree(Math.random() * Math.PI * 2));
+            }
+
+            raindrops.forEach(r => r.update());
+            raindrops = raindrops.filter(r => r.active && r.pos.x > -100 && r.pos.x < canvas.width+100 && r.pos.y > -100 && r.pos.y < canvas.height+100);
+
+            clouds.forEach(c => c.update());
+
+            particles.forEach(p => p.update());
+            particles = particles.filter(p => p.life > 0);
+
+            // Audio
+            playRainSound(rainChance);
+        }
+
+        function drawPlanet() {
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+            const palette = PALETTES[CONFIG.state] || PALETTES.normal;
+
+            // 1. Draw Land (Base)
+            ctx.beginPath();
+            ctx.arc(cx, cy, CONFIG.planetRadius, 0, Math.PI * 2);
+            ctx.fillStyle = palette.land;
+            ctx.fill();
+
+            // 2. Draw Water
+            // Water is a layer on top of land, radius changes with waterBaseLevel
+            // We draw a circle, but we want to see land above water if flooded? No, land is usually higher.
+            // Actually, let's draw water as a separate layer that can submerge land or recede.
+            // Land is solid. Water is a shell on top.
+            // If drought, water radius < planet radius (drawn inside? No, we need to mask).
+            // Simplified: Draw water as a circle. If level < 1, draw a smaller circle on top of land to simulate receding?
+            // Better: Draw water ring.
+
+            let waterR = CONFIG.planetRadius * CONFIG.waterBaseLevel;
+
+            // Water Body
+            ctx.beginPath();
+            ctx.arc(cx, cy, waterR, 0, Math.PI * 2);
+            ctx.fillStyle = palette.water;
+            ctx.globalAlpha = 0.8;
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+
+            // Water Waves (Simulated with sine waves on the surface)
+            if (CONFIG.waterBaseLevel > 0.1) {
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                for (let a = 0; a < Math.PI * 2; a += 0.1) {
+                    let r = waterR + Math.sin(a * 10 + Date.now()/500) * 2;
+                    let x = cx + Math.cos(a) * r;
+                    let y = cy + Math.sin(a) * r;
+                    if (a===0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.closePath();
+                ctx.stroke();
+            }
+
+            // Draw Trees
+            // Sort trees by Y position for pseudo-depth
+            trees.sort((a, b) => a.getSurfacePos(0).y - b.getSurfacePos(0).y);
+            trees.forEach(t => t.draw());
+
+            // Draw Atmosphere Glow
+            let grad = ctx.createRadialGradient(cx, cy, CONFIG.planetRadius, cx, cy, CONFIG.planetRadius * 1.5);
+            grad.addColorStop(0, palette.water);
+            grad.addColorStop(1, 'transparent');
+            ctx.fillStyle = grad;
+            ctx.globalAlpha = 0.2;
+            ctx.beginPath();
+            ctx.arc(cx, cy, CONFIG.planetRadius * 1.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+        }
+
+        function draw() {
+            // Clear
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Stars
+            stars.forEach(s => s.draw());
+
+            // Clouds (Behind planet? Or front? Let's say stratosphere)
+            // Actually, draw behind planet if they are "back" side, front if "front".
+            // Too complex for 2D. Just draw some behind, some front randomly or based on Y.
+            clouds.forEach(c => {
+                // Simple depth sort approximation
+                if (c.y < canvas.height/2 - 50) c.draw();
+            });
+
+            drawPlanet();
+
+            clouds.forEach(c => {
+                if (c.y >= canvas.height/2 - 50) c.draw();
+            });
+
+            // Weather
+            raindrops.forEach(r => r.draw());
+            particles.forEach(p => p.draw());
+        }
+
+        function loop() {
+            updateEnvironment();
+            draw();
+            updateUI();
+            requestAnimationFrame(loop);
+        }
+
+        function updateUI() {
+            // Stats
+            document.getElementById('water-stat').innerText = Math.round(CONFIG.waterBaseLevel * 100) + '%';
+            document.getElementById('pop-stat').innerText = trees.length;
+
+            let seasonName = ['Spring', 'Summer', 'Autumn', 'Winter'][CONFIG.season];
+            document.getElementById('season-stat').innerText = seasonName;
+
+            let atmos = 'Stable';
+            if (CONFIG.state === 'drought') atmos = 'Arid';
+            if (CONFIG.state === 'flood') atmos = 'Storm';
+            if (CONFIG.state === 'frozen') atmos = 'Freeze';
+            document.getElementById('atmos-stat').innerText = atmos;
+        }
+
+        // --- INPUT HANDLING ---
+
+        // Buttons
+        document.getElementById('btn-normal').onclick = () => { CONFIG.state = 'normal'; playSfx('click'); };
+        document.getElementById('btn-drought').onclick = () => { CONFIG.state = 'drought'; playSfx('click'); };
+        document.getElementById('btn-flood').onclick = () => { CONFIG.state = 'flood'; playSfx('click'); };
+        document.getElementById('btn-frozen').onclick = () => { CONFIG.state = 'frozen'; playSfx('click'); };
+        document.getElementById('btn-audio').onclick = () => { initAudio(); };
+
+        // Sliders
+        document.getElementById('speed-slider').oninput = (e) => {
+            CONFIG.timeSpeed = parseFloat(e.target.value);
+            document.getElementById('speed-val').innerText = CONFIG.timeSpeed + 'x';
+        };
+
+        document.getElementById('density-slider').oninput = (e) => {
+            CONFIG.targetTreeCount = parseInt(e.target.value);
+            let label = 'LOW';
+            if (CONFIG.targetTreeCount > 30) label = 'MED';
+            if (CONFIG.targetTreeCount > 70) label = 'HIGH';
+            document.getElementById('density-val').innerText = label;
+        };
+
+        document.getElementById('cloud-slider').oninput = (e) => {
+            CONFIG.cloudDensity = parseInt(e.target.value) / 100;
+            document.getElementById('cloud-val').innerText = e.target.value + '%';
+        };
+
+        // Canvas Interaction (Click to plant tree)
+        canvas.addEventListener('mousedown', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            const cx = canvas.width/2;
+            const cy = canvas.height/2;
+
+            // Check if click is near planet surface
+            const dist = Math.sqrt((x-cx)**2 + (y-cy)**2);
+            if (dist > CONFIG.planetRadius - 20 && dist < CONFIG.planetRadius + 60) {
+                let angle = Math.atan2(y - cy, x - cx);
+                trees.push(new Tree(angle));
+                playSfx('grow');
+            }
+        });
+
+        // Init
+        init();
+
+    </script>
+</body>
+</html>

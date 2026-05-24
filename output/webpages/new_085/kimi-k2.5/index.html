@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ImgPress - 智能图片批量压缩工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .upload-zone {
+                @apply relative border-2 border-dashed border-slate-600 rounded-2xl p-12 text-center transition-all duration-300 cursor-pointer hover:border-cyan-400 hover:bg-slate-800/50;
+            }
+            .upload-zone.dragover {
+                @apply border-cyan-400 bg-cyan-400/10;
+            }
+            .slider-track {
+                @apply w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer;
+            }
+            .slider-thumb::-webkit-slider-thumb {
+                @apply appearance-none w-5 h-5 bg-cyan-400 rounded-full cursor-pointer shadow-lg shadow-cyan-400/50 transition-transform hover:scale-110;
+            }
+            .slider-thumb::-moz-range-thumb {
+                @apply w-5 h-5 bg-cyan-400 rounded-full cursor-pointer shadow-lg shadow-cyan-400/50 border-0;
+            }
+            .image-card {
+                @apply bg-slate-800/50 rounded-xl overflow-hidden border border-slate-700/50 transition-all duration-300 hover:border-slate-600 hover:shadow-xl hover:shadow-black/20;
+            }
+            .btn-primary {
+                @apply px-6 py-3 bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-semibold rounded-xl shadow-lg shadow-cyan-500/25 transition-all duration-300 hover:shadow-cyan-500/40 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed;
+            }
+            .btn-secondary {
+                @apply px-4 py-2 bg-slate-700 text-slate-200 font-medium rounded-lg transition-all duration-200 hover:bg-slate-600 hover:text-white;
+            }
+            .glass-panel {
+                @apply bg-slate-800/80 backdrop-blur-xl border border-slate-700/50 rounded-2xl;
+            }
+            .progress-ring {
+                @apply transform -rotate-90;
+            }
+            .progress-ring-circle {
+                @apply transition-all duration-300;
+            }
+        }
+    </style>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        }
+        .comparison-slider {
+            position: relative;
+            overflow: hidden;
+        }
+        .comparison-slider .before-image {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 50%;
+            height: 100%;
+            overflow: hidden;
+        }
+        .comparison-slider .before-image img {
+            width: 200%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .slider-handle {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 4px;
+            background: #22d3ee;
+            cursor: ew-resize;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+        }
+        .slider-handle::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 32px;
+            height: 32px;
+            background: #22d3ee;
+            border-radius: 50%;
+            box-shadow: 0 0 20px rgba(34, 211, 238, 0.5);
+        }
+        .slider-handle::after {
+            content: '↔';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #0f172a;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        @keyframes pulse-border {
+            0%, 100% { border-color: rgba(34, 211, 238, 0.3); }
+            50% { border-color: rgba(34, 211, 238, 0.8); }
+        }
+        .processing {
+            animation: pulse-border 1.5s ease-in-out infinite;
+        }
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .slide-in {
+            animation: slideIn 0.5s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 min-h-screen text-slate-200">
+    <!-- Header -->
+    <header class="fixed top-0 left-0 right-0 z-50 bg-slate-900/80 backdrop-blur-xl border-b border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 bg-gradient-to-br from-cyan-400 to-blue-600 rounded-xl flex items-center justify-center shadow-lg shadow-cyan-500/25">
+                        <i data-lucide="image-down" class="w-6 h-6 text-white"></i>
+                    </div>
+                    <span class="text-xl font-bold bg-gradient-to-r from-cyan-400 to-blue-400 bg-clip-text text-transparent">ImgPress</span>
+                </div>
+                <div class="flex items-center gap-4">
+                    <button id="settingsBtn" class="btn-secondary flex items-center gap-2">
+                        <i data-lucide="settings" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">设置</span>
+                    </button>
+                    <a href="https://github.com" target="_blank" class="btn-secondary">
+                        <i data-lucide="github" class="w-5 h-5"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="pt-24 pb-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        <!-- Upload Section -->
+        <section id="uploadSection" class="mb-8">
+            <div class="glass-panel p-8">
+                <div id="dropZone" class="upload-zone">
+                    <input type="file" id="fileInput" multiple accept="image/*" class="hidden">
+                    <div class="flex flex-col items-center gap-4">
+                        <div class="w-20 h-20 bg-slate-800 rounded-2xl flex items-center justify-center">
+                            <i data-lucide="upload-cloud" class="w-10 h-10 text-cyan-400"></i>
+                        </div>
+                        <div>
+                            <p class="text-xl font-semibold text-white mb-2">拖拽图片到这里或点击上传</p>
+                            <p class="text-slate-400">支持 JPG、PNG、WebP、GIF 格式，最多 50 张图片</p>
+                        </div>
+                        <button class="btn-primary mt-4" onclick="document.getElementById('fileInput').click()">
+                            选择图片
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Settings Panel (Hidden by default) -->
+        <section id="settingsPanel" class="mb-8 hidden">
+            <div class="glass-panel p-6">
+                <div class="flex items-center justify-between mb-6">
+                    <h2 class="text-lg font-semibold text-white flex items-center gap-2">
+                        <i data-lucide="sliders-horizontal" class="w-5 h-5 text-cyan-400"></i>
+                        压缩设置
+                    </h2>
+                    <button id="closeSettings" class="text-slate-400 hover:text-white transition-colors">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                    <!-- Quality Slider -->
+                    <div>
+                        <label class="block text-sm font-medium text-slate-300 mb-3">
+                            压缩质量 <span id="qualityValue" class="text-cyan-400">80%</span>
+                        </label>
+                        <input type="range" id="qualitySlider" min="1" max="100" value="80" class="slider-track slider-thumb">
+                        <div class="flex justify-between text-xs text-slate-500 mt-2">
+                            <span>低质量</span>
+                            <span>高质量</span>
+                        </div>
+                    </div>
+                    <!-- Max Width -->
+                    <div>
+                        <label class="block text-sm font-medium text-slate-300 mb-3">
+                            最大宽度 <span id="maxWidthValue" class="text-cyan-400">1920px</span>
+                        </label>
+                        <input type="range" id="maxWidthSlider" min="320" max="4096" step="10" value="1920" class="slider-track slider-thumb">
+                    </div>
+                    <!-- Max Height -->
+                    <div>
+                        <label class="block text-sm font-medium text-slate-300 mb-3">
+                            最大高度 <span id="maxHeightValue" class="text-cyan-400">1080px</span>
+                        </label>
+                        <input type="range" id="maxHeightSlider" min="240" max="4096" step="10" value="1080" class="slider-track slider-thumb">
+                    </div>
+                    <!-- Output Format -->
+                    <div>
+                        <label class="block text-sm font-medium text-slate-300 mb-3">输出格式</label>
+                        <select id="outputFormat" class="w-full bg-slate-700 border border-slate-600 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-cyan-400 transition-colors">
+                            <option value="original">保持原格式</option>
+                            <option value="image/jpeg">JPEG</option>
+                            <option value="image/png">PNG</option>
+                            <option value="image/webp">WebP</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Stats Bar -->
+        <section id="statsSection" class="mb-6 hidden">
+            <div class="glass-panel p-4">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center gap-6">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="images" class="w-5 h-5 text-cyan-400"></i>
+                            <span class="text-slate-400">图片:</span>
+                            <span id="totalImages" class="text-white font-semibold">0</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="hard-drive" class="w-5 h-5 text-cyan-400"></i>
+                            <span class="text-slate-400">原大小:</span>
+                            <span id="originalSize" class="text-white font-semibold">0 MB</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="zap" class="w-5 h-5 text-green-400"></i>
+                            <span class="text-slate-400">压缩后:</span>
+                            <span id="compressedSize" class="text-white font-semibold">0 MB</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="trending-down" class="w-5 h-5 text-green-400"></i>
+                            <span class="text-slate-400">节省:</span>
+                            <span id="savedSize" class="text-green-400 font-semibold">0%</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <button id="clearAllBtn" class="btn-secondary text-red-400 hover:text-red-300 hover:bg-red-400/10">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            清空全部
+                        </button>
+                        <button id="downloadAllBtn" class="btn-primary flex items-center gap-2" disabled>
+                            <i data-lucide="download" class="w-5 h-5"></i>
+                            打包下载
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Image Grid -->
+        <section id="imageGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            <!-- Images will be inserted here -->
+        </section>
+
+        <!-- Empty State -->
+        <section id="emptyState" class="hidden">
+            <div class="text-center py-20">
+                <div class="w-24 h-24 bg-slate-800 rounded-full flex items-center justify-center mx-auto mb-6">
+                    <i data-lucide="image-off" class="w-12 h-12 text-slate-600"></i>
+                </div>
+                <h3 class="text-xl font-semibold text-slate-400 mb-2">暂无图片</h3>
+                <p class="text-slate-500">上传图片开始压缩</p>
+            </div>
+        </section>
+    </main>
+
+    <!-- Comparison Modal -->
+    <div id="comparisonModal" class="fixed inset-0 z-[100] hidden">
+        <div class="absolute inset-0 bg-black/80 backdrop-blur-sm" id="modalOverlay"></div>
+        <div class="relative z-10 flex items-center justify-center min-h-screen p-4">
+            <div class="glass-panel max-w-5xl w-full max-h-[90vh] overflow-auto">
+                <div class="sticky top-0 bg-slate-800/95 backdrop-blur-xl border-b border-slate-700 p-4 flex items-center justify-between z-20">
+                    <h3 class="text-lg font-semibold text-white" id="modalTitle">图片对比</h3>
+                    <button id="closeModal" class="text-slate-400 hover:text-white transition-colors">
+                        <i data-lucide="x" class="w-6 h-6"></i>
+                    </button>
+                </div>
+                <div class="p-6">
+                    <div id="comparisonContainer" class="comparison-slider rounded-xl overflow-hidden bg-slate-900" style="max-height: 70vh;">
+                        <img id="afterImage" class="w-full h-auto object-contain" src="" alt="压缩后">
+                        <div class="before-image">
+                            <img id="beforeImage" src="" alt="原图">
+                        </div>
+                        <div class="slider-handle"></div>
+                    </div>
+                    <div class="flex justify-center gap-8 mt-6">
+                        <div class="text-center">
+                            <p class="text-sm text-slate-400 mb-1">原图大小</p>
+                            <p id="modalOriginalSize" class="text-lg font-semibold text-white">-</p>
+                        </div>
+                        <div class="text-center">
+                            <p class="text-sm text-slate-400 mb-1">压缩后</p>
+                            <p id="modalCompressedSize" class="text-lg font-semibold text-cyan-400">-</p>
+                        </div>
+                        <div class="text-center">
+                            <p class="text-sm text-slate-400 mb-1">压缩率</p>
+                            <p id="modalCompressionRatio" class="text-lg font-semibold text-green-400">-</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-8 right-8 z-[110] hidden">
+        <div class="glass-panel px-6 py-4 flex items-center gap-3 shadow-2xl">
+            <i id="toastIcon" data-lucide="check-circle" class="w-5 h-5 text-green-400"></i>
+            <span id="toastMessage" class="text-white font-medium">操作成功</span>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // State
+        let images = [];
+        let settings = {
+            quality: 80,
+            maxWidth: 1920,
+            maxHeight: 1080,
+            format: 'original'
+        };
+
+        // DOM Elements
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const settingsBtn = document.getElementById('settingsBtn');
+        const settingsPanel = document.getElementById('settingsPanel');
+        const closeSettings = document.getElementById('closeSettings');
+        const qualitySlider = document.getElementById('qualitySlider');
+        const qualityValue = document.getElementById('qualityValue');
+        const maxWidthSlider = document.getElementById('maxWidthSlider');
+        const maxWidthValue = document.getElementById('maxWidthValue');
+        const maxHeightSlider = document.getElementById('maxHeightSlider');
+        const maxHeightValue = document.getElementById('maxHeightValue');
+        const outputFormat = document.getElementById('outputFormat');
+        const imageGrid = document.getElementById('imageGrid');
+        const statsSection = document.getElementById('statsSection');
+        const emptyState = document.getElementById('emptyState');
+        const uploadSection = document.getElementById('uploadSection');
+        const clearAllBtn = document.getElementById('clearAllBtn');
+        const downloadAllBtn = document.getElementById('downloadAllBtn');
+        const comparisonModal = document.getElementById('comparisonModal');
+        const closeModal = document.getElementById('closeModal');
+        const modalOverlay = document.getElementById('modalOverlay');
+        const toast = document.getElementById('toast');
+
+        // Event Listeners
+        dropZone.addEventListener('click', () => fileInput.click());
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('dragover');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            handleFiles(e.dataTransfer.files);
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            handleFiles(e.target.files);
+        });
+
+        settingsBtn.addEventListener('click', () => {
+            settingsPanel.classList.toggle('hidden');
+        });
+
+        closeSettings.addEventListener('click', () => {
+            settingsPanel.classList.add('hidden');
+        });
+
+        qualitySlider.addEventListener('input', (e) => {
+            settings.quality = parseInt(e.target.value);
+            qualityValue.textContent = settings.quality + '%';
+        });
+
+        maxWidthSlider.addEventListener('input', (e) => {
+            settings.maxWidth = parseInt(e.target.value);
+            maxWidthValue.textContent = settings.maxWidth + 'px';
+        });
+
+        maxHeightSlider.addEventListener('input', (e) => {
+            settings.maxHeight = parseInt(e.target.value);
+            maxHeightValue.textContent = settings.maxHeight + 'px';
+        });
+
+        outputFormat.addEventListener('change', (e) => {
+            settings.format = e.target.value;
+        });
+
+        clearAllBtn.addEventListener('click', () => {
+            if (confirm('确定要清空所有图片吗？')) {
+                images = [];
+                renderImages();
+                updateStats();
+            }
+        });
+
+        downloadAllBtn.addEventListener('click', downloadAll);
+
+        closeModal.addEventListener('click', hideComparison);
+        modalOverlay.addEventListener('click', hideComparison);
+
+        // Handle file upload
+        function handleFiles(files) {
+            const imageFiles = Array.from(files).filter(file => file.type.startsWith('image/'));
+
+            if (imageFiles.length === 0) {
+                showToast('请选择图片文件', 'error');
+                return;
+            }
+
+            if (images.length + imageFiles.length > 50) {
+                showToast('最多只能上传50张图片', 'error');
+                return;
+            }
+
+            imageFiles.forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const imageData = {
+                            id: Date.now() + Math.random(),
+                            file: file,
+                            name: file.name,
+                            originalSrc: e.target.result,
+                            originalSize: file.size,
+                            compressedSrc: null,
+                            compressedSize: null,
+                            width: img.width,
+                            height: img.height,
+                            status: 'pending'
+                        };
+                        images.push(imageData);
+                        renderImages();
+                        updateStats();
+                        compressImage(imageData);
+                    };
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+
+            showToast(`成功添加 ${imageFiles.length} 张图片`, 'success');
+        }
+
+        // Compress image
+        function compressImage(imageData) {
+            imageData.status = 'processing';
+            renderImageCard(imageData);
+
+            setTimeout(() => {
+                const img = new Image();
+                img.onload = () => {
+                    let width = img.width;
+                    let height = img.height;
+
+                    // Calculate new dimensions
+                    if (width > settings.maxWidth || height > settings.maxHeight) {
+                        const ratio = Math.min(
+                            settings.maxWidth / width,
+                            settings.maxHeight / height
+                        );
+                        width *= ratio;
+                        height *= ratio;
+                    }
+
+                    // Create canvas
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = 'high';
+                    ctx.drawImage(img, 0, 0, width, height);
+
+                    // Determine output format
+                    let outputType = imageData.file.type;
+                    if (settings.format !== 'original') {
+                        outputType = settings.format;
+                    }
+
+                    // Compress
+                    canvas.toBlob((blob) => {
+                        imageData.compressedSrc = URL.createObjectURL(blob);
+                        imageData.compressedSize = blob.size;
+                        imageData.compressedBlob = blob;
+                        imageData.status = 'completed';
+                        renderImageCard(imageData);
+                        updateStats();
+                    }, outputType, settings.quality / 100);
+                };
+                img.src = imageData.originalSrc;
+            }, 100);
+        }
+
+        // Render all images
+        function renderImages() {
+            if (images.length === 0) {
+                imageGrid.innerHTML = '';
+                statsSection.classList.add('hidden');
+                emptyState.classList.remove('hidden');
+                uploadSection.classList.remove('hidden');
+                return;
+            }
+
+            statsSection.classList.remove('hidden');
+            emptyState.classList.add('hidden');
+            uploadSection.classList.add('hidden');
+
+            images.forEach(imageData => {
+                renderImageCard(imageData);
+            });
+
+            // Re-initialize icons
+            lucide.createIcons();
+        }
+
+        // Render single image card
+        function renderImageCard(imageData) {
+            const existingCard = document.getElementById(`card-${imageData.id}`);
+
+            let statusBadge = '';
+            let progressHtml = '';
+            let actionsHtml = '';
+
+            if (imageData.status === 'pending') {
+                statusBadge = '<span class="px-2 py-1 bg-slate-700 text-slate-300 text-xs rounded-full">等待中</span>';
+            } else if (imageData.status === 'processing') {
+                statusBadge = '<span class="px-2 py-1 bg-cyan-500/20 text-cyan-400 text-xs rounded-full processing">压缩中</span>';
+                progressHtml = `
+                    <div class="absolute inset-0 bg-slate-900/50 flex items-center justify-center">
+                        <svg class="progress-ring w-16 h-16">
+                            <circle cx="32" cy="32" r="28" fill="none" stroke="#1e293b" stroke-width="4"/>
+                            <circle cx="32" cy="32" r="28" fill="none" stroke="#22d3ee" stroke-width="4"
+                                stroke-dasharray="175.9" stroke-dashoffset="44" stroke-linecap="round"
+                                class="progress-ring-circle"/>
+                        </svg>
+                    </div>
+                `;
+            } else if (imageData.status === 'completed') {
+                const ratio = ((1 - imageData.compressedSize / imageData.originalSize) * 100).toFixed(1);
+                statusBadge = `<span class="px-2 py-1 bg-green-500/20 text-green-400 text-xs rounded-full">节省 ${ratio}%</span>`;
+                actionsHtml = `
+                    <div class="flex gap-2 mt-3">
+                        <button onclick="showComparison(${imageData.id})" class="flex-1 btn-secondary text-sm py-2">
+                            <i data-lucide="eye" class="w-4 h-4 inline mr-1"></i>
+                            对比
+                        </button>
+                        <button onclick="downloadImage(${imageData.id})" class="flex-1 btn-primary text-sm py-2">
+                            <i data-lucide="download" class="w-4 h-4 inline mr-1"></i>
+                            下载
+                        </button>
+                    </div>
+                `;
+            }
+
+            const cardHtml = `
+                <div id="card-${imageData.id}" class="image-card slide-in ${imageData.status === 'processing' ? 'processing' : ''}">
+                    <div class="relative aspect-video bg-slate-900 overflow-hidden">
+                        <img src="${imageData.compressedSrc || imageData.originalSrc}"
+                            class="w-full h-full object-cover" alt="${imageData.name}">
+                        ${progressHtml}
+                        <div class="absolute top-3 right-3">
+                            ${statusBadge}
+                        </div>
+                        <button onclick="removeImage(${imageData.id})"
+                            class="absolute top-3 left-3 w-8 h-8 bg-red-500/80 hover:bg-red-500 rounded-full flex items-center justify-center text-white transition-colors opacity-0 group-hover:opacity-100">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <div class="p-4">
+                        <h4 class="text-sm font-medium text-white truncate mb-2" title="${imageData.name}">${imageData.name}</h4>
+                        <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+                            <span>原图: ${formatSize(imageData.originalSize)}</span>
+                            <span>${imageData.width}×${imageData.height}</span>
+                        </div>
+                        ${imageData.compressedSize ? `
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-slate-400">压缩: <span class="text-cyan-400">${formatSize(imageData.compressedSize)}</span></span>
+                            <span class="text-green-400">-${((1 - imageData.compressedSize / imageData.originalSize) * 100).toFixed(1)}%</span>
+                        </div>
+                        ` : ''}
+                        ${actionsHtml}
+                    </div>
+                </div>
+            `;
+
+            if (existingCard) {
+                existingCard.outerHTML = cardHtml;
+            } else {
+                imageGrid.insertAdjacentHTML('beforeend', cardHtml);
+            }
+
+            lucide.createIcons();
+        }
+
+        // Remove image
+        function removeImage(id) {
+            images = images.filter(img => img.id !== id);
+            renderImages();
+            updateStats();
+        }
+
+        // Update statistics
+        function updateStats() {
+            document.getElementById('totalImages').textContent = images.length;
+
+            const totalOriginal = images.reduce((sum, img) => sum + img.originalSize, 0);
+            document.getElementById('originalSize').textContent = formatSize(totalOriginal);
+
+            const completedImages = images.filter(img => img.compressedSize);
+            const totalCompressed = completedImages.reduce((sum, img) => sum + img.compressedSize, 0);
+            document.getElementById('compressedSize').textContent = formatSize(totalCompressed);
+
+            if (totalOriginal > 0 && totalCompressed > 0) {
+                const saved = ((1 - totalCompressed / totalOriginal) * 100).toFixed(1);
+                document.getElementById('savedSize').textContent = saved + '%';
+            }
+
+            downloadAllBtn.disabled = completedImages.length === 0;
+        }
+
+        // Format file size
+        function formatSize(bytes) {
+            if (bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        // Show comparison modal
+        function showComparison(id) {
+            const imageData = images.find(img => img.id === id);
+            if (!imageData || !imageData.compressedSrc) return;
+
+            document.getElementById('modalTitle').textContent = imageData.name;
+            document.getElementById('beforeImage').src = imageData.originalSrc;
+            document.getElementById('afterImage').src = imageData.compressedSrc;
+            document.getElementById('modalOriginalSize').textContent = formatSize(imageData.originalSize);
+            document.getElementById('modalCompressedSize').textContent = formatSize(imageData.compressedSize);
+
+            const ratio = ((1 - imageData.compressedSize / imageData.originalSize) * 100).toFixed(1);
+            document.getElementById('modalCompressionRatio').textContent = '-' + ratio + '%';
+
+            comparisonModal.classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+
+            // Initialize comparison slider
+            initComparisonSlider();
+        }
+
+        // Hide comparison modal
+        function hideComparison() {
+            comparisonModal.classList.add('hidden');
+            document.body.style.overflow = '';
+        }
+
+        // Initialize comparison slider
+        function initComparisonSlider() {
+            const container = document.getElementById('comparisonContainer');
+            const beforeImage = container.querySelector('.before-image');
+            const handle = container.querySelector('.slider-handle');
+            let isDragging = false;
+
+            function updateSlider(x) {
+                const rect = container.getBoundingClientRect();
+                let percent = ((x - rect.left) / rect.width) * 100;
+                percent = Math.max(0, Math.min(100, percent));
+
+                beforeImage.style.width = percent + '%';
+                handle.style.left = percent + '%';
+            }
+
+            handle.addEventListener('mousedown', () => isDragging = true);
+            document.addEventListener('mouseup', () => isDragging = false);
+            document.addEventListener('mousemove', (e) => {
+                if (isDragging) updateSlider(e.clientX);
+            });
+
+            // Touch support
+            handle.addEventListener('touchstart', () => isDragging = true);
+            document.addEventListener('touchend', () => isDragging = false);
+            document.addEventListener('touchmove', (e) => {
+                if (isDragging) updateSlider(e.touches[0].clientX);
+            });
+
+            // Click to jump
+            container.addEventListener('click', (e) => {
+                if (e.target !== handle) updateSlider(e.clientX);
+            });
+        }
+
+        // Download single image
+        function downloadImage(id) {
+            const imageData = images.find(img => img.id === id);
+            if (!imageData || !imageData.compressedBlob) return;
+
+            const extension = imageData.name.split('.').pop();
+            const newName = imageData.name.replace('.' + extension, '_compressed.' + extension);
+
+            saveAs(imageData.compressedBlob, newName);
+            showToast('下载成功', 'success');
+        }
+
+        // Download all images as zip
+        async function downloadAll() {
+            const completedImages = images.filter(img => img.compressedBlob);
+            if (completedImages.length === 0) return;
+
+            downloadAllBtn.disabled = true;
+            downloadAllBtn.innerHTML = '<i data-lucide="loader-2" class="w-5 h-5 animate-spin"></i> 打包中...';
+            lucide.createIcons();
+
+            try {
+                const zip = new JSZip();
+                const folder = zip.folder('compressed_images');
+
+                completedImages.forEach(imageData => {
+                    const extension = imageData.name.split('.').pop();
+                    const newName = imageData.name.replace('.' + extension, '_compressed.' + extension);
+                    folder.file(newName, imageData.compressedBlob);
+                });
+
+                const content = await zip.generateAsync({ type: 'blob' });
+                saveAs(content, 'compressed_images.zip');
+                showToast(`成功打包 ${completedImages.length} 张图片`, 'success');
+            } catch (error) {
+                showToast('打包失败，请重试', 'error');
+            } finally {
+                downloadAllBtn.disabled = false;
+                downloadAllBtn.innerHTML = '<i data-lucide="download" class="w-5 h-5"></i> 打包下载';
+                lucide.createIcons();
+            }
+        }
+
+        // Show toast notification
+        function showToast(message, type = 'success') {
+            const toastEl = document.getElementById('toast');
+            const toastIcon = document.getElementById('toastIcon');
+            const toastMessage = document.getElementById('toastMessage');
+
+            toastMessage.textContent = message;
+
+            if (type === 'error') {
+                toastIcon.setAttribute('data-lucide', 'x-circle');
+                toastIcon.classList.remove('text-green-400');
+                toastIcon.classList.add('text-red-400');
+            } else {
+                toastIcon.setAttribute('data-lucide', 'check-circle');
+                toastIcon.classList.remove('text-red-400');
+                toastIcon.classList.add('text-green-400');
+            }
+
+            lucide.createIcons();
+            toastEl.classList.remove('hidden');
+
+            setTimeout(() => {
+                toastEl.classList.add('hidden');
+            }, 3000);
+        }
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                hideComparison();
+            }
+        });
+
+        // Initialize
+        renderImages();
+    </script>
+</body>
+</html>

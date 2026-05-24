@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Markdown Editor</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.6/dist/purify.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0f1117;
+      --surface:   #1a1d27;
+      --surface2:  #22263a;
+      --border:    #2e3250;
+      --accent:    #6c8aff;
+      --accent2:   #a78bfa;
+      --text:      #e2e8f0;
+      --muted:     #8892b0;
+      --success:   #4ade80;
+      --danger:    #f87171;
+      --toolbar-h: 48px;
+      --header-h:  52px;
+      --radius:    8px;
+      --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+      --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    #header {
+      height: var(--header-h);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      gap: 12px;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    #header .logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: 0.02em;
+      color: var(--accent);
+      user-select: none;
+    }
+    #header .logo svg { flex-shrink: 0; }
+
+    #file-name {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 0.875rem;
+      padding: 4px 8px;
+      border-radius: var(--radius);
+      outline: none;
+      min-width: 180px;
+      transition: border-color 0.15s;
+    }
+    #file-name:focus { border-color: var(--accent); background: var(--surface2); }
+
+    .spacer { flex: 1; }
+
+    .header-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--text);
+      font-size: 0.8125rem;
+      font-family: var(--font-sans);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+      white-space: nowrap;
+    }
+    .header-btn:hover { background: var(--border); border-color: var(--accent); color: var(--accent); }
+    .header-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    .header-btn.primary:hover { background: #4f6ef7; border-color: #4f6ef7; color: #fff; }
+    .header-btn svg { flex-shrink: 0; }
+
+    /* word / char count */
+    #stats {
+      font-size: 0.75rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    /* ── Toolbar ── */
+    #toolbar {
+      height: var(--toolbar-h);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      gap: 2px;
+      flex-shrink: 0;
+      overflow-x: auto;
+    }
+    #toolbar::-webkit-scrollbar { display: none; }
+
+    .tb-sep {
+      width: 1px;
+      height: 22px;
+      background: var(--border);
+      margin: 0 6px;
+      flex-shrink: 0;
+    }
+
+    .tb-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 5px 9px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-sans);
+      font-size: 0.8125rem;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.12s, color 0.12s;
+      flex-shrink: 0;
+    }
+    .tb-btn:hover { background: var(--surface2); color: var(--text); }
+    .tb-btn:active { background: var(--border); }
+    .tb-btn.active { background: var(--surface2); color: var(--accent); }
+
+    /* label variants */
+    .tb-btn.bold-btn  { font-weight: 800; font-size: 0.9rem; }
+    .tb-btn.italic-btn { font-style: italic; font-size: 0.9rem; }
+
+    /* ── Main pane ── */
+    #main {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* ── Editor pane ── */
+    #editor-pane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      min-width: 0;
+      transition: flex 0.25s ease;
+    }
+
+    .pane-header {
+      height: 34px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 14px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    #editor {
+      flex: 1;
+      resize: none;
+      border: none;
+      outline: none;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+      line-height: 1.75;
+      padding: 20px 24px;
+      overflow-y: auto;
+      tab-size: 2;
+    }
+    #editor::placeholder { color: var(--muted); opacity: 0.6; }
+    #editor::-webkit-scrollbar { width: 6px; }
+    #editor::-webkit-scrollbar-track { background: transparent; }
+    #editor::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
+
+    /* ── Preview pane ── */
+    #preview-pane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      transition: flex 0.25s ease;
+    }
+
+    #preview {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 28px;
+      background: var(--bg);
+      line-height: 1.75;
+    }
+    #preview::-webkit-scrollbar { width: 6px; }
+    #preview::-webkit-scrollbar-track { background: transparent; }
+    #preview::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
+
+    /* ── Markdown rendered styles ── */
+    #preview h1,#preview h2,#preview h3,
+    #preview h4,#preview h5,#preview h6 {
+      color: var(--text);
+      font-weight: 700;
+      margin: 1.4em 0 0.5em;
+      line-height: 1.3;
+    }
+    #preview h1 { font-size: 1.9rem; border-bottom: 2px solid var(--border); padding-bottom: 0.3em; }
+    #preview h2 { font-size: 1.45rem; border-bottom: 1px solid var(--border); padding-bottom: 0.25em; }
+    #preview h3 { font-size: 1.15rem; }
+    #preview h4 { font-size: 1rem; color: var(--muted); }
+    #preview p  { margin: 0.75em 0; color: var(--text); }
+    #preview a  { color: var(--accent); text-decoration: none; }
+    #preview a:hover { text-decoration: underline; color: var(--accent2); }
+    #preview strong { color: var(--text); font-weight: 700; }
+    #preview em { color: var(--accent2); font-style: italic; }
+    #preview del { color: var(--muted); }
+
+    #preview ul,#preview ol { padding-left: 1.6em; margin: 0.6em 0; }
+    #preview li { margin: 0.25em 0; }
+    #preview li input[type=checkbox] { margin-right: 6px; accent-color: var(--accent); }
+
+    #preview blockquote {
+      border-left: 3px solid var(--accent);
+      margin: 0.8em 0;
+      padding: 0.5em 1em;
+      background: var(--surface);
+      border-radius: 0 var(--radius) var(--radius) 0;
+      color: var(--muted);
+    }
+
+    #preview code {
+      font-family: var(--font-mono);
+      font-size: 0.85em;
+      background: var(--surface2);
+      color: var(--accent2);
+      padding: 0.15em 0.45em;
+      border-radius: 4px;
+    }
+    #preview pre {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1em 1.2em;
+      overflow-x: auto;
+      margin: 1em 0;
+    }
+    #preview pre code {
+      background: transparent;
+      color: #a8d8a8;
+      padding: 0;
+      font-size: 0.875rem;
+    }
+    #preview pre::-webkit-scrollbar { height: 5px; }
+    #preview pre::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
+
+    #preview table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 1em 0;
+      font-size: 0.9rem;
+    }
+    #preview th {
+      background: var(--surface);
+      color: var(--accent);
+      font-weight: 600;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      text-align: left;
+    }
+    #preview td {
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    #preview tr:nth-child(even) td { background: var(--surface); }
+
+    #preview hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 1.5em 0;
+    }
+    #preview img { max-width: 100%; border-radius: var(--radius); margin: 0.5em 0; }
+
+    /* ── Fullscreen modes ── */
+    body.fs-editor #preview-pane { display: none; }
+    body.fs-editor #editor-pane   { flex: 1; border-right: none; }
+
+    body.fs-preview #editor-pane { display: none; }
+    body.fs-preview #preview-pane { flex: 1; }
+
+    body.fs-zen #header,
+    body.fs-zen #toolbar { display: none; }
+    body.fs-zen #editor-pane { border-right: none; }
+    body.fs-zen #editor { padding: 40px min(80px, 10vw); font-size: 1rem; }
+
+    /* ── Toast ── */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 18px;
+      border-radius: 99px;
+      font-size: 0.8125rem;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 999;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* ── Modal (keyboard shortcuts) ── */
+    #modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.7);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    #modal-overlay.open { opacity: 1; pointer-events: all; }
+
+    #modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px 32px;
+      width: min(560px, 94vw);
+      max-height: 80vh;
+      overflow-y: auto;
+    }
+    #modal h2 { font-size: 1.1rem; margin-bottom: 18px; color: var(--accent); }
+    .shortcut-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px 20px;
+    }
+    .shortcut-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.8125rem;
+      padding: 5px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .shortcut-row:last-child { border-bottom: none; }
+    .shortcut-row span { color: var(--muted); }
+    .kbd {
+      display: inline-flex;
+      gap: 3px;
+    }
+    kbd {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text);
+    }
+    #modal-close {
+      margin-top: 20px;
+      width: 100%;
+      padding: 9px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text);
+      font-family: var(--font-sans);
+      cursor: pointer;
+      font-size: 0.875rem;
+      transition: background 0.15s;
+    }
+    #modal-close:hover { background: var(--border); }
+
+    /* ── Scrollbar sync indicator ── */
+    #sync-badge {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.7rem;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 2px 8px;
+      border-radius: 99px;
+      transition: background 0.15s;
+    }
+    #sync-badge:hover { background: var(--surface2); }
+    #sync-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.2s;
+    }
+    #sync-dot.on { background: var(--success); }
+
+    /* ── Responsive ── */
+    @media (max-width: 680px) {
+      #preview-pane { display: none; }
+      #editor-pane  { border-right: none; }
+      body.mobile-preview #editor-pane  { display: none; }
+      body.mobile-preview #preview-pane { display: flex; }
+      #mobile-toggle { display: flex !important; }
+    }
+    #mobile-toggle { display: none; }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════ HEADER ══════════════ -->
+<header id="header">
+  <div class="logo">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+      <rect x="2" y="3" width="20" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/>
+      <path d="M6 8h12M6 12h8M6 16h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+    </svg>
+    MarkEdit
+  </div>
+  <input id="file-name" type="text" value="untitled.md" spellcheck="false" title="File name" />
+  <div class="spacer"></div>
+  <span id="stats">0 words · 0 chars</span>
+  <button class="header-btn" id="btn-shortcuts" title="Keyboard shortcuts">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>
+    </svg>
+    Shortcuts
+  </button>
+  <button class="header-btn" id="btn-fullscreen" title="Zen mode (F11)">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+    </svg>
+    Zen
+  </button>
+  <button class="header-btn" id="btn-export-html" title="Export as HTML">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+    </svg>
+    Export HTML
+  </button>
+  <button class="header-btn primary" id="btn-copy-md" title="Copy Markdown">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+    </svg>
+    Copy MD
+  </button>
+
+  <!-- mobile only -->
+  <button class="header-btn" id="mobile-toggle" style="display:none" title="Toggle editor/preview">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+    Preview
+  </button>
+</header>
+
+<!-- ══════════════ TOOLBAR ══════════════ -->
+<div id="toolbar">
+  <!-- Text format -->
+  <button class="tb-btn bold-btn"   data-action="bold"          title="Bold (Ctrl+B)">B</button>
+  <button class="tb-btn italic-btn" data-action="italic"        title="Italic (Ctrl+I)"><i>I</i></button>
+  <button class="tb-btn"            data-action="strikethrough"  title="Strikethrough (Ctrl+Shift+S)">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M16 4H9a3 3 0 0 0-3 3 3 3 0 0 0 3 3h6a3 3 0 0 1 0 6H8M3 12h18"/></svg>
+  </button>
+  <button class="tb-btn" data-action="inlinecode" title="Inline code (Ctrl+`)">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+  </button>
+
+  <div class="tb-sep"></div>
+
+  <!-- Headings -->
+  <button class="tb-btn" data-action="h1"   title="Heading 1">H1</button>
+  <button class="tb-btn" data-action="h2"   title="Heading 2">H2</button>
+  <button class="tb-btn" data-action="h3"   title="Heading 3">H3</button>
+
+  <div class="tb-sep"></div>
+
+  <!-- Lists -->
+  <button class="tb-btn" data-action="ul"    title="Unordered list">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg>
+    List
+  </button>
+  <button class="tb-btn" data-action="ol"    title="Ordered list">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
+    Ordered
+  </button>
+  <button class="tb-btn" data-action="task"  title="Task list">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+    Tasks
+  </button>
+
+  <div class="tb-sep"></div>
+
+  <!-- Blocks -->
+  <button class="tb-btn" data-action="blockquote" title="Blockquote">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1zm12 0c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z"/></svg>
+    Quote
+  </button>
+  <button class="tb-btn" data-action="codeblock" title="Code block">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="12" y1="2" x2="12" y2="22" stroke-width="1" stroke-dasharray="2 2"/></svg>
+    Block
+  </button>
+  <button class="tb-btn" data-action="hr"    title="Horizontal rule">— Rule</button>
+
+  <div class="tb-sep"></div>
+
+  <!-- Insert -->
+  <button class="tb-btn" data-action="link"  title="Insert link (Ctrl+K)">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+    Link
+  </button>
+  <button class="tb-btn" data-action="image" title="Insert image">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+    Image
+  </button>
+  <button class="tb-btn" data-action="table" title="Insert table">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+    Table
+  </button>
+
+  <div class="tb-sep"></div>
+
+  <!-- View toggles -->
+  <button class="tb-btn active" id="btn-split"   title="Split view">⬛ Split</button>
+  <button class="tb-btn"        id="btn-edit-only" title="Editor only">✏ Edit</button>
+  <button class="tb-btn"        id="btn-prev-only" title="Preview only">👁 Preview</button>
+
+  <div id="sync-badge" title="Toggle scroll sync">
+    <div id="sync-dot" class="on"></div>
+    Sync scroll
+  </div>
+</div>
+
+<!-- ══════════════ MAIN ══════════════ -->
+<main id="main">
+  <div id="editor-pane">
+    <div class="pane-header">Markdown</div>
+    <textarea id="editor" spellcheck="false" placeholder="Start writing Markdown here…&#10;&#10;# Hello World&#10;&#10;Type away and see the live preview →"></textarea>
+  </div>
+  <div id="preview-pane">
+    <div class="pane-header">Preview</div>
+    <div id="preview"></div>
+  </div>
+</main>
+
+<!-- ══════════════ TOAST ══════════════ -->
+<div id="toast"></div>
+
+<!-- ══════════════ SHORTCUTS MODAL ══════════════ -->
+<div id="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div id="modal">
+    <h2 id="modal-title">⌨ Keyboard Shortcuts</h2>
+    <div class="shortcut-grid">
+      <div class="shortcut-row"><span>Bold</span><div class="kbd"><kbd>Ctrl</kbd><kbd>B</kbd></div></div>
+      <div class="shortcut-row"><span>Italic</span><div class="kbd"><kbd>Ctrl</kbd><kbd>I</kbd></div></div>
+      <div class="shortcut-row"><span>Strikethrough</span><div class="kbd"><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>S</kbd></div></div>
+      <div class="shortcut-row"><span>Inline Code</span><div class="kbd"><kbd>Ctrl</kbd><kbd>`</kbd></div></div>
+      <div class="shortcut-row"><span>Link</span><div class="kbd"><kbd>Ctrl</kbd><kbd>K</kbd></div></div>
+      <div class="shortcut-row"><span>Heading 1</span><div class="kbd"><kbd>Ctrl</kbd><kbd>1</kbd></div></div>
+      <div class="shortcut-row"><span>Heading 2</span><div class="kbd"><kbd>Ctrl</kbd><kbd>2</kbd></div></div>
+      <div class="shortcut-row"><span>Heading 3</span><div class="kbd"><kbd>Ctrl</kbd><kbd>3</kbd></div></div>
+      <div class="shortcut-row"><span>Zen Mode</span><div class="kbd"><kbd>F11</kbd></div></div>
+      <div class="shortcut-row"><span>Export HTML</span><div class="kbd"><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>E</kbd></div></div>
+      <div class="shortcut-row"><span>Copy Markdown</span><div class="kbd"><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>C</kbd></div></div>
+      <div class="shortcut-row"><span>Close modal</span><div class="kbd"><kbd>Esc</kbd></div></div>
+    </div>
+    <button id="modal-close">Close</button>
+  </div>
+</div>
+
+<!-- ══════════════ SCRIPT ══════════════ -->
+<script>
+(function () {
+  'use strict';
+
+  /* ── Elements ── */
+  const editor       = document.getElementById('editor');
+  const preview      = document.getElementById('preview');
+  const stats        = document.getElementById('stats');
+  const toast        = document.getElementById('toast');
+  const modalOverlay = document.getElementById('modal-overlay');
+  const syncDot      = document.getElementById('sync-dot');
+  const syncBadge    = document.getElementById('sync-badge');
+
+  /* ── State ── */
+  let scrollSyncEnabled = true;
+  let toastTimer = null;
+  let zenMode = false;
+
+  /* ── marked config ── */
+  marked.setOptions({
+    gfm: true,
+    breaks: true,
+  });
+
+  /* ── Default content ── */
+  const DEFAULT = `# Welcome to MarkEdit
+
+A fast, minimal Markdown editor with live preview.
+
+## Features
+
+- **Real-time preview** — see changes as you type
+- **Toolbar** for quick syntax insertion
+- **Export to HTML** with a single click
+- **Zen mode** for distraction-free writing (\`F11\`)
+- Synchronized scrolling between panes
+- Keyboard shortcuts for power users
+
+## Text Formatting
+
+**Bold**, *italic*, ~~strikethrough~~, and \`inline code\`.
+
+## Blockquote
+
+> The best way to predict the future is to invent it.
+> — Alan Kay
+
+## Code Block
+
+\`\`\`js
+function greet(name) {
+  return \`Hello, \${name}!\`;
+}
+console.log(greet('world'));
+\`\`\`
+
+## Table
+
+| Feature        | Status  |
+|----------------|---------|
+| Live preview   | ✅      |
+| Toolbar        | ✅      |
+| HTML export    | ✅      |
+| Zen mode       | ✅      |
+
+## Task List
+
+- [x] Design the editor layout
+- [x] Implement live preview
+- [ ] Add plugin support
+- [ ] Dark/light theme toggle
+
+---
+
+Start editing this document or clear it to begin fresh.
+`;
+
+  editor.value = DEFAULT;
+
+  /* ── Render ── */
+  function render() {
+    const raw = editor.value;
+    const html = marked.parse(raw);
+    const clean = typeof DOMPurify !== 'undefined' ? DOMPurify.sanitize(html) : html;
+    preview.innerHTML = clean;
+    updateStats(raw);
+  }
+
+  function updateStats(text) {
+    const words = text.trim() === '' ? 0 : text.trim().split(/\s+/).length;
+    const chars = text.length;
+    stats.textContent = `${words} word${words !== 1 ? 's' : ''} · ${chars} char${chars !== 1 ? 's' : ''}`;
+  }
+
+  render();
+
+  editor.addEventListener('input', render);
+
+  /* ── Toast ── */
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+  }
+
+  /* ── Scroll sync ── */
+  let isSyncingEditor  = false;
+  let isSyncingPreview = false;
+
+  editor.addEventListener('scroll', () => {
+    if (!scrollSyncEnabled || isSyncingEditor) return;
+    isSyncingPreview = true;
+    const ratio = editor.scrollTop / (editor.scrollHeight - editor.clientHeight || 1);
+    preview.scrollTop = ratio * (preview.scrollHeight - preview.clientHeight);
+    requestAnimationFrame(() => { isSyncingPreview = false; });
+  });
+
+  preview.addEventListener('scroll', () => {
+    if (!scrollSyncEnabled || isSyncingPreview) return;
+    isSyncingEditor = true;
+    const ratio = preview.scrollTop / (preview.scrollHeight - preview.clientHeight || 1);
+    editor.scrollTop = ratio * (editor.scrollHeight - editor.clientHeight);
+    requestAnimationFrame(() => { isSyncingEditor = false; });
+  });
+
+  syncBadge.addEventListener('click', () => {
+    scrollSyncEnabled = !scrollSyncEnabled;
+    syncDot.classList.toggle('on', scrollSyncEnabled);
+    showToast(scrollSyncEnabled ? 'Scroll sync on' : 'Scroll sync off');
+  });
+
+  /* ── Toolbar actions ── */
+  function wrapSelection(before, after, placeholder, isBlock) {
+    editor.focus();
+    const start = editor.selectionStart;
+    const end   = editor.selectionEnd;
+    const sel   = editor.value.substring(start, end) || placeholder;
+
+    if (isBlock) {
+      // insert on own line
+      const pre = editor.value.substring(0, start);
+      const post = editor.value.substring(end);
+      const needNL = pre.length > 0 && !pre.endsWith('\n');
+      const prefix = needNL ? '\n' : '';
+      const newText = prefix + before + sel + after;
+      document.execCommand('insertText', false, newText);
+    } else {
+      document.execCommand('insertText', false, before + sel + after);
+      // restore selection over the inserted text
+      const newStart = start + before.length;
+      const newEnd   = newStart + sel.length;
+      editor.setSelectionRange(newStart, newEnd);
+    }
+    render();
+  }
+
+  function insertLine(prefix) {
+    editor.focus();
+    const start  = editor.selectionStart;
+    const val    = editor.value;
+    const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+    const lineEnd   = val.indexOf('\n', start);
+    const end       = lineEnd === -1 ? val.length : lineEnd;
+    const line      = val.substring(lineStart, end);
+    const already   = line.startsWith(prefix);
+    const newLine   = already ? line.substring(prefix.length) : prefix + line;
+
+    editor.setSelectionRange(lineStart, end);
+    document.execCommand('insertText', false, newLine);
+    editor.setSelectionRange(
+      lineStart + (already ? 0 : prefix.length),
+      lineStart + newLine.length
+    );
+    render();
+  }
+
+  const ACTIONS = {
+    bold:          () => wrapSelection('**', '**', 'bold text', false),
+    italic:        () => wrapSelection('*',  '*',  'italic text', false),
+    strikethrough: () => wrapSelection('~~', '~~', 'strikethrough', false),
+    inlinecode:    () => wrapSelection('`',  '`',  'code', false),
+    h1:            () => insertLine('# '),
+    h2:            () => insertLine('## '),
+    h3:            () => insertLine('### '),
+    ul:            () => insertLine('- '),
+    ol:            () => insertLine('1. '),
+    task:          () => insertLine('- [ ] '),
+    blockquote:    () => insertLine('> '),
+    hr:            () => wrapSelection('\n---\n', '', '', true),
+    codeblock:     () => wrapSelection('```\n', '\n```', 'code here', true),
+    link: () => {
+      const url   = prompt('Enter URL:', 'https://');
+      if (!url) return;
+      const label = editor.value.substring(editor.selectionStart, editor.selectionEnd) || 'link text';
+      wrapSelection('[' + label + '](', ')', url.startsWith('http') ? url : 'https://' + url, false);
+    },
+    image: () => {
+      const url = prompt('Enter image URL:', 'https://');
+      if (!url) return;
+      const alt = prompt('Alt text:', 'image') || 'image';
+      wrapSelection(`![${alt}](`, ')', url, false);
+    },
+    table: () => {
+      const t = `\n| Column 1 | Column 2 | Column 3 |\n|----------|----------|----------|\n| Cell     | Cell     | Cell     |\n| Cell     | Cell     | Cell     |\n`;
+      const pos = editor.selectionStart;
+      editor.focus();
+      document.execCommand('insertText', false, t);
+      editor.setSelectionRange(pos + 2, pos + 10);
+      render();
+    },
+  };
+
+  document.getElementById('toolbar').addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (btn && ACTIONS[btn.dataset.action]) ACTIONS[btn.dataset.action]();
+  });
+
+  /* ── View mode buttons ── */
+  const btnSplit    = document.getElementById('btn-split');
+  const btnEditOnly = document.getElementById('btn-edit-only');
+  const btnPrevOnly = document.getElementById('btn-prev-only');
+
+  function setViewMode(mode) {
+    document.body.classList.remove('fs-editor', 'fs-preview');
+    [btnSplit, btnEditOnly, btnPrevOnly].forEach(b => b.classList.remove('active'));
+    if (mode === 'editor')  { document.body.classList.add('fs-editor');  btnEditOnly.classList.add('active'); }
+    if (mode === 'preview') { document.body.classList.add('fs-preview'); btnPrevOnly.classList.add('active'); }
+    if (mode === 'split')   { btnSplit.classList.add('active'); }
+  }
+
+  btnSplit.addEventListener('click',    () => setViewMode('split'));
+  btnEditOnly.addEventListener('click', () => setViewMode('editor'));
+  btnPrevOnly.addEventListener('click', () => setViewMode('preview'));
+
+  /* ── Zen mode ── */
+  document.getElementById('btn-fullscreen').addEventListener('click', toggleZen);
+  function toggleZen() {
+    zenMode = !zenMode;
+    document.body.classList.toggle('fs-zen', zenMode);
+    showToast(zenMode ? 'Zen mode on · press F11 to exit' : 'Zen mode off');
+  }
+
+  /* ── Mobile toggle ── */
+  let mobilePreview = false;
+  document.getElementById('mobile-toggle').addEventListener('click', () => {
+    mobilePreview = !mobilePreview;
+    document.body.classList.toggle('mobile-preview', mobilePreview);
+    document.getElementById('mobile-toggle').innerHTML = mobilePreview
+      ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Edit`
+      : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> Preview`;
+  });
+
+  /* ── Export HTML ── */
+  document.getElementById('btn-export-html').addEventListener('click', exportHTML);
+  function exportHTML() {
+    const raw = editor.value;
+    const body = typeof DOMPurify !== 'undefined'
+      ? DOMPurify.sanitize(marked.parse(raw))
+      : marked.parse(raw);
+    const fname = document.getElementById('file-name').value.replace(/\.md$/, '') || 'document';
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(fname)}</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 780px; margin: 40px auto; padding: 0 24px; color: #1a1a2e; line-height: 1.7; }
+    h1,h2,h3,h4,h5,h6 { font-weight: 700; margin: 1.4em 0 0.5em; }
+    h1 { font-size: 2rem; border-bottom: 2px solid #e2e8f0; padding-bottom: 0.3em; }
+    h2 { font-size: 1.5rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.25em; }
+    a { color: #4f6ef7; }
+    code { background: #f1f5f9; padding: 0.15em 0.4em; border-radius: 4px; font-family: monospace; font-size: 0.9em; }
+    pre { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1em 1.2em; overflow-x: auto; }
+    pre code { background: none; padding: 0; }
+    blockquote { border-left: 3px solid #4f6ef7; margin: 0.8em 0; padding: 0.5em 1em; background: #f8fafc; color: #64748b; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #e2e8f0; padding: 8px 12px; text-align: left; }
+    th { background: #f1f5f9; }
+    img { max-width: 100%; border-radius: 6px; }
+    hr { border: none; border-top: 1px solid #e2e8f0; margin: 2em 0; }
+  </style>
+</head>
+<body>
+${body}
+</body>
+</html>`;
+    download(fname + '.html', html, 'text/html');
+    showToast('HTML exported!');
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function download(filename, content, mime) {
+    const a   = document.createElement('a');
+    const url = URL.createObjectURL(new Blob([content], { type: mime }));
+    a.href     = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  /* ── Copy Markdown ── */
+  document.getElementById('btn-copy-md').addEventListener('click', () => {
+    navigator.clipboard.writeText(editor.value)
+      .then(() => showToast('Markdown copied to clipboard!'))
+      .catch(() => {
+        // fallback
+        editor.select();
+        document.execCommand('copy');
+        showToast('Markdown copied!');
+      });
+  });
+
+  /* ── Shortcuts modal ── */
+  document.getElementById('btn-shortcuts').addEventListener('click', () => modalOverlay.classList.add('open'));
+  document.getElementById('modal-close').addEventListener('click', () => modalOverlay.classList.remove('open'));
+  modalOverlay.addEventListener('click', e => {
+    if (e.target === modalOverlay) modalOverlay.classList.remove('open');
+  });
+
+  /* ── Keyboard shortcuts ── */
+  document.addEventListener('keydown', e => {
+    const mod = e.ctrlKey || e.metaKey;
+
+    if (e.key === 'Escape') { modalOverlay.classList.remove('open'); if (zenMode) toggleZen(); }
+    if (e.key === 'F11') { e.preventDefault(); toggleZen(); }
+
+    if (!mod) return;
+
+    const shift = e.shiftKey;
+    const key   = e.key.toLowerCase();
+
+    const kmap = {
+      'b':  'bold',
+      'i':  'italic',
+      '`':  'inlinecode',
+      'k':  'link',
+      '1':  'h1',
+      '2':  'h2',
+      '3':  'h3',
+    };
+
+    if (!shift && kmap[key]) {
+      e.preventDefault();
+      if (document.activeElement === editor || document.body === document.activeElement) {
+        editor.focus();
+        ACTIONS[kmap[key]]();
+      }
+      return;
+    }
+
+    if (shift && key === 's') { e.preventDefault(); ACTIONS.strikethrough(); return; }
+    if (shift && key === 'e') { e.preventDefault(); exportHTML(); return; }
+    if (shift && key === 'c') {
+      e.preventDefault();
+      navigator.clipboard.writeText(editor.value)
+        .then(() => showToast('Markdown copied!'))
+        .catch(() => { editor.select(); document.execCommand('copy'); showToast('Markdown copied!'); });
+      return;
+    }
+  });
+
+  /* ── Tab key in editor ── */
+  editor.addEventListener('keydown', e => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      document.execCommand('insertText', false, '  ');
+    }
+  });
+
+})();
+</script>
+</body>
+</html>

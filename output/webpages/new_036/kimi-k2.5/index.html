@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>用户转化漏斗分析系统</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- ECharts -->
+    <script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+    <!-- Element Plus -->
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css" />
+    <script src="https://unpkg.com/element-plus/dist/index.full.js"></script>
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#1a1a2e',
+                        secondary: '#16213e',
+                        accent: '#0f3460',
+                        highlight: '#e94560',
+                        success: '#00d9a5',
+                        warning: '#ffb800',
+                        muted: '#94a3b8'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        * { font-family: 'Inter', sans-serif; }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.05);
+        }
+        .metric-card {
+            transition: all 0.3s ease;
+        }
+        .metric-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 40px rgba(0, 0, 0, 0.1);
+        }
+        .funnel-step {
+            transition: all 0.3s ease;
+        }
+        .funnel-step:hover {
+            transform: scale(1.02);
+        }
+        .fade-enter-active, .fade-leave-active {
+            transition: opacity 0.3s ease;
+        }
+        .fade-enter-from, .fade-leave-to {
+            opacity: 0;
+        }
+        .chart-container {
+            min-height: 350px;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 3px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .animate-pulse-slow {
+            animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen">
+    <div id="app" class="custom-scrollbar">
+        <!-- Header -->
+        <header class="bg-primary text-white sticky top-0 z-50 shadow-lg">
+            <div class="max-w-[1600px] mx-auto px-6 py-4">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 bg-highlight rounded-xl flex items-center justify-center">
+                            <i class="ph ph-funnel text-xl"></i>
+                        </div>
+                        <div>
+                            <h1 class="text-xl font-semibold">转化漏斗分析系统</h1>
+                            <p class="text-xs text-muted">Funnel Analytics Dashboard</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-4">
+                        <el-date-picker
+                            v-model="dateRange"
+                            type="daterange"
+                            range-separator="至"
+                            start-placeholder="开始日期"
+                            end-placeholder="结束日期"
+                            size="default"
+                            class="!w-[280px]"
+                        />
+                        <el-button type="primary" @click="refreshData" :loading="loading">
+                            <i class="ph ph-arrows-clockwise mr-1"></i> 刷新
+                        </el-button>
+                        <el-button @click="showConfig = true">
+                            <i class="ph ph-gear mr-1"></i> 配置
+                        </el-button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="max-w-[1600px] mx-auto px-6 py-6">
+            <!-- Metrics Overview -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                <div v-for="(metric, index) in metrics" :key="index"
+                     class="metric-card glass-card rounded-2xl p-5">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-sm text-slate-500 font-medium">{{ metric.label }}</span>
+                        <div :class="`w-10 h-10 rounded-xl flex items-center justify-center ${metric.bgColor}`">
+                            <i :class="`ph ${metric.icon} text-xl ${metric.iconColor}`"></i>
+                        </div>
+                    </div>
+                    <div class="flex items-baseline gap-2">
+                        <span class="text-2xl font-bold text-slate-800">{{ metric.value }}</span>
+                        <span :class="`text-sm font-medium flex items-center gap-1 ${metric.trend >= 0 ? 'text-success' : 'text-highlight'}`">
+                            <i :class="`ph ${metric.trend >= 0 ? 'ph-trend-up' : 'ph-trend-down'}`"></i>
+                            {{ Math.abs(metric.trend) }}%
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1">较上期 {{ metric.trend >= 0 ? '上升' : '下降' }}</p>
+                </div>
+            </div>
+
+            <!-- Funnel Visualization -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+                <!-- Main Funnel Chart -->
+                <div class="lg:col-span-2 glass-card rounded-2xl p-6">
+                    <div class="flex items-center justify-between mb-6">
+                        <div>
+                            <h2 class="text-lg font-semibold text-slate-800">漏斗转化分析</h2>
+                            <p class="text-sm text-slate-500">Funnel Conversion Analysis</p>
+                        </div>
+                        <el-radio-group v-model="funnelType" size="small">
+                            <el-radio-button label="standard">标准漏斗</el-radio-button>
+                            <el-radio-button label="horizontal">水平漏斗</el-radio-button>
+                            <el-radio-button label="pyramid">金字塔</el-radio-button>
+                        </el-radio-group>
+                    </div>
+                    <div ref="funnelChart" class="chart-container"></div>
+                </div>
+
+                <!-- Funnel Details -->
+                <div class="glass-card rounded-2xl p-6">
+                    <h3 class="text-lg font-semibold text-slate-800 mb-4">步骤详情</h3>
+                    <div class="space-y-3 max-h-[350px] overflow-y-auto custom-scrollbar">
+                        <div v-for="(step, index) in funnelSteps" :key="index"
+                             class="funnel-step p-4 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer"
+                             :style="{ borderLeft: `4px solid ${step.color}` }"
+                             @click="highlightStep(index)">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="font-medium text-slate-700">{{ step.name }}</span>
+                                <el-tag size="small" :type="getStepTagType(step.conversion)">
+                                    {{ step.conversion }}%
+                                </el-tag>
+                            </div>
+                            <div class="flex items-center justify-between text-sm">
+                                <span class="text-slate-500">用户数: {{ formatNumber(step.value) }}</span>
+                                <span :class="`flex items-center gap-1 ${step.change >= 0 ? 'text-success' : 'text-highlight'}`">
+                                    <i :class="`ph ${step.change >= 0 ? 'ph-arrow-up-right' : 'ph-arrow-down-right'}`"></i>
+                                    {{ Math.abs(step.change) }}%
+                                </span>
+                            </div>
+                            <el-progress
+                                :percentage="step.progress"
+                                :color="step.color"
+                                :stroke-width="6"
+                                class="mt-2"
+                                :show-text="false"
+                            />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Trend and Comparison -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                <!-- Conversion Trend -->
+                <div class="glass-card rounded-2xl p-6">
+                    <div class="flex items-center justify-between mb-6">
+                        <div>
+                            <h2 class="text-lg font-semibold text-slate-800">转化率趋势</h2>
+                            <p class="text-sm text-slate-500">Conversion Rate Trend (Last 30 Days)</p>
+                        </div>
+                        <el-select v-model="trendMetric" size="small" class="w-32">
+                            <el-option label="总转化率" value="overall" />
+                            <el-option label="步骤转化" value="step" />
+                            <el-option label="流失率" value="drop" />
+                        </el-select>
+                    </div>
+                    <div ref="trendChart" class="chart-container"></div>
+                </div>
+
+                <!-- Group Comparison -->
+                <div class="glass-card rounded-2xl p-6">
+                    <div class="flex items-center justify-between mb-6">
+                        <div>
+                            <h2 class="text-lg font-semibold text-slate-800">分组对比分析</h2>
+                            <p class="text-sm text-slate-500">Group Comparison Analysis</p>
+                        </div>
+                        <el-select v-model="groupBy" size="small" class="w-32">
+                            <el-option label="渠道来源" value="channel" />
+                            <el-option label="设备类型" value="device" />
+                            <el-option label="用户类型" value="user" />
+                        </el-select>
+                    </div>
+                    <div ref="comparisonChart" class="chart-container"></div>
+                </div>
+            </div>
+
+            <!-- Detailed Table -->
+            <div class="glass-card rounded-2xl p-6">
+                <div class="flex items-center justify-between mb-6">
+                    <div>
+                        <h2 class="text-lg font-semibold text-slate-800">详细数据报表</h2>
+                        <p class="text-sm text-slate-500">Detailed Funnel Data Report</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <el-button size="small">
+                            <i class="ph ph-download mr-1"></i> 导出数据
+                        </el-button>
+                        <el-button size="small" type="primary">
+                            <i class="ph ph-file-csv mr-1"></i> 导出报表
+                        </el-button>
+                    </div>
+                </div>
+                <el-table :data="tableData" stripe class="w-full">
+                    <el-table-column prop="date" label="日期" width="120" />
+                    <el-table-column prop="step1" label="访问" width="120">
+                        <template #default="scope">
+                            <span class="font-medium">{{ formatNumber(scope.row.step1) }}</span>
+                        </template>
+                    </el-table-column>
+                    <el-table-column prop="step2" label="注册" width="120">
+                        <template #default="scope">
+                            <span class="font-medium">{{ formatNumber(scope.row.step2) }}</span>
+                        </template>
+                    </el-table-column>
+                    <el-table-column prop="step3" label="浏览商品" width="120">
+                        <template #default="scope">
+                            <span class="font-medium">{{ formatNumber(scope.row.step3) }}</span>
+                        </template>
+                    </el-table-column>
+                    <el-table-column prop="step4" label="加购" width="120">
+                        <template #default="scope">
+                            <span class="font-medium">{{ formatNumber(scope.row.step4) }}</span>
+                        </template>
+                    </el-table-column>
+                    <el-table-column prop="step5" label="下单" width="120">
+                        <template #default="scope">
+                            <span class="font-medium">{{ formatNumber(scope.row.step5) }}</span>
+                        </template>
+                    </el-table-column>
+                    <el-table-column prop="step6" label="支付" width="120">
+                        <template #default="scope">
+                            <span class="font-medium text-highlight">{{ formatNumber(scope.row.step6) }}</span>
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="总转化率" width="120">
+                        <template #default="scope">
+                            <el-tag :type="getConversionTagType(scope.row.conversion)" size="small">
+                                {{ scope.row.conversion }}%
+                            </el-tag>
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="趋势" width="100">
+                        <template #default="scope">
+                            <span :class="`flex items-center gap-1 ${scope.row.trend >= 0 ? 'text-success' : 'text-highlight'}`">
+                                <i :class="`ph ${scope.row.trend >= 0 ? 'ph-trend-up' : 'ph-trend-down'}`"></i>
+                                {{ Math.abs(scope.row.trend) }}%
+                            </span>
+                        </template>
+                    </el-table-column>
+                </el-table>
+                <div class="flex justify-center mt-4">
+                    <el-pagination
+                        v-model:current-page="currentPage"
+                        v-model:page-size="pageSize"
+                        :total="100"
+                        layout="prev, pager, next"
+                    />
+                </div>
+            </div>
+        </main>
+
+        <!-- Configuration Dialog -->
+        <el-dialog
+            v-model="showConfig"
+            title="漏斗配置"
+            width="700px"
+            destroy-on-close
+        >
+            <div class="space-y-6">
+                <!-- Funnel Steps Configuration -->
+                <div>
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="font-medium text-slate-700">漏斗步骤设置</h3>
+                        <el-button type="primary" size="small" @click="addStep">
+                            <i class="ph ph-plus mr-1"></i> 添加步骤
+                        </el-button>
+                    </div>
+                    <div class="space-y-3 max-h-[300px] overflow-y-auto custom-scrollbar pr-2">
+                        <div v-for="(step, index) in configSteps" :key="index"
+                             class="flex items-center gap-3 p-3 bg-slate-50 rounded-xl">
+                            <span class="w-8 h-8 rounded-lg bg-primary text-white flex items-center justify-center text-sm font-medium">
+                                {{ index + 1 }}
+                            </span>
+                            <el-input v-model="step.name" placeholder="步骤名称" class="flex-1" />
+                            <el-input-number v-model="step.value" :min="0" :max="1000000" class="w-32" />
+                            <el-color-picker v-model="step.color" show-alpha />
+                            <el-button type="danger" circle size="small" @click="removeStep(index)" :disabled="configSteps.length <= 2">
+                                <i class="ph ph-trash"></i>
+                            </el-button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Visualization Settings -->
+                <div>
+                    <h3 class="font-medium text-slate-700 mb-4">可视化设置</h3>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-sm text-slate-500 mb-2 block">漏斗排序</label>
+                            <el-select v-model="config.sort" class="w-full">
+                                <el-option label="降序 (大->小)" value="descending" />
+                                <el-option label="升序 (小->大)" value="ascending" />
+                            </el-select>
+                        </div>
+                        <div>
+                            <label class="text-sm text-slate-500 mb-2 block">标签位置</label>
+                            <el-select v-model="config.labelPosition" class="w-full">
+                                <el-option label="内部" value="inside" />
+                                <el-option label="外部" value="outside" />
+                                <el-option label="左侧" value="left" />
+                                <el-option label="右侧" value="right" />
+                            </el-select>
+                        </div>
+                        <div>
+                            <label class="text-sm text-slate-500 mb-2 block">最小宽度</label>
+                            <el-slider v-model="config.minWidth" :min="0" :max="100" />
+                        </div>
+                        <div>
+                            <label class="text-sm text-slate-500 mb-2 block">最大宽度</label>
+                            <el-slider v-model="config.maxWidth" :min="0" :max="100" />
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Alert Thresholds -->
+                <div>
+                    <h3 class="font-medium text-slate-700 mb-4">预警阈值设置</h3>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-sm text-slate-500 mb-2 block">低转化率预警 (%)</label>
+                            <el-input-number v-model="config.lowThreshold" :min="0" :max="100" class="w-full" />
+                        </div>
+                        <div>
+                            <label class="text-sm text-slate-500 mb-2 block">高流失率预警 (%)</label>
+                            <el-input-number v-model="config.highDropThreshold" :min="0" :max="100" class="w-full" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <template #footer>
+                <span class="dialog-footer">
+                    <el-button @click="showConfig = false">取消</el-button>
+                    <el-button type="primary" @click="saveConfig">保存配置</el-button>
+                </span>
+            </template>
+        </el-dialog>
+    </div>
+
+    <script>
+        const { createApp, ref, reactive, onMounted, onUnmounted, watch, computed } = Vue;
+        const { ElMessage } = ElementPlus;
+
+        createApp({
+            setup() {
+                // State
+                const dateRange = ref([new Date(Date.now() - 30 * 24 * 60 * 60 * 1000), new Date()]);
+                const loading = ref(false);
+                const funnelType = ref('standard');
+                const trendMetric = ref('overall');
+                const groupBy = ref('channel');
+                const showConfig = ref(false);
+                const currentPage = ref(1);
+                const pageSize = ref(10);
+
+                // Chart refs
+                const funnelChart = ref(null);
+                const trendChart = ref(null);
+                const comparisonChart = ref(null);
+                let funnelChartInstance = null;
+                let trendChartInstance = null;
+                let comparisonChartInstance = null;
+
+                // Configuration
+                const config = reactive({
+                    sort: 'descending',
+                    labelPosition: 'inside',
+                    minWidth: 10,
+                    maxWidth: 80,
+                    lowThreshold: 10,
+                    highDropThreshold: 50
+                });
+
+                const configSteps = ref([
+                    { name: '访问网站', value: 100000, color: '#1a1a2e' },
+                    { name: '用户注册', value: 65000, color: '#16213e' },
+                    { name: '浏览商品', value: 42000, color: '#0f3460' },
+                    { name: '加入购物车', value: 25000, color: '#1e5aa8' },
+                    { name: '提交订单', value: 15000, color: '#2d7dd2' },
+                    { name: '完成支付', value: 8500, color: '#e94560' }
+                ]);
+
+                // Metrics
+                const metrics = ref([
+                    { label: '总访客数', value: '128,456', trend: 12.5, icon: 'ph-users', bgColor: 'bg-blue-100', iconColor: 'text-blue-600' },
+                    { label: '总转化率', value: '6.62%', trend: 3.2, icon: 'ph-chart-line-up', bgColor: 'bg-green-100', iconColor: 'text-green-600' },
+                    { label: '平均转化时长', value: '2.5天', trend: -8.1, icon: 'ph-clock', bgColor: 'bg-orange-100', iconColor: 'text-orange-600' },
+                    { label: '流失用户数', value: '119,956', trend: -2.4, icon: 'ph-users-three', bgColor: 'bg-red-100', iconColor: 'text-red-600' }
+                ]);
+
+                // Funnel steps with calculated data
+                const funnelSteps = computed(() => {
+                    const maxValue = Math.max(...configSteps.value.map(s => s.value));
+                    return configSteps.value.map((step, index) => {
+                        const prevValue = index > 0 ? configSteps.value[index - 1].value : step.value;
+                        const conversion = index > 0 ? ((step.value / prevValue) * 100).toFixed(1) : 100;
+                        return {
+                            ...step,
+                            conversion: conversion,
+                            progress: (step.value / maxValue) * 100,
+                            change: (Math.random() * 20 - 10).toFixed(1)
+                        };
+                    });
+                });
+
+                // Table data
+                const tableData = ref([]);
+
+                // Generate table data
+                const generateTableData = () => {
+                    const data = [];
+                    const baseDate = new Date();
+                    for (let i = 0; i < 30; i++) {
+                        const date = new Date(baseDate);
+                        date.setDate(date.getDate() - i);
+                        const step1 = Math.floor(3000 + Math.random() * 2000);
+                        const step2 = Math.floor(step1 * (0.6 + Math.random() * 0.1));
+                        const step3 = Math.floor(step2 * (0.6 + Math.random() * 0.1));
+                        const step4 = Math.floor(step3 * (0.5 + Math.random() * 0.1));
+                        const step5 = Math.floor(step4 * (0.5 + Math.random() * 0.1));
+                        const step6 = Math.floor(step5 * (0.5 + Math.random() * 0.1));
+                        data.push({
+                            date: date.toISOString().split('T')[0],
+                            step1,
+                            step2,
+                            step3,
+                            step4,
+                            step5,
+                            step6,
+                            conversion: ((step6 / step1) * 100).toFixed(2),
+                            trend: (Math.random() * 20 - 10).toFixed(1)
+                        });
+                    }
+                    tableData.value = data;
+                };
+
+                // Initialize charts
+                const initFunnelChart = () => {
+                    if (!funnelChart.value) return;
+                    funnelChartInstance = echarts.init(funnelChart.value);
+                    updateFunnelChart();
+                };
+
+                const updateFunnelChart = () => {
+                    if (!funnelChartInstance) return;
+
+                    const data = configSteps.value.map((step, index) => ({
+                        value: step.value,
+                        name: step.name,
+                        itemStyle: { color: step.color }
+                    }));
+
+                    const option = {
+                        tooltip: {
+                            trigger: 'item',
+                            formatter: function(params) {
+                                const prevValue = params.dataIndex > 0 ? configSteps.value[params.dataIndex - 1].value : params.value;
+                                const conversion = params.dataIndex > 0 ? ((params.value / prevValue) * 100).toFixed(1) : 100;
+                                return `${params.name}<br/>用户数: ${params.value.toLocaleString()}<br/>转化率: ${conversion}%`;
+                            }
+                        },
+                        series: [{
+                            name: '漏斗转化',
+                            type: funnelType.value === 'pyramid' ? 'funnel' : 'funnel',
+                            left: '10%',
+                            top: 20,
+                            bottom: 20,
+                            width: '80%',
+                            min: 0,
+                            max: data[0]?.value || 100,
+                            minSize: `${config.minWidth}%`,
+                            maxSize: `${config.maxWidth}%`,
+                            sort: config.sort,
+                            gap: 2,
+                            label: {
+                                show: true,
+                                position: config.labelPosition,
+                                formatter: '{b}\n{c} ({d}%)',
+                                fontSize: 12,
+                                color: config.labelPosition === 'inside' ? '#fff' : '#333'
+                            },
+                            labelLine: {
+                                length: 10,
+                                lineStyle: {
+                                    width: 1,
+                                    type: 'solid'
+                                }
+                            },
+                            itemStyle: {
+                                borderColor: '#fff',
+                                borderWidth: 1
+                            },
+                            emphasis: {
+                                label: {
+                                    fontSize: 14
+                                }
+                            },
+                            data: data
+                        }]
+                    };
+
+                    if (funnelType.value === 'horizontal') {
+                        option.series[0].orient = 'horizontal';
+                    }
+
+                    funnelChartInstance.setOption(option);
+                };
+
+                const initTrendChart = () => {
+                    if (!trendChart.value) return;
+                    trendChartInstance = echarts.init(trendChart.value);
+                    updateTrendChart();
+                };
+
+                const updateTrendChart = () => {
+                    if (!trendChartInstance) return;
+
+                    const dates = [];
+                    const conversionData = [];
+                    const baseDate = new Date();
+                    for (let i = 29; i >= 0; i--) {
+                        const date = new Date(baseDate);
+                        date.setDate(date.getDate() - i);
+                        dates.push(date.toISOString().split('T')[0].slice(5));
+                        conversionData.push((5 + Math.random() * 4).toFixed(2));
+                    }
+
+                    const option = {
+                        tooltip: {
+                            trigger: 'axis',
+                            axisPointer: { type: 'cross' }
+                        },
+                        grid: {
+                            left: '3%',
+                            right: '4%',
+                            bottom: '3%',
+                            containLabel: true
+                        },
+                        xAxis: {
+                            type: 'category',
+                            boundaryGap: false,
+                            data: dates,
+                            axisLine: { lineStyle: { color: '#e0e6ed' } },
+                            axisLabel: { color: '#64748b' }
+                        },
+                        yAxis: {
+                            type: 'value',
+                            name: '转化率 (%)',
+                            axisLine: { show: false },
+                            axisTick: { show: false },
+                            axisLabel: { color: '#64748b', formatter: '{value}%' },
+                            splitLine: { lineStyle: { color: '#f1f5f9' } }
+                        },
+                        series: [{
+                            name: '转化率',
+                            type: 'line',
+                            smooth: true,
+                            symbol: 'circle',
+                            symbolSize: 6,
+                            sampling: 'average',
+                            itemStyle: { color: '#0f3460' },
+                            lineStyle: { width: 3 },
+                            areaStyle: {
+                                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                    { offset: 0, color: 'rgba(15, 52, 96, 0.3)' },
+                                    { offset: 1, color: 'rgba(15, 52, 96, 0.05)' }
+                                ])
+                            },
+                            data: conversionData
+                        }]
+                    };
+
+                    trendChartInstance.setOption(option);
+                };
+
+                const initComparisonChart = () => {
+                    if (!comparisonChart.value) return;
+                    comparisonChartInstance = echarts.init(comparisonChart.value);
+                    updateComparisonChart();
+                };
+
+                const updateComparisonChart = () => {
+                    if (!comparisonChartInstance) return;
+
+                    const categories = groupBy.value === 'channel'
+                        ? ['自然搜索', '付费广告', '社交媒体', '直接访问', '邮件营销', '合作伙伴']
+                        : groupBy.value === 'device'
+                        ? ['桌面端', '移动端', '平板', '其他']
+                        : ['新用户', '回访用户', 'VIP用户', '普通用户'];
+
+                    const data1 = categories.map(() => (Math.random() * 50 + 30).toFixed(1));
+                    const data2 = categories.map(() => (Math.random() * 40 + 20).toFixed(1));
+
+                    const option = {
+                        tooltip: {
+                            trigger: 'axis',
+                            axisPointer: { type: 'shadow' }
+                        },
+                        legend: {
+                            data: ['本期', '上期'],
+                            bottom: 0
+                        },
+                        grid: {
+                            left: '3%',
+                            right: '4%',
+                            bottom: '10%',
+                            containLabel: true
+                        },
+                        xAxis: {
+                            type: 'category',
+                            data: categories,
+                            axisLine: { lineStyle: { color: '#e0e6ed' } },
+                            axisLabel: { color: '#64748b', rotate: 15 }
+                        },
+                        yAxis: {
+                            type: 'value',
+                            name: '转化率 (%)',
+                            axisLine: { show: false },
+                            axisTick: { show: false },
+                            axisLabel: { color: '#64748b', formatter: '{value}%' },
+                            splitLine: { lineStyle: { color: '#f1f5f9' } }
+                        },
+                        series: [
+                            {
+                                name: '本期',
+                                type: 'bar',
+                                data: data1,
+                                itemStyle: {
+                                    color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                        { offset: 0, color: '#1a1a2e' },
+                                        { offset: 1, color: '#0f3460' }
+                                    ]),
+                                    borderRadius: [4, 4, 0, 0]
+                                }
+                            },
+                            {
+                                name: '上期',
+                                type: 'bar',
+                                data: data2,
+                                itemStyle: {
+                                    color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                        { offset: 0, color: '#94a3b8' },
+                                        { offset: 1, color: '#cbd5e1' }
+                                    ]),
+                                    borderRadius: [4, 4, 0, 0]
+                                }
+                            }
+                        ]
+                    };
+
+                    comparisonChartInstance.setOption(option);
+                };
+
+                // Helper functions
+                const formatNumber = (num) => {
+                    return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+                };
+
+                const getStepTagType = (conversion) => {
+                    const val = parseFloat(conversion);
+                    if (val >= 70) return 'success';
+                    if (val >= 40) return 'warning';
+                    return 'danger';
+                };
+
+                const getConversionTagType = (conversion) => {
+                    const val = parseFloat(conversion);
+                    if (val >= 8) return 'success';
+                    if (val >= 5) return 'warning';
+                    return 'danger';
+                };
+
+                const highlightStep = (index) => {
+                    if (funnelChartInstance) {
+                        funnelChartInstance.dispatchAction({
+                            type: 'highlight',
+                            seriesIndex: 0,
+                            dataIndex: index
+                        });
+                        setTimeout(() => {
+                            funnelChartInstance.dispatchAction({
+                                type: 'downplay',
+                                seriesIndex: 0,
+                                dataIndex: index
+                            });
+                        }, 2000);
+                    }
+                };
+
+                const addStep = () => {
+                    const colors = ['#1a1a2e', '#16213e', '#0f3460', '#1e5aa8', '#2d7dd2', '#e94560', '#00d9a5', '#ffb800'];
+                    configSteps.value.push({
+                        name: `步骤 ${configSteps.value.length + 1}`,
+                        value: Math.floor(Math.random() * 50000),
+                        color: colors[configSteps.value.length % colors.length]
+                    });
+                };
+
+                const removeStep = (index) => {
+                    if (configSteps.value.length > 2) {
+                        configSteps.value.splice(index, 1);
+                    }
+                };
+
+                const saveConfig = () => {
+                    showConfig.value = false;
+                    updateFunnelChart();
+                    ElMessage.success('配置已保存');
+                };
+
+                const refreshData = () => {
+                    loading.value = true;
+                    setTimeout(() => {
+                        generateTableData();
+                        updateFunnelChart();
+                        updateTrendChart();
+                        updateComparisonChart();
+                        loading.value = false;
+                        ElMessage.success('数据已更新');
+                    }, 1000);
+                };
+
+                // Watchers
+                watch(funnelType, updateFunnelChart);
+                watch(() => configSteps.value, updateFunnelChart, { deep: true });
+                watch(() => config, updateFunnelChart, { deep: true });
+                watch(groupBy, updateComparisonChart);
+
+                // Lifecycle
+                onMounted(() => {
+                    generateTableData();
+                    initFunnelChart();
+                    initTrendChart();
+                    initComparisonChart();
+
+                    window.addEventListener('resize', () => {
+                        funnelChartInstance?.resize();
+                        trendChartInstance?.resize();
+                        comparisonChartInstance?.resize();
+                    });
+                });
+
+                onUnmounted(() => {
+                    funnelChartInstance?.dispose();
+                    trendChartInstance?.dispose();
+                    comparisonChartInstance?.dispose();
+                });
+
+                return {
+                    dateRange,
+                    loading,
+                    funnelType,
+                    trendMetric,
+                    groupBy,
+                    showConfig,
+                    currentPage,
+                    pageSize,
+                    funnelChart,
+                    trendChart,
+                    comparisonChart,
+                    config,
+                    configSteps,
+                    metrics,
+                    funnelSteps,
+                    tableData,
+                    formatNumber,
+                    getStepTagType,
+                    getConversionTagType,
+                    highlightStep,
+                    addStep,
+                    removeStep,
+                    saveConfig,
+                    refreshData
+                };
+            }
+        }).use(ElementPlus).mount('#app');
+    </script>
+</body>
+</html>

@@ -1,0 +1,880 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#faf8ef" />
+  <title>2048 数字合并</title>
+  <style>
+    :root{
+      --bg:#faf8ef;
+      --board:#bbada0;
+      --text:#776e65;
+      --textLight:#f9f6f2;
+      --tileEmpty:#cdc1b4;
+      --shadow: rgba(0,0,0,.08);
+      --radius:14px;
+      --gap:12px;
+      --cell:72px;
+      --boardPadding:12px;
+      --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Liberation Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    @media (max-width: 420px){
+      :root{ --gap:10px; --cell:64px; --boardPadding:10px; }
+    }
+    @media (max-width: 360px){
+      :root{ --gap:9px; --cell:58px; --boardPadding:9px; }
+    }
+
+    html,body{ height:100%; }
+    body{
+      margin:0;
+      font-family:var(--font);
+      background:var(--bg);
+      color:var(--text);
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:18px;
+      box-sizing:border-box;
+    }
+
+    .app{
+      width: min(520px, 100%);
+      user-select:none;
+      -webkit-user-select:none;
+      touch-action: manipulation;
+    }
+
+    header{
+      display:flex;
+      align-items:flex-end;
+      justify-content:space-between;
+      gap:14px;
+      margin-bottom:12px;
+    }
+
+    .title{
+      display:flex;
+      flex-direction:column;
+      gap:6px;
+      min-width: 160px;
+    }
+    h1{
+      margin:0;
+      font-size:44px;
+      letter-spacing:.5px;
+      line-height:1;
+    }
+    .subtitle{
+      font-size:12px;
+      opacity:.9;
+      line-height:1.4;
+    }
+
+    .panels{
+      display:flex;
+      gap:10px;
+      align-items:flex-end;
+      flex-wrap:wrap;
+      justify-content:flex-end;
+    }
+
+    .panel{
+      background:#bbada0;
+      color:#f9f6f2;
+      border-radius:10px;
+      padding:10px 12px;
+      min-width: 92px;
+      text-align:center;
+      box-shadow: 0 2px 10px var(--shadow);
+    }
+    .panel .label{
+      font-size:12px;
+      opacity:.9;
+      letter-spacing:.2px;
+    }
+    .panel .value{
+      font-size:22px;
+      font-weight:800;
+      margin-top:2px;
+      line-height:1.1;
+    }
+
+    .controls{
+      display:flex;
+      gap:10px;
+      margin: 10px 0 14px;
+      flex-wrap:wrap;
+      justify-content:space-between;
+      align-items:center;
+    }
+
+    .btns{ display:flex; gap:10px; flex-wrap:wrap; }
+
+    button{
+      border:0;
+      border-radius:10px;
+      padding:10px 12px;
+      font-weight:800;
+      font-size:14px;
+      cursor:pointer;
+      background:#8f7a66;
+      color:#f9f6f2;
+      box-shadow: 0 2px 10px var(--shadow);
+    }
+    button:active{ transform: translateY(1px); }
+    button.secondary{ background:#a69485; }
+
+    .hint{
+      font-size:12px;
+      opacity:.9;
+      line-height:1.35;
+    }
+
+    .boardWrap{
+      position:relative;
+      border-radius: var(--radius);
+      background: var(--board);
+      padding: var(--boardPadding);
+      box-shadow: 0 12px 24px rgba(0,0,0,.08);
+      overflow:hidden;
+    }
+
+    .grid{
+      display:grid;
+      grid-template-columns: repeat(4, var(--cell));
+      grid-template-rows: repeat(4, var(--cell));
+      gap: var(--gap);
+      position:relative;
+      z-index:1;
+    }
+
+    .cell{
+      width: var(--cell);
+      height: var(--cell);
+      background: var(--tileEmpty);
+      border-radius: 12px;
+    }
+
+    .tiles{
+      position:absolute;
+      inset: var(--boardPadding);
+      z-index:2;
+      pointer-events:none;
+    }
+
+    .tile{
+      position:absolute;
+      width: var(--cell);
+      height: var(--cell);
+      border-radius: 12px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-weight:900;
+      letter-spacing:.2px;
+      box-shadow: 0 10px 18px rgba(0,0,0,.12);
+      transition: transform 120ms ease-in-out;
+      will-change: transform;
+    }
+
+    .tile .num{
+      display:block;
+      transform: translateZ(0);
+    }
+
+    .tile.appear{
+      animation: pop 140ms ease-out;
+    }
+    @keyframes pop{
+      from{ transform: translate(var(--x), var(--y)) scale(.6); }
+      to{ transform: translate(var(--x), var(--y)) scale(1); }
+    }
+
+    .tile.merge{
+      animation: bump 140ms ease-out;
+    }
+    @keyframes bump{
+      0%{ transform: translate(var(--x), var(--y)) scale(1); }
+      50%{ transform: translate(var(--x), var(--y)) scale(1.08); }
+      100%{ transform: translate(var(--x), var(--y)) scale(1); }
+    }
+
+    .overlay{
+      position:absolute;
+      inset:0;
+      background: rgba(238,228,218,.78);
+      display:none;
+      align-items:center;
+      justify-content:center;
+      text-align:center;
+      z-index:5;
+      padding:18px;
+    }
+    .overlay.show{ display:flex; }
+
+    .card{
+      background: rgba(255,255,255,.85);
+      border: 1px solid rgba(0,0,0,.04);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      border-radius: 16px;
+      padding: 18px 16px;
+      max-width: 420px;
+      width: 100%;
+      box-shadow: 0 18px 36px rgba(0,0,0,.12);
+    }
+    .card h2{
+      margin: 0 0 8px;
+      font-size: 26px;
+      letter-spacing:.2px;
+    }
+    .card p{ margin: 0 0 14px; opacity:.9; }
+    .card .row{ display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+
+    .toast{
+      position:fixed;
+      left:50%;
+      bottom:16px;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,.75);
+      color: #fff;
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-size: 13px;
+      opacity:0;
+      pointer-events:none;
+      transition: opacity 160ms ease;
+      max-width: min(520px, calc(100% - 24px));
+      text-align:center;
+    }
+    .toast.show{ opacity:1; }
+
+    /* Tile colors (approx 2048 style) */
+    .t2{ background:#eee4da; color:#776e65; }
+    .t4{ background:#ede0c8; color:#776e65; }
+    .t8{ background:#f2b179; color:#f9f6f2; }
+    .t16{ background:#f59563; color:#f9f6f2; }
+    .t32{ background:#f67c5f; color:#f9f6f2; }
+    .t64{ background:#f65e3b; color:#f9f6f2; }
+    .t128{ background:#edcf72; color:#f9f6f2; }
+    .t256{ background:#edcc61; color:#f9f6f2; }
+    .t512{ background:#edc850; color:#f9f6f2; }
+    .t1024{ background:#edc53f; color:#f9f6f2; }
+    .t2048{ background:#edc22e; color:#f9f6f2; }
+    .t4096{ background:#3c3a32; color:#f9f6f2; }
+    .t8192{ background:#3c3a32; color:#f9f6f2; }
+
+    .tile[data-v="128"], .tile[data-v="256"], .tile[data-v="512"], .tile[data-v="1024"], .tile[data-v="2048"]{
+      box-shadow: 0 10px 18px rgba(0,0,0,.14), 0 0 0 1px rgba(255,255,255,.08) inset;
+    }
+
+    .sr{
+      position:absolute;
+      width:1px;
+      height:1px;
+      padding:0;
+      margin:-1px;
+      overflow:hidden;
+      clip: rect(0,0,0,0);
+      white-space:nowrap;
+      border:0;
+    }
+  </style>
+</head>
+<body>
+  <main class="app" aria-label="2048 游戏">
+    <header>
+      <div class="title">
+        <h1>2048</h1>
+        <div class="subtitle">方向键/WASD 控制，手机可滑动。合并相同数字获得更高分。</div>
+      </div>
+      <div class="panels" aria-label="分数面板">
+        <div class="panel" aria-live="polite">
+          <div class="label">分数</div>
+          <div class="value" id="score">0</div>
+        </div>
+        <div class="panel" aria-live="polite">
+          <div class="label">最高分</div>
+          <div class="value" id="best">0</div>
+        </div>
+      </div>
+    </header>
+
+    <section class="controls">
+      <div class="btns">
+        <button id="newGame" type="button">新游戏</button>
+        <button id="undo" type="button" class="secondary" title="撤销一步（本地，不保证跨刷新）">撤销</button>
+      </div>
+      <div class="hint">提示：连续合并会累计得分；达到 2048 视为胜利（可继续挑战）。</div>
+    </section>
+
+    <section class="boardWrap" id="boardWrap" aria-label="棋盘" role="application">
+      <div class="grid" id="grid" aria-hidden="true"></div>
+      <div class="tiles" id="tiles"></div>
+
+      <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="ovTitle" aria-describedby="ovDesc">
+        <div class="card">
+          <h2 id="ovTitle">游戏结束</h2>
+          <p id="ovDesc">没有可移动的步数了。</p>
+          <div class="row">
+            <button id="tryAgain" type="button">再来一局</button>
+            <button id="keepGoing" type="button" class="secondary" style="display:none">继续挑战</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sr" aria-live="polite" id="live">准备开始。</div>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </main>
+
+  <script>
+    (function(){
+      'use strict';
+
+      const SIZE = 4;
+      const STORAGE_KEY_BEST = 'game2048_best_v1';
+      const STORAGE_KEY_STATE = 'game2048_state_v1';
+
+      const elScore = document.getElementById('score');
+      const elBest = document.getElementById('best');
+      const elGrid = document.getElementById('grid');
+      const elTiles = document.getElementById('tiles');
+      const elOverlay = document.getElementById('overlay');
+      const elOvTitle = document.getElementById('ovTitle');
+      const elOvDesc = document.getElementById('ovDesc');
+      const elKeepGoing = document.getElementById('keepGoing');
+      const elTryAgain = document.getElementById('tryAgain');
+      const elNewGame = document.getElementById('newGame');
+      const elUndo = document.getElementById('undo');
+      const elLive = document.getElementById('live');
+      const elBoardWrap = document.getElementById('boardWrap');
+      const elToast = document.getElementById('toast');
+
+      // Build background grid
+      for(let i=0;i<SIZE*SIZE;i++){
+        const c = document.createElement('div');
+        c.className = 'cell';
+        elGrid.appendChild(c);
+      }
+
+      /**
+       * Game state
+       */
+      let board = makeEmptyBoard();
+      let score = 0;
+      let best = loadBest();
+      let won = false;
+      let over = false;
+      let keepPlaying = false;
+      let animToken = 0;
+      let lastMoveHadEffect = false;
+
+      // Simple undo buffer (one step)
+      let undoState = null;
+
+      function makeEmptyBoard(){
+        return Array.from({length: SIZE}, () => Array(SIZE).fill(0));
+      }
+
+      function cloneBoard(b){
+        return b.map(row => row.slice());
+      }
+
+      function loadBest(){
+        const raw = localStorage.getItem(STORAGE_KEY_BEST);
+        const n = raw ? Number(raw) : 0;
+        return Number.isFinite(n) ? n : 0;
+      }
+
+      function saveBest(n){
+        localStorage.setItem(STORAGE_KEY_BEST, String(n));
+      }
+
+      function loadSavedGame(){
+        try{
+          const raw = localStorage.getItem(STORAGE_KEY_STATE);
+          if(!raw) return null;
+          const s = JSON.parse(raw);
+          if(!s || !Array.isArray(s.board) || typeof s.score !== 'number') return null;
+          if(s.board.length !== SIZE) return null;
+          if(s.board.some(r => !Array.isArray(r) || r.length !== SIZE)) return null;
+          return s;
+        }catch{
+          return null;
+        }
+      }
+
+      function saveGame(){
+        const s = { board, score, won, over, keepPlaying };
+        localStorage.setItem(STORAGE_KEY_STATE, JSON.stringify(s));
+      }
+
+      function clearSavedGame(){
+        localStorage.removeItem(STORAGE_KEY_STATE);
+      }
+
+      function emptyCells(b=board){
+        const cells = [];
+        for(let r=0;r<SIZE;r++){
+          for(let c=0;c<SIZE;c++){
+            if(b[r][c] === 0) cells.push([r,c]);
+          }
+        }
+        return cells;
+      }
+
+      function addRandomTile(){
+        const empties = emptyCells();
+        if(empties.length === 0) return false;
+        const [r,c] = empties[Math.floor(Math.random()*empties.length)];
+        board[r][c] = Math.random() < 0.9 ? 2 : 4;
+        return true;
+      }
+
+      function setLive(msg){
+        elLive.textContent = msg;
+      }
+
+      let toastTimer = null;
+      function toast(msg){
+        clearTimeout(toastTimer);
+        elToast.textContent = msg;
+        elToast.classList.add('show');
+        toastTimer = setTimeout(() => elToast.classList.remove('show'), 1200);
+      }
+
+      function newGame({persist=true}={}){
+        board = makeEmptyBoard();
+        score = 0;
+        won = false;
+        over = false;
+        keepPlaying = false;
+        undoState = null;
+        addRandomTile();
+        addRandomTile();
+        hideOverlay();
+        render({fresh:true});
+        setLive('新游戏开始。');
+        if(persist) saveGame();
+      }
+
+      function showOverlay(type){
+        if(type === 'win'){
+          elOvTitle.textContent = '你赢了！';
+          elOvDesc.textContent = '已合成 2048。可以继续挑战更高分。';
+          elKeepGoing.style.display = 'inline-block';
+        }else{
+          elOvTitle.textContent = '游戏结束';
+          elOvDesc.textContent = '没有可移动的步数了。';
+          elKeepGoing.style.display = 'none';
+        }
+        elOverlay.classList.add('show');
+      }
+
+      function hideOverlay(){
+        elOverlay.classList.remove('show');
+      }
+
+      function canMove(b=board){
+        if(emptyCells(b).length > 0) return true;
+        for(let r=0;r<SIZE;r++){
+          for(let c=0;c<SIZE;c++){
+            const v = b[r][c];
+            if(r+1<SIZE && b[r+1][c] === v) return true;
+            if(c+1<SIZE && b[r][c+1] === v) return true;
+          }
+        }
+        return false;
+      }
+
+      function checkWin(b=board){
+        for(let r=0;r<SIZE;r++){
+          for(let c=0;c<SIZE;c++){
+            if(b[r][c] >= 2048) return true;
+          }
+        }
+        return false;
+      }
+
+      function packLine(line){
+        // Remove zeros
+        const arr = line.filter(v => v !== 0);
+        let gained = 0;
+        const merged = [];
+        const mergedFlags = Array(SIZE).fill(false);
+
+        for(let i=0;i<arr.length;i++){
+          const v = arr[i];
+          if(i+1 < arr.length && arr[i+1] === v){
+            const nv = v*2;
+            merged.push(nv);
+            gained += nv;
+            mergedFlags[merged.length-1] = true;
+            i++;
+          }else{
+            merged.push(v);
+          }
+        }
+        while(merged.length < SIZE) merged.push(0);
+        return { line: merged, gained, mergedFlags };
+      }
+
+      function move(dir){
+        if(over) return false;
+        if(won && !keepPlaying) return false;
+
+        const before = cloneBoard(board);
+        const beforeScore = score;
+        const beforeWon = won;
+        const beforeOver = over;
+        const beforeKeep = keepPlaying;
+
+        // For animations we track which tiles merged this turn
+        const mergedCells = new Set();
+
+        let moved = false;
+        let gainedTotal = 0;
+
+        function setCell(r,c,val){
+          if(board[r][c] !== val){
+            board[r][c] = val;
+          }
+        }
+
+        const traverse = (fnLineGet, fnLineSet) => {
+          for(let i=0;i<SIZE;i++){
+            const line = fnLineGet(i);
+            const packed = packLine(line);
+            gainedTotal += packed.gained;
+
+            // Detect movement
+            for(let j=0;j<SIZE;j++){
+              if(packed.line[j] !== line[j]) moved = true;
+              if(packed.mergedFlags[j]){
+                const [r,c] = fnLineSet(i, j, packed.line[j], true);
+                mergedCells.add(r+','+c);
+              }else{
+                fnLineSet(i, j, packed.line[j], false);
+              }
+            }
+          }
+        };
+
+        // We need setters that also return absolute cell when used for merged marking
+        if(dir === 'left'){
+          traverse(
+            (r) => board[r].slice(),
+            (r, j, v, isMerged) => { setCell(r,j,v); return [r,j]; }
+          );
+        }else if(dir === 'right'){
+          traverse(
+            (r) => board[r].slice().reverse(),
+            (r, j, v, isMerged) => { const c = SIZE-1-j; setCell(r,c,v); return [r,c]; }
+          );
+        }else if(dir === 'up'){
+          traverse(
+            (c) => Array.from({length: SIZE}, (_,r) => board[r][c]),
+            (c, j, v, isMerged) => { const r = j; setCell(r,c,v); return [r,c]; }
+          );
+        }else if(dir === 'down'){
+          traverse(
+            (c) => Array.from({length: SIZE}, (_,r) => board[r][c]).reverse(),
+            (c, j, v, isMerged) => { const r = SIZE-1-j; setCell(r,c,v); return [r,c]; }
+          );
+        }else{
+          return false;
+        }
+
+        if(!moved) {
+          lastMoveHadEffect = false;
+          return false;
+        }
+
+        // Store undo snapshot
+        undoState = {
+          board: before,
+          score: beforeScore,
+          won: beforeWon,
+          over: beforeOver,
+          keepPlaying: beforeKeep,
+        };
+
+        score += gainedTotal;
+        if(score > best){
+          best = score;
+          saveBest(best);
+        }
+
+        addRandomTile();
+
+        const nowWon = checkWin();
+        if(nowWon && !won){
+          won = true;
+        }
+
+        if(!canMove()){
+          over = true;
+        }
+
+        lastMoveHadEffect = true;
+        render({mergedCells});
+        saveGame();
+
+        if(won && !keepPlaying){
+          showOverlay('win');
+          setLive('已合成 2048，胜利！');
+        }else if(over){
+          showOverlay('lose');
+          setLive('游戏结束。');
+        }else if(gainedTotal>0){
+          setLive('本次得分 +' + gainedTotal + '。');
+        }else{
+          setLive('已移动。');
+        }
+
+        return true;
+      }
+
+      function undo(){
+        if(!undoState) {
+          toast('暂无可撤销');
+          return;
+        }
+        board = cloneBoard(undoState.board);
+        score = undoState.score;
+        won = undoState.won;
+        over = undoState.over;
+        keepPlaying = undoState.keepPlaying;
+        undoState = null;
+        hideOverlay();
+        render({fresh:true});
+        saveGame();
+        setLive('已撤销一步。');
+      }
+
+      function tileClass(v){
+        if(v<=0) return '';
+        if(v===2) return 't2';
+        if(v===4) return 't4';
+        if(v===8) return 't8';
+        if(v===16) return 't16';
+        if(v===32) return 't32';
+        if(v===64) return 't64';
+        if(v===128) return 't128';
+        if(v===256) return 't256';
+        if(v===512) return 't512';
+        if(v===1024) return 't1024';
+        if(v===2048) return 't2048';
+        if(v===4096) return 't4096';
+        return 't8192';
+      }
+
+      function fontSizeFor(v){
+        const len = String(v).length;
+        if(len<=2) return 34;
+        if(len===3) return 30;
+        if(len===4) return 24;
+        return 20;
+      }
+
+      function posToTransform(r,c){
+        // translate based on CSS variables; we compute pixel offsets using computed values
+        // Use CSS calc with vars so it stays responsive.
+        return `translate(calc(${c} * (var(--cell) + var(--gap))), calc(${r} * (var(--cell) + var(--gap))))`;
+      }
+
+      function render({mergedCells=null, fresh=false}={}){
+        elScore.textContent = String(score);
+        elBest.textContent = String(best);
+
+        const token = ++animToken;
+
+        // Build a key map of previous rendered tiles for stable DOM
+        const prev = new Map();
+        for(const node of Array.from(elTiles.children)){
+          const k = node.getAttribute('data-k');
+          if(k) prev.set(k, node);
+        }
+
+        const nextKeys = new Set();
+
+        // Clear tiles container but try to reuse nodes: easiest is rebuild with reuse
+        // Remove nodes not reused later
+
+        // We'll place multiple tiles with same value; key by r,c only.
+        // That is enough for static rendering; animations are simple.
+        const desired = [];
+        for(let r=0;r<SIZE;r++){
+          for(let c=0;c<SIZE;c++){
+            const v = board[r][c];
+            if(v===0) continue;
+            const k = r + ':' + c;
+            desired.push({r,c,v,k});
+            nextKeys.add(k);
+          }
+        }
+
+        // Remove stale
+        for(const [k,node] of prev.entries()){
+          if(!nextKeys.has(k)) node.remove();
+        }
+
+        // Create/update desired
+        for(const t of desired){
+          let node = prev.get(t.k);
+          const isNew = !node;
+          if(!node){
+            node = document.createElement('div');
+            node.className = 'tile';
+            node.setAttribute('data-k', t.k);
+            node.innerHTML = '<span class="num"></span>';
+            elTiles.appendChild(node);
+          }
+
+          node.setAttribute('data-v', String(t.v));
+          node.classList.remove('t2','t4','t8','t16','t32','t64','t128','t256','t512','t1024','t2048','t4096','t8192');
+          node.classList.add(tileClass(t.v));
+
+          const num = node.querySelector('.num');
+          num.textContent = String(t.v);
+          num.style.fontSize = fontSizeFor(t.v) + 'px';
+
+          const tr = posToTransform(t.r, t.c);
+          node.style.setProperty('--x', `calc(${t.c} * (var(--cell) + var(--gap)))`);
+          node.style.setProperty('--y', `calc(${t.r} * (var(--cell) + var(--gap)))`);
+          node.style.transform = tr;
+
+          node.classList.remove('appear','merge');
+          // Trigger animations
+          if(isNew){
+            node.classList.add('appear');
+          }else if(mergedCells && mergedCells.has(t.r+','+t.c)){
+            node.classList.add('merge');
+          }
+        }
+
+        // If overlay state
+        if((won && !keepPlaying) || over){
+          // keep overlay as set by move/newGame
+        }else if(fresh){
+          hideOverlay();
+        }
+
+        // Ensure we didn't race
+        if(token !== animToken) return;
+      }
+
+      function onKeydown(e){
+        const key = e.key;
+        let dir = null;
+        if(key === 'ArrowLeft' || key === 'a' || key === 'A') dir = 'left';
+        else if(key === 'ArrowRight' || key === 'd' || key === 'D') dir = 'right';
+        else if(key === 'ArrowUp' || key === 'w' || key === 'W') dir = 'up';
+        else if(key === 'ArrowDown' || key === 's' || key === 'S') dir = 'down';
+        else if(key === 'Escape'){
+          if(elOverlay.classList.contains('show')) hideOverlay();
+          return;
+        }
+        if(!dir) return;
+        e.preventDefault();
+        const ok = move(dir);
+        if(!ok) {
+          if(!lastMoveHadEffect) toast('无法移动');
+        }
+      }
+
+      // Touch swipe
+      let touchStart = null;
+      function onPointerDown(e){
+        // Only primary pointers
+        if(e.pointerType === 'mouse' && e.button !== 0) return;
+        touchStart = { x: e.clientX, y: e.clientY, t: performance.now() };
+      }
+      function onPointerUp(e){
+        if(!touchStart) return;
+        const dx = e.clientX - touchStart.x;
+        const dy = e.clientY - touchStart.y;
+        const adx = Math.abs(dx);
+        const ady = Math.abs(dy);
+        const dt = performance.now() - touchStart.t;
+        touchStart = null;
+
+        // Require intentional swipe
+        const minDist = 22;
+        if(Math.max(adx, ady) < minDist) return;
+
+        // Decide direction
+        let dir;
+        if(adx > ady){
+          dir = dx > 0 ? 'right' : 'left';
+        }else{
+          dir = dy > 0 ? 'down' : 'up';
+        }
+
+        // Avoid page scroll after gesture
+        e.preventDefault?.();
+        const ok = move(dir);
+        if(!ok) toast('无法移动');
+      }
+
+      // Buttons
+      elNewGame.addEventListener('click', () => { clearSavedGame(); newGame(); });
+      elTryAgain.addEventListener('click', () => { clearSavedGame(); newGame(); });
+      elKeepGoing.addEventListener('click', () => {
+        keepPlaying = true;
+        hideOverlay();
+        saveGame();
+        setLive('继续挑战。');
+      });
+      elUndo.addEventListener('click', undo);
+
+      // Input listeners
+      window.addEventListener('keydown', onKeydown, {passive:false});
+
+      // Use pointer events for both touch and mouse; allow swipe on board only
+      elBoardWrap.addEventListener('pointerdown', onPointerDown, {passive:true});
+      elBoardWrap.addEventListener('pointerup', onPointerUp, {passive:false});
+      elBoardWrap.addEventListener('pointercancel', () => { touchStart=null; }, {passive:true});
+
+      // Prevent double-tap zoom on iOS Safari when tapping the board
+      elBoardWrap.addEventListener('touchend', (e) => {
+        // If it's a quick tap, prevent accidental zoom; swipe handled via pointer events.
+        const now = Date.now();
+        if(elBoardWrap._lastTouchEnd && (now - elBoardWrap._lastTouchEnd) < 350){
+          e.preventDefault();
+        }
+        elBoardWrap._lastTouchEnd = now;
+      }, {passive:false});
+
+      // Initialize
+      (function init(){
+        elBest.textContent = String(best);
+        const saved = loadSavedGame();
+        if(saved){
+          board = saved.board;
+          score = saved.score;
+          won = !!saved.won;
+          over = !!saved.over;
+          keepPlaying = !!saved.keepPlaying;
+          render({fresh:true});
+          if((won && !keepPlaying)) showOverlay('win');
+          else if(over) showOverlay('lose');
+          setLive('已恢复上次进度。');
+        }else{
+          newGame({persist:true});
+        }
+      })();
+
+      // Expose minimal for debugging (optional)
+      window.__g2048 = { move, newGame, undo, getState:()=>({board:cloneBoard(board),score,best,won,over,keepPlaying}) };
+    })();
+  </script>
+</body>
+</html>

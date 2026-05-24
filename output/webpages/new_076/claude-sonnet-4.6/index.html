@@ -1,0 +1,1829 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SQL 查询分析工具</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.css" />
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/sql/sql.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/edit/matchbrackets.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/edit/closebrackets.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/hint/show-hint.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/hint/sql-hint.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/hint/show-hint.css" />
+  <style>
+    :root {
+      --bg: #0f1117;
+      --bg2: #1a1d27;
+      --bg3: #22263a;
+      --bg4: #2a2f47;
+      --border: #2e3354;
+      --accent: #5c6bc0;
+      --accent2: #7986cb;
+      --accent3: #3f51b5;
+      --green: #26a69a;
+      --red: #ef5350;
+      --yellow: #ffa726;
+      --purple: #ab47bc;
+      --text: #e8eaf6;
+      --text2: #9fa8da;
+      --text3: #6673a0;
+      --radius: 8px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      font-size: 13px;
+    }
+
+    /* ── Top Bar ── */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 20px;
+      height: 52px;
+      background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .topbar .logo {
+      display: flex; align-items: center; gap: 8px;
+      font-weight: 700; font-size: 16px; color: var(--accent2);
+    }
+    .topbar .logo svg { width: 24px; height: 24px; }
+    .topbar-center { flex: 1; display: flex; justify-content: center; }
+    .tab-group {
+      display: flex; gap: 2px;
+      background: var(--bg3);
+      border-radius: var(--radius);
+      padding: 3px;
+    }
+    .tab-group button {
+      padding: 5px 16px;
+      border: none; border-radius: 6px;
+      background: transparent;
+      color: var(--text3); cursor: pointer;
+      font-size: 12px; font-weight: 500;
+      transition: all .15s;
+    }
+    .tab-group button.active {
+      background: var(--accent); color: #fff;
+    }
+    .tab-group button:not(.active):hover {
+      background: var(--bg4); color: var(--text);
+    }
+    .topbar-right { display: flex; align-items: center; gap: 8px; }
+    .badge {
+      background: var(--bg3); border: 1px solid var(--border);
+      border-radius: 20px; padding: 3px 10px;
+      font-size: 11px; color: var(--text2);
+    }
+    .badge span { color: var(--green); font-weight: 600; }
+
+    /* ── Layout ── */
+    .main {
+      flex: 1; display: flex; overflow: hidden;
+    }
+
+    /* ── Left Sidebar (Templates) ── */
+    .sidebar {
+      width: 240px; flex-shrink: 0;
+      background: var(--bg2);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    .sidebar-header {
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .sidebar-header h3 {
+      font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: .8px;
+      color: var(--text3);
+    }
+    .icon-btn {
+      width: 26px; height: 26px;
+      border: none; border-radius: 5px;
+      background: var(--bg3); color: var(--text2);
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      transition: all .15s; font-size: 16px; line-height: 1;
+    }
+    .icon-btn:hover { background: var(--accent); color: #fff; }
+    .sidebar-search {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sidebar-search input {
+      width: 100%; padding: 5px 8px;
+      background: var(--bg3); border: 1px solid var(--border);
+      border-radius: 5px; color: var(--text); font-size: 12px;
+      outline: none; transition: border-color .15s;
+    }
+    .sidebar-search input:focus { border-color: var(--accent); }
+    .sidebar-search input::placeholder { color: var(--text3); }
+
+    .template-list { overflow-y: auto; flex: 1; padding: 6px 0; }
+    .template-group { margin-bottom: 2px; }
+    .template-group-header {
+      display: flex; align-items: center; gap: 6px;
+      padding: 5px 14px; cursor: pointer;
+      color: var(--text3); font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: .6px;
+      transition: color .15s;
+    }
+    .template-group-header:hover { color: var(--text2); }
+    .template-group-header .arrow {
+      font-size: 8px; transition: transform .2s;
+    }
+    .template-group-header.open .arrow { transform: rotate(90deg); }
+    .template-group-items { display: none; }
+    .template-group-items.open { display: block; }
+    .template-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 7px 14px 7px 26px; cursor: pointer;
+      border-left: 2px solid transparent;
+      transition: all .15s; position: relative;
+    }
+    .template-item:hover { background: var(--bg3); }
+    .template-item.active {
+      background: rgba(92,107,192,.15);
+      border-left-color: var(--accent);
+      color: var(--accent2);
+    }
+    .template-item .t-icon { font-size: 13px; flex-shrink: 0; }
+    .template-item .t-name {
+      flex: 1; font-size: 12px; color: var(--text2);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .template-item.active .t-name { color: var(--accent2); }
+    .template-item .t-tag {
+      font-size: 9px; padding: 1px 5px;
+      border-radius: 3px; font-weight: 600;
+      flex-shrink: 0;
+    }
+    .tag-select { background: rgba(38,166,154,.2); color: var(--green); }
+    .tag-insert { background: rgba(171,71,188,.2); color: var(--purple); }
+    .tag-update { background: rgba(255,167,38,.2); color: var(--yellow); }
+    .tag-delete { background: rgba(239,83,80,.2); color: var(--red); }
+
+    .sidebar-footer {
+      padding: 10px 14px;
+      border-top: 1px solid var(--border);
+      font-size: 11px; color: var(--text3);
+    }
+
+    /* ── Center Panel ── */
+    .center {
+      flex: 1; display: flex; flex-direction: column;
+      overflow: hidden; min-width: 0;
+    }
+
+    .editor-area {
+      display: flex; flex-direction: column;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .editor-toolbar {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 14px;
+      background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+    }
+    .btn {
+      padding: 5px 12px; border: none; border-radius: 5px;
+      font-size: 12px; font-weight: 500; cursor: pointer;
+      transition: all .15s; display: flex; align-items: center; gap: 5px;
+    }
+    .btn-primary {
+      background: var(--accent); color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent2); }
+    .btn-primary:active { transform: scale(.97); }
+    .btn-secondary {
+      background: var(--bg3); color: var(--text2);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { background: var(--bg4); color: var(--text); }
+    .btn-danger { background: rgba(239,83,80,.15); color: var(--red); }
+    .btn-danger:hover { background: rgba(239,83,80,.3); }
+    .divider { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+    .editor-meta {
+      margin-left: auto; display: flex; align-items: center; gap: 10px;
+      font-size: 11px; color: var(--text3);
+    }
+    .status-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      display: inline-block; margin-right: 4px;
+    }
+    .status-dot.ok { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    .status-dot.err { background: var(--red); box-shadow: 0 0 6px var(--red); }
+    .status-dot.idle { background: var(--text3); }
+    .status-dot.running {
+      background: var(--yellow);
+      animation: pulse 1s infinite;
+    }
+    @keyframes pulse {
+      0%,100% { opacity: 1; } 50% { opacity: .3; }
+    }
+
+    .editor-wrapper {
+      position: relative; background: var(--bg2);
+    }
+    .CodeMirror {
+      height: 180px;
+      background: var(--bg2) !important;
+      color: var(--text) !important;
+      font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+      font-size: 13px;
+      line-height: 1.6;
+      border: none;
+    }
+    .CodeMirror-scroll { padding-bottom: 0; }
+    .CodeMirror-gutters { background: var(--bg2) !important; border-right: 1px solid var(--border) !important; }
+    .CodeMirror-linenumber { color: var(--text3) !important; padding: 0 8px !important; }
+    .CodeMirror-cursor { border-left: 2px solid var(--accent2) !important; }
+    .CodeMirror-selected { background: rgba(92,107,192,.25) !important; }
+    .cm-s-default .cm-keyword { color: #7986cb !important; font-weight: 600; }
+    .cm-s-default .cm-string { color: #80cbc4 !important; }
+    .cm-s-default .cm-number { color: #ffcc02 !important; }
+    .cm-s-default .cm-comment { color: #546e7a !important; font-style: italic; }
+    .cm-s-default .cm-def { color: #ef9a9a !important; }
+    .cm-s-default .cm-variable { color: #e8eaf6 !important; }
+    .cm-s-default .cm-operator { color: #90caf9 !important; }
+    .CodeMirror-matchingbracket { color: #ffd54f !important; background: rgba(255,213,79,.1); }
+
+    /* ── Result Panel ── */
+    .result-panel {
+      flex: 1; display: flex; flex-direction: column; overflow: hidden;
+      background: var(--bg);
+    }
+    .result-toolbar {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 14px;
+      background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .result-toolbar .view-tabs {
+      display: flex; gap: 2px;
+      background: var(--bg3); border-radius: 5px; padding: 2px;
+    }
+    .result-toolbar .view-tabs button {
+      padding: 4px 10px; border: none; border-radius: 4px;
+      background: transparent; color: var(--text3);
+      cursor: pointer; font-size: 11px; font-weight: 500;
+      transition: all .15s;
+    }
+    .result-toolbar .view-tabs button.active {
+      background: var(--accent); color: #fff;
+    }
+    .result-toolbar .view-tabs button:not(.active):hover {
+      background: var(--bg4); color: var(--text);
+    }
+    .result-info {
+      margin-left: auto; display: flex; align-items: center; gap: 10px;
+      font-size: 11px; color: var(--text3);
+    }
+    .result-info strong { color: var(--accent2); }
+    .filter-input {
+      padding: 4px 8px;
+      background: var(--bg3); border: 1px solid var(--border);
+      border-radius: 5px; color: var(--text); font-size: 11px; outline: none;
+      width: 160px; transition: border-color .15s;
+    }
+    .filter-input:focus { border-color: var(--accent); }
+    .filter-input::placeholder { color: var(--text3); }
+
+    .view-content { flex: 1; overflow: hidden; position: relative; }
+
+    /* ── Table View ── */
+    .table-view {
+      overflow: auto; height: 100%;
+    }
+    .result-table {
+      width: 100%; border-collapse: collapse;
+      font-size: 12px;
+    }
+    .result-table thead {
+      position: sticky; top: 0; z-index: 10;
+    }
+    .result-table th {
+      background: var(--bg2);
+      padding: 9px 12px;
+      text-align: left; font-weight: 600;
+      color: var(--text2); border-bottom: 2px solid var(--border);
+      white-space: nowrap; user-select: none;
+      cursor: pointer; transition: color .15s;
+    }
+    .result-table th:hover { color: var(--accent2); }
+    .result-table th .sort-icon { font-size: 10px; margin-left: 4px; opacity: .5; }
+    .result-table th.sort-asc .sort-icon::after { content: '▲'; opacity: 1; color: var(--accent2); }
+    .result-table th.sort-desc .sort-icon::after { content: '▼'; opacity: 1; color: var(--accent2); }
+    .result-table th:not(.sort-asc):not(.sort-desc) .sort-icon::after { content: '⇅'; }
+    .result-table td {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text); vertical-align: middle;
+    }
+    .result-table tr:hover td { background: rgba(255,255,255,.03); }
+    .result-table tr:last-child td { border-bottom: none; }
+    .cell-null { color: var(--text3); font-style: italic; }
+    .cell-number { color: #90caf9; font-variant-numeric: tabular-nums; }
+    .cell-bool-true { color: var(--green); }
+    .cell-bool-false { color: var(--red); }
+    .cell-date { color: #ce93d8; }
+    .row-even td { background: rgba(255,255,255,.015); }
+    .row-selected td { background: rgba(92,107,192,.15) !important; }
+
+    /* ── Chart View ── */
+    .chart-view {
+      height: 100%; display: none;
+      flex-direction: column; overflow: hidden;
+    }
+    .chart-view.active { display: flex; }
+    .chart-controls {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+      padding: 10px 14px;
+      background: var(--bg2); border-bottom: 1px solid var(--border);
+    }
+    .chart-controls label {
+      font-size: 11px; color: var(--text3); margin-right: 4px;
+    }
+    .chart-controls select {
+      padding: 4px 8px;
+      background: var(--bg3); border: 1px solid var(--border);
+      border-radius: 5px; color: var(--text); font-size: 11px; outline: none;
+      cursor: pointer;
+    }
+    .chart-type-picker { display: flex; gap: 4px; }
+    .chart-type-btn {
+      width: 32px; height: 28px;
+      border: 1px solid var(--border); border-radius: 5px;
+      background: var(--bg3); color: var(--text2);
+      cursor: pointer; font-size: 14px; display: flex;
+      align-items: center; justify-content: center;
+      transition: all .15s;
+    }
+    .chart-type-btn:hover { background: var(--bg4); color: var(--text); }
+    .chart-type-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .chart-canvas-wrap {
+      flex: 1; position: relative; padding: 16px;
+    }
+
+    /* ── JSON View ── */
+    .json-view {
+      height: 100%; overflow: auto; display: none; padding: 14px;
+    }
+    .json-view.active { display: block; }
+    .json-view pre {
+      font-family: 'JetBrains Mono', monospace; font-size: 12px;
+      line-height: 1.7; color: var(--text2);
+      white-space: pre-wrap; word-break: break-all;
+    }
+
+    /* ── Stats View ── */
+    .stats-view {
+      height: 100%; overflow: auto; display: none; padding: 14px;
+    }
+    .stats-view.active { display: flex; flex-direction: column; gap: 12px; }
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px;
+    }
+    .stat-card {
+      background: var(--bg2); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 12px 14px;
+    }
+    .stat-card .sc-label {
+      font-size: 10px; font-weight: 600; text-transform: uppercase;
+      letter-spacing: .6px; color: var(--text3); margin-bottom: 4px;
+    }
+    .stat-card .sc-value {
+      font-size: 20px; font-weight: 700; color: var(--accent2);
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-card .sc-sub { font-size: 11px; color: var(--text3); margin-top: 2px; }
+    .col-stats-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .col-stats-table th {
+      background: var(--bg2); padding: 7px 10px;
+      text-align: left; font-weight: 600; color: var(--text3);
+      border-bottom: 1px solid var(--border); font-size: 11px;
+    }
+    .col-stats-table td {
+      padding: 7px 10px; border-bottom: 1px solid var(--border);
+      color: var(--text); vertical-align: middle;
+    }
+    .col-stats-table tr:last-child td { border-bottom: none; }
+    .mini-bar {
+      height: 5px; border-radius: 3px;
+      background: var(--accent); margin-top: 3px;
+      transition: width .3s;
+    }
+
+    /* ── Right Sidebar (Schema) ── */
+    .right-sidebar {
+      width: 200px; flex-shrink: 0;
+      background: var(--bg2);
+      border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .schema-header {
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .schema-header h3 {
+      font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: .8px; color: var(--text3);
+    }
+    .schema-list { overflow-y: auto; flex: 1; padding: 6px 0; }
+    .schema-table {
+      margin-bottom: 2px;
+    }
+    .schema-table-header {
+      display: flex; align-items: center; gap: 6px;
+      padding: 5px 12px; cursor: pointer;
+      transition: background .15s;
+    }
+    .schema-table-header:hover { background: var(--bg3); }
+    .schema-table-header .tbl-icon { font-size: 12px; color: var(--yellow); }
+    .schema-table-header .tbl-name {
+      font-size: 12px; font-weight: 500; color: var(--text2); flex: 1;
+    }
+    .schema-table-header .tbl-count {
+      font-size: 10px; color: var(--text3);
+    }
+    .schema-cols { display: none; }
+    .schema-cols.open { display: block; }
+    .schema-col {
+      display: flex; align-items: center; gap: 6px;
+      padding: 4px 12px 4px 28px;
+      font-size: 11px;
+    }
+    .schema-col .col-name { color: var(--text2); flex: 1; }
+    .schema-col .col-type {
+      font-size: 9px; padding: 1px 4px;
+      border-radius: 3px; font-weight: 600;
+      background: var(--bg3); color: var(--text3);
+    }
+    .type-int { background: rgba(144,202,249,.15) !important; color: #90caf9 !important; }
+    .type-str { background: rgba(128,203,196,.15) !important; color: #80cbc4 !important; }
+    .type-date { background: rgba(206,147,216,.15) !important; color: #ce93d8 !important; }
+    .type-float { background: rgba(255,167,38,.15) !important; color: var(--yellow) !important; }
+    .type-bool { background: rgba(38,166,154,.15) !important; color: var(--green) !important; }
+
+    /* ── Notification ── */
+    .notification {
+      position: fixed; top: 60px; right: 16px; z-index: 9999;
+      padding: 10px 16px; border-radius: var(--radius);
+      font-size: 12px; font-weight: 500; pointer-events: none;
+      animation: slideIn .2s ease;
+      max-width: 320px;
+    }
+    @keyframes slideIn {
+      from { transform: translateX(20px); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    .notification.success { background: rgba(38,166,154,.9); color: #fff; }
+    .notification.error { background: rgba(239,83,80,.9); color: #fff; }
+    .notification.info { background: rgba(92,107,192,.9); color: #fff; }
+
+    /* ── Empty / Loading ── */
+    .empty-state {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      height: 100%; gap: 10px; color: var(--text3);
+    }
+    .empty-state .em-icon { font-size: 36px; opacity: .4; }
+    .empty-state p { font-size: 13px; }
+    .empty-state small { font-size: 11px; opacity: .7; }
+
+    .progress-bar {
+      height: 3px; background: var(--border);
+      position: absolute; top: 0; left: 0; right: 0;
+    }
+    .progress-bar-fill {
+      height: 100%; background: var(--accent);
+      transition: width .3s ease;
+      border-radius: 0 3px 3px 0;
+    }
+
+    /* ── Modal ── */
+    .modal-overlay {
+      position: fixed; inset: 0; z-index: 1000;
+      background: rgba(0,0,0,.6); display: none;
+      align-items: center; justify-content: center;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: var(--bg2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 20px;
+      width: 440px; max-width: 95vw;
+      animation: modalIn .2s ease;
+    }
+    @keyframes modalIn {
+      from { transform: scale(.95); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    .modal h2 { font-size: 15px; font-weight: 700; margin-bottom: 14px; color: var(--text); }
+    .form-row { margin-bottom: 12px; }
+    .form-row label { display: block; font-size: 11px; color: var(--text3); margin-bottom: 4px; }
+    .form-row input, .form-row select, .form-row textarea {
+      width: 100%; padding: 7px 10px;
+      background: var(--bg3); border: 1px solid var(--border);
+      border-radius: 5px; color: var(--text); font-size: 12px; outline: none;
+      transition: border-color .15s; resize: vertical;
+    }
+    .form-row input:focus, .form-row select:focus, .form-row textarea:focus { border-color: var(--accent); }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--bg4); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--text3); }
+
+    .hidden { display: none !important; }
+
+    /* Pagination */
+    .pagination {
+      display: flex; align-items: center; gap: 6px;
+      padding: 8px 14px;
+      background: var(--bg2);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .pagination .page-info { flex: 1; font-size: 11px; color: var(--text3); }
+    .pagination .page-info strong { color: var(--text2); }
+    .page-btn {
+      padding: 3px 9px; border-radius: 4px;
+      background: var(--bg3); border: 1px solid var(--border);
+      color: var(--text2); font-size: 11px; cursor: pointer;
+      transition: all .15s;
+    }
+    .page-btn:hover { background: var(--bg4); }
+    .page-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .page-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+    select option { background: var(--bg2); }
+  </style>
+</head>
+<body>
+
+<!-- Top Bar -->
+<header class="topbar">
+  <div class="logo">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <rect x="3" y="3" width="18" height="18" rx="2"/>
+      <path d="M3 9h18M3 15h18M9 9v9"/>
+    </svg>
+    SQL 分析工具
+  </div>
+  <div class="topbar-center">
+    <div class="tab-group" id="mainTabs">
+      <button class="active" data-tab="query">查询编辑器</button>
+      <button data-tab="history">历史记录</button>
+      <button data-tab="export">导出中心</button>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <div class="badge">数据库: <span>demo_db</span></div>
+    <div class="badge"><span id="connStatus">● 已连接</span></div>
+  </div>
+</header>
+
+<!-- Main Layout -->
+<div class="main" id="mainContent">
+
+  <!-- Left Sidebar: Templates -->
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <h3>查询模板</h3>
+      <button class="icon-btn" title="新建模板" id="newTemplateBtn">+</button>
+    </div>
+    <div class="sidebar-search">
+      <input type="text" placeholder="搜索模板…" id="templateSearch" />
+    </div>
+    <div class="template-list" id="templateList"></div>
+    <div class="sidebar-footer">
+      <span id="templateCount">0 个模板</span>
+    </div>
+  </aside>
+
+  <!-- Center: Editor + Results -->
+  <section class="center">
+    <!-- Editor -->
+    <div class="editor-area">
+      <div class="editor-toolbar">
+        <button class="btn btn-primary" id="runBtn">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+            <polygon points="2,1 10,6 2,11"/>
+          </svg>
+          执行查询
+        </button>
+        <button class="btn btn-secondary" id="formatBtn">格式化</button>
+        <button class="btn btn-secondary" id="saveTemplateBtn">保存为模板</button>
+        <div class="divider"></div>
+        <button class="btn btn-danger" id="clearBtn">清空</button>
+        <div class="editor-meta">
+          <span><span class="status-dot idle" id="execDot"></span><span id="execStatus">就绪</span></span>
+          <span id="execTime"></span>
+          <span id="lineCol">行 1, 列 1</span>
+        </div>
+      </div>
+      <div class="editor-wrapper">
+        <textarea id="sqlEditor"></textarea>
+      </div>
+    </div>
+
+    <!-- Results -->
+    <div class="result-panel">
+      <div class="result-toolbar">
+        <div class="view-tabs" id="viewTabs">
+          <button class="active" data-view="table">表格</button>
+          <button data-view="chart">图表</button>
+          <button data-view="json">JSON</button>
+          <button data-view="stats">统计</button>
+        </div>
+        <input class="filter-input" type="text" placeholder="过滤行…" id="rowFilter" />
+        <div class="result-info">
+          <span>共 <strong id="rowCount">0</strong> 行</span>
+          <span id="colCount" style="color:var(--text3)">0 列</span>
+          <button class="btn btn-secondary" id="exportCsvBtn" style="padding:3px 9px;font-size:11px">导出 CSV</button>
+          <button class="btn btn-secondary" id="exportJsonBtn" style="padding:3px 9px;font-size:11px">导出 JSON</button>
+        </div>
+      </div>
+
+      <div class="view-content" id="viewContent">
+        <!-- progress -->
+        <div class="progress-bar"><div class="progress-bar-fill" id="progressFill" style="width:0%"></div></div>
+
+        <!-- Table View -->
+        <div class="table-view" id="tableView">
+          <div class="empty-state" id="emptyState">
+            <div class="em-icon">⬡</div>
+            <p>执行查询以查看结果</p>
+            <small>支持 SELECT / INSERT / UPDATE 等语句</small>
+          </div>
+          <table class="result-table hidden" id="resultTable">
+            <thead id="tableHead"></thead>
+            <tbody id="tableBody"></tbody>
+          </table>
+        </div>
+
+        <!-- Chart View -->
+        <div class="chart-view" id="chartView">
+          <div class="chart-controls" id="chartControls">
+            <div class="chart-type-picker">
+              <button class="chart-type-btn active" data-type="bar" title="柱状图">▬</button>
+              <button class="chart-type-btn" data-type="line" title="折线图">╱</button>
+              <button class="chart-type-btn" data-type="pie" title="饼图">◔</button>
+              <button class="chart-type-btn" data-type="doughnut" title="环形图">◎</button>
+              <button class="chart-type-btn" data-type="scatter" title="散点图">⁘</button>
+            </div>
+            <span>
+              <label>X 轴:</label>
+              <select id="chartX"></select>
+            </span>
+            <span>
+              <label>Y 轴:</label>
+              <select id="chartY"></select>
+            </span>
+            <span>
+              <label>聚合:</label>
+              <select id="chartAgg">
+                <option value="none">原始值</option>
+                <option value="sum">求和</option>
+                <option value="avg">平均值</option>
+                <option value="count">计数</option>
+                <option value="max">最大值</option>
+                <option value="min">最小值</option>
+              </select>
+            </span>
+          </div>
+          <div class="chart-canvas-wrap">
+            <canvas id="resultChart"></canvas>
+          </div>
+        </div>
+
+        <!-- JSON View -->
+        <div class="json-view" id="jsonView">
+          <pre id="jsonContent">// 执行查询以查看 JSON 数据</pre>
+        </div>
+
+        <!-- Stats View -->
+        <div class="stats-view" id="statsView">
+          <div class="stats-grid" id="statsGrid"></div>
+          <table class="col-stats-table" id="colStatsTable">
+            <thead>
+              <tr>
+                <th>列名</th><th>类型</th><th>非空</th><th>唯一值</th><th>最小</th><th>最大</th><th>占比</th>
+              </tr>
+            </thead>
+            <tbody id="colStatsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Pagination -->
+      <div class="pagination" id="paginationBar">
+        <span class="page-info" id="pageInfo">无数据</span>
+        <button class="page-btn" id="prevPage" disabled>‹</button>
+        <div id="pageNumbers" style="display:flex;gap:4px"></div>
+        <button class="page-btn" id="nextPage" disabled>›</button>
+        <select id="pageSizeSelect" style="padding:3px 6px;background:var(--bg3);border:1px solid var(--border);border-radius:4px;color:var(--text2);font-size:11px;outline:none">
+          <option value="25">25/页</option>
+          <option value="50">50/页</option>
+          <option value="100">100/页</option>
+          <option value="200">200/页</option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <!-- Right Sidebar: Schema -->
+  <aside class="right-sidebar">
+    <div class="schema-header">
+      <h3>数据表结构</h3>
+    </div>
+    <div class="schema-list" id="schemaList"></div>
+  </aside>
+</div>
+
+<!-- New Template Modal -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <h2>💾 保存查询模板</h2>
+    <div class="form-row">
+      <label>模板名称</label>
+      <input type="text" id="tmplName" placeholder="例: 月度销售汇总" />
+    </div>
+    <div class="form-row">
+      <label>分组</label>
+      <select id="tmplGroup">
+        <option value="分析查询">分析查询</option>
+        <option value="业务报表">业务报表</option>
+        <option value="数据清洗">数据清洗</option>
+        <option value="系统监控">系统监控</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <label>类型标签</label>
+      <select id="tmplType">
+        <option value="SELECT">SELECT</option>
+        <option value="INSERT">INSERT</option>
+        <option value="UPDATE">UPDATE</option>
+        <option value="DELETE">DELETE</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <label>SQL 预览</label>
+      <textarea id="tmplSQL" rows="4" readonly style="opacity:.7;resize:none"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="modalCancel">取消</button>
+      <button class="btn btn-primary" id="modalSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════
+   MOCK DATA & DB SCHEMA
+══════════════════════════════════════════════════ */
+const SCHEMA = [
+  {
+    name: 'orders',
+    cols: [
+      { name: 'id', type: 'INT' },
+      { name: 'user_id', type: 'INT' },
+      { name: 'product', type: 'VARCHAR' },
+      { name: 'amount', type: 'FLOAT' },
+      { name: 'status', type: 'VARCHAR' },
+      { name: 'created_at', type: 'DATE' },
+    ]
+  },
+  {
+    name: 'users',
+    cols: [
+      { name: 'id', type: 'INT' },
+      { name: 'name', type: 'VARCHAR' },
+      { name: 'email', type: 'VARCHAR' },
+      { name: 'age', type: 'INT' },
+      { name: 'region', type: 'VARCHAR' },
+      { name: 'active', type: 'BOOL' },
+      { name: 'joined_at', type: 'DATE' },
+    ]
+  },
+  {
+    name: 'products',
+    cols: [
+      { name: 'id', type: 'INT' },
+      { name: 'name', type: 'VARCHAR' },
+      { name: 'category', type: 'VARCHAR' },
+      { name: 'price', type: 'FLOAT' },
+      { name: 'stock', type: 'INT' },
+      { name: 'rating', type: 'FLOAT' },
+    ]
+  },
+  {
+    name: 'events',
+    cols: [
+      { name: 'id', type: 'INT' },
+      { name: 'user_id', type: 'INT' },
+      { name: 'event_type', type: 'VARCHAR' },
+      { name: 'page', type: 'VARCHAR' },
+      { name: 'duration', type: 'INT' },
+      { name: 'ts', type: 'DATE' },
+    ]
+  }
+];
+
+// Seeded random
+function mulberry32(a) {
+  return function() {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = t + Math.imul(t ^ (t >>> 7), 61 | t) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+}
+const rand = mulberry32(42);
+
+function pick(arr) { return arr[Math.floor(rand() * arr.length)]; }
+function ri(min, max) { return Math.floor(rand() * (max - min + 1)) + min; }
+function rf(min, max, d=2) { return parseFloat((rand() * (max - min) + min).toFixed(d)); }
+
+const PRODUCTS = ['Laptop Pro', 'Wireless Mouse', 'Keyboard Ultra', 'Monitor 4K', 'Headset X1', 'SSD 1TB', 'Webcam HD', 'USB Hub', 'Speaker Mini', 'Desk Lamp'];
+const CATEGORIES = ['Electronics', 'Accessories', 'Storage', 'Audio', 'Lighting'];
+const REGIONS = ['华东', '华南', '华北', '西南', '西北', '东北'];
+const NAMES = ['张伟','王芳','李娜','刘洋','陈静','杨帆','赵磊','周婷','吴浩','徐丽'];
+const STATUSES = ['completed', 'pending', 'cancelled', 'refunded'];
+const EVENTS = ['click', 'view', 'scroll', 'purchase', 'search', 'logout'];
+const PAGES = ['/home', '/products', '/cart', '/checkout', '/profile', '/search'];
+
+function genDate(daysAgo) {
+  const d = new Date(Date.now() - daysAgo * 86400000);
+  return d.toISOString().split('T')[0];
+}
+
+function generateMockData(sql) {
+  const up = sql.trim().toUpperCase();
+
+  // DML non-select
+  if (!up.startsWith('SELECT') && !up.startsWith('WITH')) {
+    const affected = ri(1, 50);
+    return { type: 'dml', message: `查询成功执行。影响了 ${affected} 行。`, affected };
+  }
+
+  let table = 'orders';
+  const fromMatch = up.match(/FROM\s+(\w+)/);
+  if (fromMatch) table = fromMatch[1].toLowerCase();
+
+  let limit = 80;
+  const limitMatch = up.match(/LIMIT\s+(\d+)/);
+  if (limitMatch) limit = Math.min(parseInt(limitMatch[1]), 200);
+
+  if (table === 'users') {
+    const rows = [];
+    for (let i = 1; i <= limit; i++) {
+      rows.push({
+        id: i,
+        name: pick(NAMES) + ri(1,99),
+        email: `user${i}@example.com`,
+        age: ri(18, 65),
+        region: pick(REGIONS),
+        active: rand() > 0.25,
+        joined_at: genDate(ri(10, 730)),
+      });
+    }
+    return { type: 'select', columns: ['id','name','email','age','region','active','joined_at'], rows };
+  }
+
+  if (table === 'products') {
+    const rows = [];
+    for (let i = 1; i <= Math.min(limit, PRODUCTS.length * 3); i++) {
+      rows.push({
+        id: i,
+        name: pick(PRODUCTS),
+        category: pick(CATEGORIES),
+        price: rf(9.99, 2499.99),
+        stock: ri(0, 500),
+        rating: rf(1.0, 5.0, 1),
+      });
+    }
+    return { type: 'select', columns: ['id','name','category','price','stock','rating'], rows };
+  }
+
+  if (table === 'events') {
+    const rows = [];
+    for (let i = 1; i <= limit; i++) {
+      rows.push({
+        id: i,
+        user_id: ri(1, 100),
+        event_type: pick(EVENTS),
+        page: pick(PAGES),
+        duration: ri(1, 600),
+        ts: genDate(ri(0, 30)),
+      });
+    }
+    return { type: 'select', columns: ['id','user_id','event_type','page','duration','ts'], rows };
+  }
+
+  // Default: orders
+  const rows = [];
+  for (let i = 1; i <= limit; i++) {
+    rows.push({
+      id: i,
+      user_id: ri(1, 100),
+      product: pick(PRODUCTS),
+      amount: rf(9.99, 999.99),
+      status: pick(STATUSES),
+      created_at: genDate(ri(0, 90)),
+    });
+  }
+  return { type: 'select', columns: ['id','user_id','product','amount','status','created_at'], rows };
+}
+
+/* ═══════════════════════════════════════════════════
+   TEMPLATES DATA
+══════════════════════════════════════════════════ */
+let templates = [
+  { id: 1, group: '分析查询', name: '全部订单', type: 'SELECT', sql: 'SELECT *\nFROM orders\nLIMIT 50;' },
+  { id: 2, group: '分析查询', name: '月度销售汇总', type: 'SELECT', sql: `SELECT\n  DATE_FORMAT(created_at, '%Y-%m') AS month,\n  COUNT(*) AS order_count,\n  SUM(amount) AS total_sales,\n  AVG(amount) AS avg_order_value\nFROM orders\nWHERE status = 'completed'\nGROUP BY month\nORDER BY month DESC\nLIMIT 12;` },
+  { id: 3, group: '分析查询', name: '用户列表', type: 'SELECT', sql: 'SELECT id, name, email, region, active\nFROM users\nORDER BY id\nLIMIT 100;' },
+  { id: 4, group: '分析查询', name: '商品库存', type: 'SELECT', sql: 'SELECT id, name, category, price, stock, rating\nFROM products\nORDER BY stock ASC;' },
+  { id: 5, group: '业务报表', name: '区域销售分布', type: 'SELECT', sql: `SELECT\n  u.region,\n  COUNT(o.id) AS orders,\n  SUM(o.amount) AS revenue\nFROM orders o\nJOIN users u ON o.user_id = u.id\nGROUP BY u.region\nORDER BY revenue DESC;` },
+  { id: 6, group: '业务报表', name: '用户行为事件', type: 'SELECT', sql: 'SELECT *\nFROM events\nORDER BY ts DESC\nLIMIT 80;' },
+  { id: 7, group: '业务报表', name: '待处理订单', type: 'SELECT', sql: `SELECT id, user_id, product, amount, created_at\nFROM orders\nWHERE status = 'pending'\nORDER BY created_at ASC;` },
+  { id: 8, group: '数据清洗', name: '更新订单状态', type: 'UPDATE', sql: `UPDATE orders\nSET status = 'completed'\nWHERE status = 'pending'\n  AND created_at < DATE_SUB(NOW(), INTERVAL 7 DAY);` },
+  { id: 9, group: '数据清洗', name: '插入测试数据', type: 'INSERT', sql: `INSERT INTO orders (user_id, product, amount, status, created_at)\nVALUES\n  (1, 'Laptop Pro', 1299.00, 'pending', NOW()),\n  (2, 'Wireless Mouse', 29.99, 'completed', NOW());` },
+  { id: 10, group: '系统监控', name: '表行数统计', type: 'SELECT', sql: `SELECT 'orders' AS tbl, COUNT(*) AS cnt FROM orders\nUNION ALL\nSELECT 'users', COUNT(*) FROM users\nUNION ALL\nSELECT 'products', COUNT(*) FROM products\nUNION ALL\nSELECT 'events', COUNT(*) FROM events;` },
+];
+let nextTemplateId = 11;
+let activeTemplateId = null;
+
+/* ═══════════════════════════════════════════════════
+   STATE
+══════════════════════════════════════════════════ */
+let currentData = null;
+let filteredRows = [];
+let currentPage = 1;
+let pageSize = 25;
+let sortCol = null;
+let sortDir = 'asc';
+let currentView = 'table';
+let chartInstance = null;
+let currentChartType = 'bar';
+
+/* ═══════════════════════════════════════════════════
+   CODEMIRROR SETUP
+══════════════════════════════════════════════════ */
+const cm = CodeMirror.fromTextArea(document.getElementById('sqlEditor'), {
+  mode: 'text/x-sql',
+  theme: 'default',
+  lineNumbers: true,
+  matchBrackets: true,
+  autoCloseBrackets: true,
+  extraKeys: {
+    'Ctrl-Enter': runQuery,
+    'Cmd-Enter': runQuery,
+    'Ctrl-Space': 'autocomplete',
+  },
+  hintOptions: {
+    tables: Object.fromEntries(SCHEMA.map(t => [t.name, t.cols.map(c => c.name)])),
+  }
+});
+cm.setValue(templates[0].sql);
+cm.on('cursorActivity', () => {
+  const c = cm.getCursor();
+  document.getElementById('lineCol').textContent = `行 ${c.line + 1}, 列 ${c.ch + 1}`;
+});
+
+/* ═══════════════════════════════════════════════════
+   SCHEMA SIDEBAR
+══════════════════════════════════════════════════ */
+function renderSchema() {
+  const container = document.getElementById('schemaList');
+  container.innerHTML = '';
+  SCHEMA.forEach(tbl => {
+    const wrap = document.createElement('div');
+    wrap.className = 'schema-table';
+    const hdr = document.createElement('div');
+    hdr.className = 'schema-table-header';
+    hdr.innerHTML = `<span class="tbl-icon">⊞</span><span class="tbl-name">${tbl.name}</span><span class="tbl-count">${tbl.cols.length}</span>`;
+    const cols = document.createElement('div');
+    cols.className = 'schema-cols';
+    tbl.cols.forEach(col => {
+      const row = document.createElement('div');
+      row.className = 'schema-col';
+      const typeClass = {INT:'type-int',VARCHAR:'type-str',DATE:'type-date',FLOAT:'type-float',BOOL:'type-bool'}[col.type] || '';
+      row.innerHTML = `<span class="col-name">${col.name}</span><span class="col-type ${typeClass}">${col.type}</span>`;
+      cols.appendChild(row);
+    });
+    hdr.addEventListener('click', () => {
+      cols.classList.toggle('open');
+    });
+    // double-click inserts table name
+    hdr.addEventListener('dblclick', () => {
+      cm.replaceSelection(tbl.name);
+      cm.focus();
+    });
+    wrap.appendChild(hdr); wrap.appendChild(cols);
+    container.appendChild(wrap);
+  });
+}
+
+/* ═══════════════════════════════════════════════════
+   TEMPLATE SIDEBAR
+══════════════════════════════════════════════════ */
+function renderTemplates(filter = '') {
+  const container = document.getElementById('templateList');
+  container.innerHTML = '';
+  const groups = {};
+  templates.forEach(t => {
+    if (filter && !t.name.toLowerCase().includes(filter.toLowerCase())) return;
+    if (!groups[t.group]) groups[t.group] = [];
+    groups[t.group].push(t);
+  });
+
+  let total = 0;
+  Object.entries(groups).forEach(([grp, items]) => {
+    total += items.length;
+    const wrap = document.createElement('div');
+    wrap.className = 'template-group';
+    const hdr = document.createElement('div');
+    hdr.className = 'template-group-header open';
+    hdr.innerHTML = `<span class="arrow">▶</span>${grp} <span style="color:var(--text3);margin-left:auto">${items.length}</span>`;
+    const itemsDiv = document.createElement('div');
+    itemsDiv.className = 'template-group-items open';
+    hdr.addEventListener('click', () => {
+      hdr.classList.toggle('open');
+      itemsDiv.classList.toggle('open');
+    });
+    items.forEach(t => {
+      const item = document.createElement('div');
+      item.className = 'template-item' + (t.id === activeTemplateId ? ' active' : '');
+      const tagClass = { SELECT:'tag-select', INSERT:'tag-insert', UPDATE:'tag-update', DELETE:'tag-delete' }[t.type] || '';
+      item.innerHTML = `<span class="t-icon">◈</span><span class="t-name" title="${t.name}">${t.name}</span><span class="t-tag ${tagClass}">${t.type}</span>`;
+      item.addEventListener('click', () => {
+        activeTemplateId = t.id;
+        cm.setValue(t.sql);
+        cm.focus();
+        renderTemplates(document.getElementById('templateSearch').value);
+      });
+      itemsDiv.appendChild(item);
+    });
+    wrap.appendChild(hdr); wrap.appendChild(itemsDiv);
+    container.appendChild(wrap);
+  });
+  document.getElementById('templateCount').textContent = `${total} 个模板`;
+}
+
+document.getElementById('templateSearch').addEventListener('input', e => {
+  renderTemplates(e.target.value);
+});
+
+/* ═══════════════════════════════════════════════════
+   QUERY EXECUTION
+══════════════════════════════════════════════════ */
+function setStatus(state, msg, time = '') {
+  const dot = document.getElementById('execDot');
+  const status = document.getElementById('execStatus');
+  const execTime = document.getElementById('execTime');
+  dot.className = `status-dot ${state}`;
+  status.textContent = msg;
+  execTime.textContent = time;
+}
+
+function animateProgress(cb) {
+  const fill = document.getElementById('progressFill');
+  let w = 0;
+  fill.style.width = '0%';
+  const iv = setInterval(() => {
+    w = Math.min(w + Math.random() * 15, 85);
+    fill.style.width = w + '%';
+  }, 60);
+  return (done) => {
+    clearInterval(iv);
+    fill.style.width = '100%';
+    setTimeout(() => { fill.style.width = '0%'; if (done) done(); }, 300);
+  };
+}
+
+function runQuery() {
+  const sql = cm.getValue().trim();
+  if (!sql) { notify('请输入 SQL 语句', 'error'); return; }
+  setStatus('running', '执行中…');
+  document.getElementById('runBtn').disabled = true;
+  const done = animateProgress();
+  const start = Date.now();
+  setTimeout(() => {
+    const elapsed = Date.now() - start;
+    try {
+      const result = generateMockData(sql);
+      done(() => {
+        if (result.type === 'dml') {
+          setStatus('ok', '执行成功', `${elapsed}ms`);
+          notify(result.message, 'success');
+          currentData = null; filteredRows = [];
+          renderEmpty();
+        } else {
+          setStatus('ok', '查询完成', `${elapsed}ms`);
+          currentData = result;
+          applyFilterAndSort();
+          notify(`查询完成，返回 ${result.rows.length} 行`, 'success');
+        }
+        document.getElementById('runBtn').disabled = false;
+      });
+    } catch (e) {
+      done(() => {
+        setStatus('err', '执行错误', `${elapsed}ms`);
+        notify('SQL 执行错误: ' + e.message, 'error');
+        document.getElementById('runBtn').disabled = false;
+      });
+    }
+  }, 400 + Math.random() * 600);
+}
+
+/* ═══════════════════════════════════════════════════
+   FILTER + SORT + PAGINATION
+══════════════════════════════════════════════════ */
+function applyFilterAndSort() {
+  if (!currentData) { renderEmpty(); return; }
+  const q = document.getElementById('rowFilter').value.toLowerCase();
+  let rows = currentData.rows;
+  if (q) {
+    rows = rows.filter(row =>
+      Object.values(row).some(v => String(v).toLowerCase().includes(q))
+    );
+  }
+  if (sortCol !== null) {
+    rows = [...rows].sort((a, b) => {
+      const av = a[currentData.columns[sortCol]];
+      const bv = b[currentData.columns[sortCol]];
+      const cmp = (typeof av === 'number' && typeof bv === 'number')
+        ? av - bv : String(av).localeCompare(String(bv));
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+  }
+  filteredRows = rows;
+  currentPage = 1;
+  renderCurrentView();
+}
+
+document.getElementById('rowFilter').addEventListener('input', () => applyFilterAndSort());
+
+/* ═══════════════════════════════════════════════════
+   TABLE RENDER
+══════════════════════════════════════════════════ */
+function renderEmpty() {
+  document.getElementById('emptyState').classList.remove('hidden');
+  document.getElementById('resultTable').classList.add('hidden');
+  document.getElementById('rowCount').textContent = '0';
+  document.getElementById('colCount').textContent = '0 列';
+  document.getElementById('pageInfo').textContent = '无数据';
+  document.getElementById('prevPage').disabled = true;
+  document.getElementById('nextPage').disabled = true;
+  document.getElementById('pageNumbers').innerHTML = '';
+  document.getElementById('jsonContent').textContent = '// 执行查询以查看 JSON 数据';
+  document.getElementById('statsGrid').innerHTML = '';
+  document.getElementById('colStatsBody').innerHTML = '';
+  if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
+}
+
+function cellClass(v) {
+  if (v === null || v === undefined) return 'cell-null';
+  if (typeof v === 'boolean') return v ? 'cell-bool-true' : 'cell-bool-false';
+  if (typeof v === 'number') return 'cell-number';
+  if (/^\d{4}-\d{2}-\d{2}/.test(String(v))) return 'cell-date';
+  return '';
+}
+function cellDisplay(v) {
+  if (v === null || v === undefined) return 'NULL';
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  return String(v);
+}
+
+function renderTable() {
+  if (!currentData || filteredRows.length === 0) {
+    if (!currentData) { renderEmpty(); return; }
+    document.getElementById('emptyState').classList.remove('hidden');
+    document.getElementById('resultTable').classList.add('hidden');
+    document.getElementById('rowCount').textContent = filteredRows.length;
+    document.getElementById('colCount').textContent = currentData.columns.length + ' 列';
+    renderPagination();
+    return;
+  }
+
+  document.getElementById('emptyState').classList.add('hidden');
+  document.getElementById('resultTable').classList.remove('hidden');
+  document.getElementById('rowCount').textContent = filteredRows.length;
+  document.getElementById('colCount').textContent = currentData.columns.length + ' 列';
+
+  // Head
+  const head = document.getElementById('tableHead');
+  head.innerHTML = '';
+  const tr = document.createElement('tr');
+  currentData.columns.forEach((col, i) => {
+    const th = document.createElement('th');
+    let cls = '';
+    if (sortCol === i) cls = sortDir === 'asc' ? 'sort-asc' : 'sort-desc';
+    th.className = cls;
+    th.innerHTML = `${col}<span class="sort-icon"></span>`;
+    th.addEventListener('click', () => {
+      if (sortCol === i) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+      else { sortCol = i; sortDir = 'asc'; }
+      applyFilterAndSort();
+    });
+    tr.appendChild(th);
+  });
+  head.appendChild(tr);
+
+  // Body
+  const body = document.getElementById('tableBody');
+  body.innerHTML = '';
+  const start = (currentPage - 1) * pageSize;
+  const slice = filteredRows.slice(start, start + pageSize);
+  slice.forEach((row, ri) => {
+    const tr = document.createElement('tr');
+    tr.className = ri % 2 === 0 ? 'row-even' : '';
+    tr.addEventListener('click', () => {
+      tr.classList.toggle('row-selected');
+    });
+    currentData.columns.forEach(col => {
+      const td = document.createElement('td');
+      const v = row[col];
+      td.className = cellClass(v);
+      td.textContent = cellDisplay(v);
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  renderPagination();
+}
+
+function renderPagination() {
+  const total = filteredRows.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const start = (currentPage - 1) * pageSize + 1;
+  const end = Math.min(currentPage * pageSize, total);
+  document.getElementById('pageInfo').innerHTML =
+    `显示 <strong>${total > 0 ? start : 0}–${end}</strong> / <strong>${total}</strong> 行`;
+  document.getElementById('prevPage').disabled = currentPage <= 1;
+  document.getElementById('nextPage').disabled = currentPage >= totalPages;
+
+  const nums = document.getElementById('pageNumbers');
+  nums.innerHTML = '';
+  const range = [];
+  for (let p = Math.max(1, currentPage - 2); p <= Math.min(totalPages, currentPage + 2); p++) range.push(p);
+  range.forEach(p => {
+    const btn = document.createElement('button');
+    btn.className = 'page-btn' + (p === currentPage ? ' active' : '');
+    btn.textContent = p;
+    btn.addEventListener('click', () => { currentPage = p; renderTable(); });
+    nums.appendChild(btn);
+  });
+}
+
+document.getElementById('prevPage').addEventListener('click', () => { if (currentPage > 1) { currentPage--; renderTable(); } });
+document.getElementById('nextPage').addEventListener('click', () => {
+  const tp = Math.ceil(filteredRows.length / pageSize);
+  if (currentPage < tp) { currentPage++; renderTable(); }
+});
+document.getElementById('pageSizeSelect').addEventListener('change', e => {
+  pageSize = parseInt(e.target.value);
+  currentPage = 1;
+  renderTable();
+});
+
+/* ═══════════════════════════════════════════════════
+   CHART RENDER
+══════════════════════════════════════════════════ */
+const PALETTE = [
+  '#5c6bc0','#26a69a','#ffa726','#ef5350','#ab47bc',
+  '#42a5f5','#66bb6a','#ff7043','#8d6e63','#78909c'
+];
+
+function populateChartSelects() {
+  if (!currentData) return;
+  const xSel = document.getElementById('chartX');
+  const ySel = document.getElementById('chartY');
+  xSel.innerHTML = ''; ySel.innerHTML = '';
+  currentData.columns.forEach(col => {
+    xSel.add(new Option(col, col));
+    ySel.add(new Option(col, col));
+  });
+  // Default: first col for X, first numeric for Y
+  const numCols = currentData.columns.filter(c =>
+    currentData.rows.length > 0 && typeof currentData.rows[0][c] === 'number'
+  );
+  if (numCols.length > 0) ySel.value = numCols[0];
+  if (currentData.columns.length > 1) xSel.value = currentData.columns[0];
+}
+
+function renderChart() {
+  if (!currentData || filteredRows.length === 0) return;
+  const xCol = document.getElementById('chartX').value;
+  const yCol = document.getElementById('chartY').value;
+  const agg = document.getElementById('chartAgg').value;
+  const canvas = document.getElementById('resultChart');
+
+  if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
+
+  let labels = [], data = [];
+  const rows = filteredRows.slice(0, 500);
+
+  if (agg === 'none') {
+    labels = rows.map(r => String(r[xCol]));
+    data = rows.map(r => parseFloat(r[yCol]) || 0);
+  } else {
+    const map = {};
+    rows.forEach(r => {
+      const key = String(r[xCol]);
+      const val = parseFloat(r[yCol]) || 0;
+      if (!map[key]) map[key] = [];
+      map[key].push(val);
+    });
+    labels = Object.keys(map);
+    data = labels.map(k => {
+      const arr = map[k];
+      if (agg === 'sum') return arr.reduce((a,b)=>a+b,0);
+      if (agg === 'avg') return arr.reduce((a,b)=>a+b,0)/arr.length;
+      if (agg === 'count') return arr.length;
+      if (agg === 'max') return Math.max(...arr);
+      if (agg === 'min') return Math.min(...arr);
+    });
+  }
+
+  // Trim labels for readability
+  if (labels.length > 30) {
+    labels = labels.slice(0, 30);
+    data = data.slice(0, 30);
+  }
+
+  const isPie = currentChartType === 'pie' || currentChartType === 'doughnut';
+  const isScatter = currentChartType === 'scatter';
+
+  const scatterData = isScatter
+    ? rows.slice(0, 200).map(r => ({ x: parseFloat(r[xCol])||0, y: parseFloat(r[yCol])||0 }))
+    : null;
+
+  chartInstance = new Chart(canvas, {
+    type: currentChartType,
+    data: {
+      labels: isScatter ? undefined : labels,
+      datasets: [{
+        label: `${yCol} (${agg === 'none' ? '原始' : agg})`,
+        data: isScatter ? scatterData : data,
+        backgroundColor: isPie
+          ? PALETTE.slice(0, labels.length).map(c => c + 'cc')
+          : PALETTE[0] + '99',
+        borderColor: isPie ? PALETTE.slice(0, labels.length) : PALETTE[0],
+        borderWidth: 1.5,
+        pointRadius: isScatter ? 4 : 3,
+        tension: 0.3,
+        fill: currentChartType === 'line' ? 'origin' : undefined,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      animation: { duration: 400 },
+      plugins: {
+        legend: { labels: { color: '#9fa8da', font: { size: 11 } } },
+        tooltip: {
+          backgroundColor: '#1a1d27',
+          titleColor: '#9fa8da', bodyColor: '#e8eaf6',
+          borderColor: '#2e3354', borderWidth: 1,
+        }
+      },
+      scales: isPie ? {} : {
+        x: {
+          ticks: { color: '#6673a0', font: { size: 11 }, maxRotation: 45 },
+          grid: { color: '#2e3354' }
+        },
+        y: {
+          ticks: { color: '#6673a0', font: { size: 11 } },
+          grid: { color: '#2e3354' }
+        }
+      }
+    }
+  });
+}
+
+/* ═══════════════════════════════════════════════════
+   JSON VIEW
+══════════════════════════════════════════════════ */
+function renderJSON() {
+  if (!currentData) return;
+  const slice = filteredRows.slice(0, 1000);
+  document.getElementById('jsonContent').textContent = JSON.stringify(slice, null, 2);
+}
+
+/* ═══════════════════════════════════════════════════
+   STATS VIEW
+══════════════════════════════════════════════════ */
+function renderStats() {
+  if (!currentData || filteredRows.length === 0) return;
+
+  const rows = filteredRows;
+  const cols = currentData.columns;
+
+  // Summary cards
+  const grid = document.getElementById('statsGrid');
+  grid.innerHTML = '';
+  const summaries = [
+    { label: '总行数', value: rows.length.toLocaleString(), sub: '符合过滤条件' },
+    { label: '列数', value: cols.length, sub: '字段数量' },
+    { label: '总数据量', value: (rows.length * cols.length).toLocaleString(), sub: '单元格总数' },
+  ];
+  const numCols = cols.filter(c => typeof rows[0][c] === 'number');
+  if (numCols.length > 0) {
+    const col = numCols[0];
+    const vals = rows.map(r => r[col]).filter(v => v != null);
+    const sum = vals.reduce((a,b)=>a+b,0);
+    summaries.push({ label: `${col} 合计`, value: sum.toLocaleString(undefined,{maximumFractionDigits:2}), sub: '首个数值列' });
+    summaries.push({ label: `${col} 均值`, value: (sum/vals.length).toFixed(2), sub: '算术平均值' });
+  }
+  summaries.forEach(s => {
+    const card = document.createElement('div');
+    card.className = 'stat-card';
+    card.innerHTML = `<div class="sc-label">${s.label}</div><div class="sc-value">${s.value}</div><div class="sc-sub">${s.sub}</div>`;
+    grid.appendChild(card);
+  });
+
+  // Column stats
+  const body = document.getElementById('colStatsBody');
+  body.innerHTML = '';
+  cols.forEach(col => {
+    const vals = rows.map(r => r[col]);
+    const nonNull = vals.filter(v => v !== null && v !== undefined);
+    const unique = new Set(nonNull.map(String)).size;
+    const isNum = nonNull.length > 0 && typeof nonNull[0] === 'number';
+    const minV = isNum ? Math.min(...nonNull) : nonNull.sort()[0];
+    const maxV = isNum ? Math.max(...nonNull) : nonNull.sort().reverse()[0];
+    const pct = Math.round(nonNull.length / rows.length * 100);
+    const typeGuess = isNum ? 'number' : typeof nonNull[0] === 'boolean' ? 'bool' : 'string';
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td style="font-weight:500;color:var(--accent2)">${col}</td>
+      <td style="color:var(--text3);font-size:11px">${typeGuess}</td>
+      <td>${nonNull.length}</td>
+      <td>${unique}</td>
+      <td style="font-size:11px;color:var(--text2)">${minV !== undefined ? String(minV).slice(0,15) : '-'}</td>
+      <td style="font-size:11px;color:var(--text2)">${maxV !== undefined ? String(maxV).slice(0,15) : '-'}</td>
+      <td>
+        <div style="font-size:11px;color:var(--text2)">${pct}%</div>
+        <div class="mini-bar" style="width:${pct}%"></div>
+      </td>`;
+    body.appendChild(tr);
+  });
+}
+
+/* ═══════════════════════════════════════════════════
+   VIEW SWITCHING
+══════════════════════════════════════════════════ */
+function renderCurrentView() {
+  renderTable();
+  if (currentView === 'chart') { renderChart(); }
+  else if (currentView === 'json') { renderJSON(); }
+  else if (currentView === 'stats') { renderStats(); }
+}
+
+document.getElementById('viewTabs').addEventListener('click', e => {
+  const btn = e.target.closest('[data-view]');
+  if (!btn) return;
+  currentView = btn.dataset.view;
+  document.querySelectorAll('#viewTabs button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+
+  document.getElementById('tableView').style.display = currentView === 'table' ? 'block' : 'none';
+  const cv = document.getElementById('chartView');
+  cv.style.display = currentView === 'chart' ? 'flex' : 'none';
+  cv.classList.toggle('active', currentView === 'chart');
+  document.getElementById('jsonView').classList.toggle('active', currentView === 'json');
+  document.getElementById('statsView').classList.toggle('active', currentView === 'stats');
+
+  if (currentData && filteredRows.length > 0) {
+    if (currentView === 'chart') { populateChartSelects(); renderChart(); }
+    else if (currentView === 'json') renderJSON();
+    else if (currentView === 'stats') renderStats();
+  }
+});
+
+// Chart type buttons
+document.querySelectorAll('.chart-type-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.chart-type-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentChartType = btn.dataset.type;
+    renderChart();
+  });
+});
+
+// Chart axis/agg selects
+['chartX','chartY','chartAgg'].forEach(id => {
+  document.getElementById(id).addEventListener('change', () => renderChart());
+});
+
+/* ═══════════════════════════════════════════════════
+   TOOLBAR ACTIONS
+══════════════════════════════════════════════════ */
+document.getElementById('runBtn').addEventListener('click', runQuery);
+
+document.getElementById('formatBtn').addEventListener('click', () => {
+  const sql = cm.getValue();
+  const keywords = ['SELECT','FROM','WHERE','JOIN','LEFT JOIN','RIGHT JOIN','INNER JOIN','ON','GROUP BY','ORDER BY','HAVING','LIMIT','UNION','INSERT INTO','UPDATE','SET','DELETE FROM','VALUES','AND','OR','AS'];
+  let fmt = sql.replace(/\s+/g, ' ').trim();
+  keywords.forEach(kw => {
+    const re = new RegExp(`\\b${kw}\\b`, 'gi');
+    fmt = fmt.replace(re, '\n' + kw);
+  });
+  fmt = fmt.split('\n').map(l => l.trim()).filter(Boolean).join('\n');
+  cm.setValue(fmt);
+  notify('SQL 已格式化', 'info');
+});
+
+document.getElementById('clearBtn').addEventListener('click', () => {
+  cm.setValue('');
+  cm.focus();
+  currentData = null; filteredRows = [];
+  sortCol = null; sortDir = 'asc';
+  renderEmpty();
+  setStatus('idle', '就绪', '');
+});
+
+/* ═══════════════════════════════════════════════════
+   TEMPLATE MODAL
+══════════════════════════════════════════════════ */
+function openModal() {
+  const sql = cm.getValue().trim();
+  if (!sql) { notify('请先输入 SQL', 'error'); return; }
+  document.getElementById('tmplSQL').value = sql;
+  document.getElementById('tmplName').value = '';
+  document.getElementById('modalOverlay').classList.add('open');
+  setTimeout(() => document.getElementById('tmplName').focus(), 100);
+}
+document.getElementById('saveTemplateBtn').addEventListener('click', openModal);
+document.getElementById('newTemplateBtn').addEventListener('click', openModal);
+document.getElementById('modalCancel').addEventListener('click', () => {
+  document.getElementById('modalOverlay').classList.remove('open');
+});
+document.getElementById('modalOverlay').addEventListener('click', e => {
+  if (e.target === document.getElementById('modalOverlay'))
+    document.getElementById('modalOverlay').classList.remove('open');
+});
+document.getElementById('modalSave').addEventListener('click', () => {
+  const name = document.getElementById('tmplName').value.trim();
+  if (!name) { notify('请输入模板名称', 'error'); return; }
+  templates.push({
+    id: nextTemplateId++,
+    group: document.getElementById('tmplGroup').value,
+    name,
+    type: document.getElementById('tmplType').value,
+    sql: document.getElementById('tmplSQL').value,
+  });
+  renderTemplates(document.getElementById('templateSearch').value);
+  document.getElementById('modalOverlay').classList.remove('open');
+  notify(`模板 "${name}" 已保存`, 'success');
+});
+
+/* ═══════════════════════════════════════════════════
+   EXPORT
+══════════════════════════════════════════════════ */
+function downloadFile(content, filename, mime) {
+  const blob = new Blob([content], { type: mime });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+document.getElementById('exportCsvBtn').addEventListener('click', () => {
+  if (!currentData || filteredRows.length === 0) { notify('无数据可导出', 'error'); return; }
+  const cols = currentData.columns;
+  const rows = filteredRows;
+  const escape = v => {
+    const s = String(v ?? '');
+    return s.includes(',') || s.includes('"') || s.includes('\n')
+      ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = [cols.join(','), ...rows.map(r => cols.map(c => escape(r[c])).join(','))].join('\n');
+  downloadFile(csv, `query_result_${Date.now()}.csv`, 'text/csv;charset=utf-8;');
+  notify(`已导出 ${rows.length} 行 CSV`, 'success');
+});
+
+document.getElementById('exportJsonBtn').addEventListener('click', () => {
+  if (!currentData || filteredRows.length === 0) { notify('无数据可导出', 'error'); return; }
+  downloadFile(JSON.stringify(filteredRows, null, 2), `query_result_${Date.now()}.json`, 'application/json');
+  notify(`已导出 ${filteredRows.length} 行 JSON`, 'success');
+});
+
+/* ═══════════════════════════════════════════════════
+   NOTIFICATION
+══════════════════════════════════════════════════ */
+let notifTimer = null;
+function notify(msg, type = 'info') {
+  const existing = document.querySelector('.notification');
+  if (existing) existing.remove();
+  if (notifTimer) clearTimeout(notifTimer);
+  const el = document.createElement('div');
+  el.className = `notification ${type}`;
+  el.textContent = msg;
+  document.body.appendChild(el);
+  notifTimer = setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 300); }, 2800);
+}
+
+/* ═══════════════════════════════════════════════════
+   KEYBOARD SHORTCUTS
+══════════════════════════════════════════════════ */
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); runQuery(); }
+});
+
+/* ═══════════════════════════════════════════════════
+   HISTORY & EXPORT TABS (placeholder panels)
+══════════════════════════════════════════════════ */
+const historyPanel = document.createElement('div');
+historyPanel.id = 'historyPanel';
+historyPanel.className = 'hidden';
+historyPanel.style.cssText = 'flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)';
+historyPanel.innerHTML = `
+<div style="padding:14px 18px;border-bottom:1px solid var(--border);background:var(--bg2);display:flex;align-items:center;justify-content:space-between">
+  <span style="font-size:14px;font-weight:600">查询历史</span>
+  <button id="clearHistoryBtn" class="btn btn-danger" style="padding:4px 10px;font-size:11px">清空历史</button>
+</div>
+<div id="historyList" style="overflow-y:auto;flex:1;padding:10px 14px;display:flex;flex-direction:column;gap:8px"></div>`;
+document.getElementById('mainContent').appendChild(historyPanel);
+
+const exportPanel = document.createElement('div');
+exportPanel.id = 'exportPanel';
+exportPanel.className = 'hidden';
+exportPanel.style.cssText = 'flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);align-items:center;justify-content:center;gap:20px;padding:30px';
+exportPanel.innerHTML = `
+<div style="max-width:520px;width:100%">
+  <h2 style="font-size:18px;font-weight:700;margin-bottom:20px;color:var(--accent2)">导出中心</h2>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+    ${[
+      { icon:'📄', label:'CSV 导出', desc:'逗号分隔值，兼容 Excel', btn:'导出 CSV', id:'exp-csv' },
+      { icon:'{ }', label:'JSON 导出', desc:'标准 JSON 格式，适合 API', btn:'导出 JSON', id:'exp-json' },
+      { icon:'📊', label:'图表导出', desc:'将当前图表导出为 PNG', btn:'导出图表', id:'exp-chart' },
+      { icon:'📋', label:'SQL 导出', desc:'导出当前 SQL 查询语句', btn:'导出 SQL', id:'exp-sql' },
+    ].map(e => `
+      <div style="background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:16px">
+        <div style="font-size:24px;margin-bottom:8px">${e.icon}</div>
+        <div style="font-weight:600;font-size:13px;margin-bottom:4px">${e.label}</div>
+        <div style="font-size:11px;color:var(--text3);margin-bottom:12px">${e.desc}</div>
+        <button class="btn btn-primary" id="${e.id}" style="width:100%;justify-content:center">${e.btn}</button>
+      </div>`).join('')}
+  </div>
+  <div id="exportStatus" style="margin-top:16px;font-size:12px;color:var(--text3);text-align:center">
+    当前数据集: 0 行
+  </div>
+</div>`;
+document.getElementById('mainContent').appendChild(exportPanel);
+
+// Bind export panel buttons
+setTimeout(() => {
+  document.getElementById('exp-csv').addEventListener('click', () => document.getElementById('exportCsvBtn').click());
+  document.getElementById('exp-json').addEventListener('click', () => document.getElementById('exportJsonBtn').click());
+  document.getElementById('exp-sql').addEventListener('click', () => {
+    const sql = cm.getValue().trim();
+    if (!sql) { notify('没有 SQL 可导出', 'error'); return; }
+    downloadFile(sql, `query_${Date.now()}.sql`, 'text/plain');
+    notify('SQL 已导出', 'success');
+  });
+  document.getElementById('exp-chart').addEventListener('click', () => {
+    const canvas = document.getElementById('resultChart');
+    if (!chartInstance) { notify('请先切换到图表视图并执行查询', 'error'); return; }
+    const a = document.createElement('a');
+    a.download = `chart_${Date.now()}.png`;
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+    notify('图表已导出为 PNG', 'success');
+  });
+}, 100);
+
+/* ── History tracking ── */
+const queryHistory = [];
+
+const origRunQuery = runQuery;
+// Wrap to also record history
+function runQueryWithHistory() {
+  const sql = cm.getValue().trim();
+  if (sql) {
+    queryHistory.unshift({ sql, ts: new Date().toLocaleString(), id: Date.now() });
+    if (queryHistory.length > 50) queryHistory.pop();
+  }
+  origRunQuery();
+}
+document.getElementById('runBtn').removeEventListener('click', runQuery);
+document.getElementById('runBtn').addEventListener('click', runQueryWithHistory);
+
+function renderHistory() {
+  const list = document.getElementById('historyList');
+  if (!list) return;
+  list.innerHTML = '';
+  if (queryHistory.length === 0) {
+    list.innerHTML = '<div style="color:var(--text3);font-size:13px;text-align:center;padding:40px">暂无历史记录</div>';
+    return;
+  }
+  queryHistory.forEach(h => {
+    const item = document.createElement('div');
+    item.style.cssText = 'background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px 12px;cursor:pointer;transition:border-color .15s';
+    item.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+        <span style="font-size:10px;color:var(--text3)">${h.ts}</span>
+        <button class="btn btn-secondary" style="padding:2px 8px;font-size:10px">重新执行</button>
+      </div>
+      <pre style="font-family:monospace;font-size:11px;color:var(--text2);white-space:pre-wrap;overflow:hidden;max-height:60px">${h.sql}</pre>`;
+    item.addEventListener('mouseenter', () => item.style.borderColor = 'var(--accent)');
+    item.addEventListener('mouseleave', () => item.style.borderColor = 'var(--border)');
+    item.querySelector('button').addEventListener('click', e => {
+      e.stopPropagation();
+      cm.setValue(h.sql);
+      switchMainTab('query');
+      setTimeout(() => document.getElementById('runBtn').click(), 100);
+    });
+    item.addEventListener('click', () => {
+      cm.setValue(h.sql);
+      switchMainTab('query');
+    });
+    list.appendChild(item);
+  });
+}
+
+document.getElementById('clearHistoryBtn') && document.getElementById('clearHistoryBtn').addEventListener('click', () => {
+  queryHistory.length = 0; renderHistory(); notify('历史已清空', 'info');
+});
+
+/* ── Main tab switching ── */
+const queryLayout = document.querySelector('.main > .sidebar');
+function switchMainTab(tab) {
+  const queryContent = document.querySelector('.center');
+  const rightSidebar = document.querySelector('.right-sidebar');
+  const leftSidebar = document.querySelector('.sidebar');
+  const histP = document.getElementById('historyPanel');
+  const expP = document.getElementById('exportPanel');
+
+  document.querySelectorAll('#mainTabs button').forEach(b => b.classList.remove('active'));
+  document.querySelector(`#mainTabs [data-tab="${tab}"]`).classList.add('active');
+
+  if (tab === 'query') {
+    leftSidebar.classList.remove('hidden');
+    queryContent.style.display = 'flex';
+    rightSidebar.classList.remove('hidden');
+    histP.classList.add('hidden');
+    expP.classList.add('hidden');
+  } else if (tab === 'history') {
+    leftSidebar.classList.add('hidden');
+    queryContent.style.display = 'none';
+    rightSidebar.classList.add('hidden');
+    histP.classList.remove('hidden');
+    expP.classList.add('hidden');
+    renderHistory();
+  } else if (tab === 'export') {
+    leftSidebar.classList.add('hidden');
+    queryContent.style.display = 'none';
+    rightSidebar.classList.add('hidden');
+    histP.classList.add('hidden');
+    expP.classList.remove('hidden');
+    const rc = filteredRows.length;
+    const el = document.getElementById('exportStatus');
+    if (el) el.textContent = `当前数据集: ${rc} 行${rc > 0 ? '' : ' (请先执行查询)'}`;
+  }
+}
+
+document.getElementById('mainTabs').addEventListener('click', e => {
+  const btn = e.target.closest('[data-tab]');
+  if (!btn) return;
+  switchMainTab(btn.dataset.tab);
+});
+
+/* ═══════════════════════════════════════════════════
+   INIT
+══════════════════════════════════════════════════ */
+renderSchema();
+renderTemplates();
+activeTemplateId = 1;
+renderTemplates();
+
+// Run initial query automatically after a short delay
+setTimeout(() => {
+  document.getElementById('runBtn').click();
+}, 600);
+</script>
+</body>
+</html>

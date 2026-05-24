@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Milestone Management</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <style>
+        [v-cloak] { display: none; }
+        /* Custom scrollbar for better look */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen">
+    <div id="app" v-cloak class="flex flex-col h-screen max-h-screen p-4 md:p-6 lg:p-8">
+
+        <!-- Header -->
+        <header class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4 flex-shrink-0">
+            <div>
+                <h1 class="text-3xl font-bold text-slate-900 flex items-center gap-2">
+                    <i class="ph ph-kanban text-blue-600"></i> Project Milestones
+                </h1>
+                <p class="text-slate-500 mt-1">Manage and track your project timeline</p>
+            </div>
+            <button @click="openModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-medium transition-all shadow-sm hover:shadow flex items-center gap-2">
+                <i class="ph ph-plus-circle text-lg"></i> Add Milestone
+            </button>
+        </header>
+
+        <!-- Filters & Progress -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 mb-6 flex-shrink-0">
+            <!-- Overall Progress -->
+            <div class="md:col-span-4 bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <h3 class="text-xs font-bold text-slate-500 mb-3 uppercase tracking-wider flex items-center gap-1">
+                    <i class="ph ph-chart-line-up"></i> Overall Progress
+                </h3>
+                <div class="flex items-center gap-4">
+                    <div class="text-4xl font-black text-slate-800">{{ overallProgress }}%</div>
+                    <div class="flex-1 h-3 bg-slate-100 rounded-full overflow-hidden shadow-inner">
+                        <div class="h-full bg-gradient-to-r from-blue-500 to-indigo-600 transition-all duration-700 ease-out" :style="{ width: overallProgress + '%' }"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stats -->
+            <div class="md:col-span-4 bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex items-center justify-around">
+                <div class="text-center cursor-pointer group" @click="filterStatus = filterStatus === 'pending' ? 'all' : 'pending'">
+                    <div class="text-2xl font-bold text-slate-600 group-hover:text-slate-900 transition-colors">{{ statusCounts.pending }}</div>
+                    <div class="text-xs text-slate-500 font-semibold mt-1 uppercase tracking-wide group-hover:text-slate-700">Pending</div>
+                </div>
+                <div class="w-px h-12 bg-slate-200"></div>
+                <div class="text-center cursor-pointer group" @click="filterStatus = filterStatus === 'in_progress' ? 'all' : 'in_progress'">
+                    <div class="text-2xl font-bold text-blue-600 group-hover:text-blue-700 transition-colors">{{ statusCounts.in_progress }}</div>
+                    <div class="text-xs text-slate-500 font-semibold mt-1 uppercase tracking-wide group-hover:text-blue-600">In Progress</div>
+                </div>
+                <div class="w-px h-12 bg-slate-200"></div>
+                <div class="text-center cursor-pointer group" @click="filterStatus = filterStatus === 'completed' ? 'all' : 'completed'">
+                    <div class="text-2xl font-bold text-emerald-600 group-hover:text-emerald-700 transition-colors">{{ statusCounts.completed }}</div>
+                    <div class="text-xs text-slate-500 font-semibold mt-1 uppercase tracking-wide group-hover:text-emerald-600">Completed</div>
+                </div>
+            </div>
+
+            <!-- Filters -->
+            <div class="md:col-span-4 bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-center">
+                <h3 class="text-xs font-bold text-slate-500 mb-3 uppercase tracking-wider flex items-center gap-1">
+                    <i class="ph ph-funnel"></i> Filter by Status
+                </h3>
+                <div class="flex flex-wrap gap-2">
+                    <button v-for="status in ['all', 'pending', 'in_progress', 'completed']"
+                            :key="status"
+                            @click="filterStatus = status"
+                            :class="[
+                                'px-4 py-1.5 text-sm font-medium rounded-full capitalize transition-all shadow-sm',
+                                filterStatus === status
+                                    ? (status === 'completed' ? 'bg-emerald-600 text-white' : status === 'in_progress' ? 'bg-blue-600 text-white' : status === 'pending' ? 'bg-slate-700 text-white' : 'bg-slate-800 text-white')
+                                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300'
+                            ]">
+                        {{ status.replace('_', ' ') }}
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1 min-h-0">
+
+            <!-- Milestone List -->
+            <div class="lg:col-span-4 bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col min-h-0">
+                <div class="px-5 py-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center rounded-t-xl">
+                    <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                        <i class="ph ph-list-bullets text-slate-500"></i> Milestone List
+                    </h2>
+                    <span class="text-xs font-semibold bg-slate-200 text-slate-600 py-1 px-2 rounded-full">{{ filteredMilestones.length }}</span>
+                </div>
+                <div class="flex-1 overflow-y-auto p-4 space-y-3">
+                    <div v-if="filteredMilestones.length === 0" class="text-center py-16 px-4">
+                        <i class="ph ph-empty text-4xl text-slate-300 mb-3"></i>
+                        <p class="text-slate-500 font-medium">No milestones found.</p>
+                        <button v-if="filterStatus !== 'all'" @click="filterStatus = 'all'" class="mt-2 text-blue-600 text-sm hover:underline">Clear filters</button>
+                    </div>
+                    <div v-for="milestone in filteredMilestones" :key="milestone.id"
+                         class="group border border-slate-100 bg-slate-50/50 rounded-xl p-4 hover:bg-white hover:border-blue-200 hover:shadow-md transition-all relative overflow-hidden">
+
+                        <!-- Progress Background Strip -->
+                        <div class="absolute bottom-0 left-0 h-1 transition-all duration-500"
+                             :class="progressBgColor(milestone.progress)"
+                             :style="{ width: milestone.progress + '%' }"></div>
+
+                        <div class="flex justify-between items-start mb-2">
+                            <h3 class="font-bold text-slate-800 pr-2 line-clamp-1" :title="milestone.title">{{ milestone.title }}</h3>
+                            <div class="flex gap-1 opacity-100 lg:opacity-0 group-hover:opacity-100 transition-opacity">
+                                <button @click="openModal(milestone)" class="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors" title="Edit">
+                                    <i class="ph ph-pencil-simple text-lg"></i>
+                                </button>
+                                <button @click="deleteMilestone(milestone.id)" class="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors" title="Delete">
+                                    <i class="ph ph-trash text-lg"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 mb-3">
+                            <span :class="statusClass(milestone.status)" class="px-2 py-0.5 text-[10px] font-bold rounded-md uppercase tracking-wide">
+                                {{ milestone.status.replace('_', ' ') }}
+                            </span>
+                            <span class="text-xs text-slate-500 flex items-center gap-1 font-medium">
+                                <i class="ph ph-calendar-blank"></i> {{ formatDateShort(milestone.startDate) }} - {{ formatDateShort(milestone.endDate) }}
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <div class="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                <div class="h-full transition-all duration-500" :class="progressColor(milestone.progress)" :style="{ width: milestone.progress + '%' }"></div>
+                            </div>
+                            <span class="text-xs font-bold text-slate-600 w-9 text-right">{{ milestone.progress }}%</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gantt Chart -->
+            <div class="lg:col-span-8 bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col min-h-0">
+                <div class="px-5 py-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center rounded-t-xl">
+                    <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                        <i class="ph ph-chart-gantt text-slate-500"></i> Timeline View
+                    </h2>
+                </div>
+                <div class="flex-1 p-6 overflow-auto relative bg-slate-50/30">
+                    <div v-if="filteredMilestones.length === 0" class="flex flex-col items-center justify-center h-full text-slate-500">
+                        <i class="ph ph-calendar-x text-5xl text-slate-300 mb-4"></i>
+                        <p class="font-medium">No timeline data available.</p>
+                    </div>
+                    <div v-else class="min-w-[800px] relative h-full">
+                        <!-- Timeline Header (Months) -->
+                        <div class="flex relative h-8 mb-6 border-b-2 border-slate-200 sticky top-0 bg-white/80 backdrop-blur-sm z-20">
+                            <div v-for="month in timelineMonths" :key="month.date"
+                                 class="absolute text-xs font-bold text-slate-500 border-l-2 border-slate-300 pl-2 -ml-[1px]"
+                                 :style="{ left: getLeftPercent(month.date) + '%' }">
+                                {{ month.label }}
+                            </div>
+                            <!-- Today marker line header -->
+                            <div v-if="isTodayInTimeline" class="absolute h-full border-l-2 border-rose-400 z-30" :style="{ left: getLeftPercent(new Date()) + '%' }">
+                                <span class="absolute -top-5 -translate-x-1/2 bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">Today</span>
+                            </div>
+                        </div>
+
+                        <!-- Timeline Body -->
+                        <div class="space-y-5 relative pb-8 z-10">
+                            <!-- Background Grid -->
+                            <div class="absolute inset-0 pointer-events-none -mt-4">
+                                <div v-for="month in timelineMonths" :key="'grid-'+month.date"
+                                     class="absolute top-0 bottom-0 border-l border-slate-200 border-dashed"
+                                     :style="{ left: getLeftPercent(month.date) + '%' }">
+                                </div>
+                                <!-- Today marker line body -->
+                                <div v-if="isTodayInTimeline" class="absolute top-0 bottom-0 border-l-2 border-rose-400 border-dashed z-0 opacity-50" :style="{ left: getLeftPercent(new Date()) + '%' }"></div>
+                            </div>
+
+                            <!-- Bars -->
+                            <div v-for="milestone in filteredMilestones" :key="'gantt-'+milestone.id" class="relative h-10 flex items-center group">
+                                <!-- Track -->
+                                <div class="w-full border-b border-slate-200/50 absolute top-1/2 -translate-y-1/2"></div>
+
+                                <!-- Bar -->
+                                <div class="absolute h-8 rounded-md shadow-sm overflow-hidden flex items-center cursor-pointer transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md"
+                                     @click="openModal(milestone)"
+                                     :class="statusBgClass(milestone.status)"
+                                     :style="{
+                                         left: getLeftPercent(milestone.startDate) + '%',
+                                         width: getWidthPercent(milestone.startDate, milestone.endDate) + '%'
+                                     }">
+
+                                    <!-- Progress fill -->
+                                    <div class="absolute top-0 bottom-0 left-0 bg-white/25 transition-all duration-500" :style="{ width: milestone.progress + '%' }"></div>
+                                    <!-- Progress border -->
+                                    <div v-if="milestone.progress > 0 && milestone.progress < 100" class="absolute top-0 bottom-0 bg-white/50 w-px" :style="{ left: milestone.progress + '%' }"></div>
+
+                                    <div class="relative z-10 px-3 text-xs font-bold text-white whitespace-nowrap truncate w-full tracking-wide drop-shadow-sm">
+                                        {{ milestone.title }}
+                                    </div>
+
+                                    <!-- Tooltip -->
+                                    <div class="hidden group-hover:block absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-max max-w-xs bg-slate-800 text-white text-xs rounded py-1.5 px-3 z-50 shadow-xl pointer-events-none">
+                                        <div class="font-bold mb-1">{{ milestone.title }}</div>
+                                        <div class="text-slate-300">{{ formatDateShort(milestone.startDate) }} - {{ formatDateShort(milestone.endDate) }}</div>
+                                        <div class="text-slate-300 mt-0.5">Progress: {{ milestone.progress }}%</div>
+                                        <div class="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-slate-800"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Modal Add/Edit -->
+        <div v-if="isModalOpen" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 transition-opacity">
+            <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden transform transition-all" @click.stop>
+                <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-white">
+                    <h2 class="text-xl font-bold text-slate-800 flex items-center gap-2">
+                        <i :class="currentMilestone.id ? 'ph-pencil-simple' : 'ph-plus-circle'" class="ph text-blue-600"></i>
+                        {{ currentMilestone.id ? 'Edit Milestone' : 'Add Milestone' }}
+                    </h2>
+                    <button @click="closeModal()" class="text-slate-400 hover:text-slate-700 bg-slate-50 hover:bg-slate-100 p-2 rounded-full transition-colors">
+                        <i class="ph ph-x text-lg"></i>
+                    </button>
+                </div>
+
+                <div class="p-6 space-y-5">
+                    <div>
+                        <label class="block text-sm font-bold text-slate-700 mb-1.5">Milestone Title</label>
+                        <input v-model="currentMilestone.title" type="text" class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all" placeholder="e.g. Design Phase">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-5">
+                        <div>
+                            <label class="block text-sm font-bold text-slate-700 mb-1.5">Start Date</label>
+                            <input v-model="currentMilestone.startDate" type="date" class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all text-slate-700">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-bold text-slate-700 mb-1.5">End Date</label>
+                            <input v-model="currentMilestone.endDate" :min="currentMilestone.startDate" type="date" class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all text-slate-700">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-bold text-slate-700 mb-1.5">Status</label>
+                        <select v-model="currentMilestone.status" class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all text-slate-700 appearance-none cursor-pointer">
+                            <option value="pending">Pending</option>
+                            <option value="in_progress">In Progress</option>
+                            <option value="completed">Completed</option>
+                        </select>
+                    </div>
+
+                    <div class="pt-2">
+                        <div class="flex justify-between items-center mb-2">
+                            <label class="block text-sm font-bold text-slate-700">Progress</label>
+                            <span class="text-sm font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">{{ currentMilestone.progress }}%</span>
+                        </div>
+                        <input v-model.number="currentMilestone.progress" type="range" min="0" max="100" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                        <div class="flex justify-between text-xs text-slate-400 mt-1 font-medium">
+                            <span>0%</span>
+                            <span>50%</span>
+                            <span>100%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="px-6 py-5 border-t border-slate-100 bg-slate-50 flex justify-end gap-3 rounded-b-2xl">
+                    <button @click="closeModal()" class="px-5 py-2.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200 font-bold rounded-xl transition-colors">Cancel</button>
+                    <button @click="saveMilestone()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-xl font-bold transition-all shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2" :disabled="!isFormValid">
+                        <i class="ph ph-check-circle text-lg"></i> {{ currentMilestone.id ? 'Save Changes' : 'Create Milestone' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const { createApp, ref, computed, watch, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                // Determine today's date string for initialization
+                const todayStr = new Date().toISOString().split('T')[0];
+
+                // Helper to get relative dates
+                const getRelativeDate = (daysOffset) => {
+                    const d = new Date();
+                    d.setDate(d.getDate() + daysOffset);
+                    return d.toISOString().split('T')[0];
+                };
+
+                // Initial demo data based on current date to make it look active
+                const initialMilestones = [
+                    { id: 1, title: 'Project Planning & Strategy', startDate: getRelativeDate(-30), endDate: getRelativeDate(-20), status: 'completed', progress: 100 },
+                    { id: 2, title: 'Requirements Gathering', startDate: getRelativeDate(-22), endDate: getRelativeDate(-10), status: 'completed', progress: 100 },
+                    { id: 3, title: 'UI/UX Design', startDate: getRelativeDate(-12), endDate: getRelativeDate(5), status: 'in_progress', progress: 75 },
+                    { id: 4, title: 'Frontend Development', startDate: getRelativeDate(-5), endDate: getRelativeDate(20), status: 'in_progress', progress: 35 },
+                    { id: 5, title: 'Backend API & Database', startDate: getRelativeDate(0), endDate: getRelativeDate(25), status: 'pending', progress: 5 },
+                    { id: 6, title: 'System Integration', startDate: getRelativeDate(20), endDate: getRelativeDate(35), status: 'pending', progress: 0 },
+                    { id: 7, title: 'QA Testing & Fixes', startDate: getRelativeDate(30), endDate: getRelativeDate(45), status: 'pending', progress: 0 },
+                    { id: 8, title: 'Production Deployment', startDate: getRelativeDate(46), endDate: getRelativeDate(50), status: 'pending', progress: 0 },
+                ];
+
+                const milestones = ref(initialMilestones);
+                const filterStatus = ref('all');
+
+                const isModalOpen = ref(false);
+                const currentMilestone = ref({
+                    id: null,
+                    title: '',
+                    startDate: '',
+                    endDate: '',
+                    status: 'pending',
+                    progress: 0
+                });
+
+                // Computed
+                const filteredMilestones = computed(() => {
+                    let result = filterStatus.value === 'all'
+                        ? milestones.value
+                        : milestones.value.filter(m => m.status === filterStatus.value);
+
+                    // Sort by start date
+                    return [...result].sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
+                });
+
+                const statusCounts = computed(() => {
+                    const counts = { pending: 0, in_progress: 0, completed: 0 };
+                    milestones.value.forEach(m => {
+                        if (counts[m.status] !== undefined) counts[m.status]++;
+                    });
+                    return counts;
+                });
+
+                const overallProgress = computed(() => {
+                    if (milestones.value.length === 0) return 0;
+                    const total = milestones.value.reduce((sum, m) => sum + m.progress, 0);
+                    return Math.round(total / milestones.value.length);
+                });
+
+                // Gantt Chart Calculations
+                const timelineRange = computed(() => {
+                    if (milestones.value.length === 0) return { start: new Date(), end: new Date(), totalTime: 1 };
+
+                    let minDate = new Date(milestones.value[0].startDate);
+                    let maxDate = new Date(milestones.value[0].endDate);
+                    const today = new Date();
+
+                    milestones.value.forEach(m => {
+                        const start = new Date(m.startDate);
+                        const end = new Date(m.endDate);
+                        if (start < minDate) minDate = start;
+                        if (end > maxDate) maxDate = end;
+                    });
+
+                    // Ensure today is visible if it's near the project timeline
+                    if (today < minDate && (minDate - today) < 30 * 24 * 60 * 60 * 1000) minDate = new Date(today);
+                    if (today > maxDate && (today - maxDate) < 30 * 24 * 60 * 60 * 1000) maxDate = new Date(today);
+
+                    // Add padding to timeline (15 days before and after)
+                    minDate.setDate(minDate.getDate() - 15);
+                    maxDate.setDate(maxDate.getDate() + 15);
+
+                    const totalTime = maxDate.getTime() - minDate.getTime();
+
+                    return { start: minDate, end: maxDate, totalTime };
+                });
+
+                const isTodayInTimeline = computed(() => {
+                    const today = new Date();
+                    const { start, end } = timelineRange.value;
+                    return today >= start && today <= end;
+                });
+
+                const timelineMonths = computed(() => {
+                    const { start, end } = timelineRange.value;
+                    const months = [];
+                    const curr = new Date(start.getFullYear(), start.getMonth(), 1);
+
+                    // If start is middle of month, adjust to next month for nice grid lines, but let's keep it simple
+                    while (curr <= end) {
+                        if (curr >= start || curr.getMonth() === start.getMonth()) {
+                            months.push({
+                                date: new Date(curr),
+                                label: curr.toLocaleDateString('default', { month: 'short', year: 'numeric' })
+                            });
+                        }
+                        curr.setMonth(curr.getMonth() + 1);
+                    }
+                    return months;
+                });
+
+                const getLeftPercent = (dateInput) => {
+                    const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+                    const { start, totalTime } = timelineRange.value;
+                    let percent = ((date.getTime() - start.getTime()) / totalTime) * 100;
+                    return Math.max(0, Math.min(100, percent));
+                };
+
+                const getWidthPercent = (startStr, endStr) => {
+                    const start = new Date(startStr);
+                    const end = new Date(endStr);
+                    const { totalTime } = timelineRange.value;
+                    let percent = ((end.getTime() - start.getTime()) / totalTime) * 100;
+                    return Math.max(0.5, percent); // Minimum width
+                };
+
+                // Methods
+                const formatDateShort = (dateStr) => {
+                    if (!dateStr) return '';
+                    return new Date(dateStr).toLocaleDateString('default', { month: 'short', day: 'numeric' });
+                };
+
+                const statusClass = (status) => {
+                    const map = {
+                        'pending': 'bg-slate-200 text-slate-700',
+                        'in_progress': 'bg-blue-100 text-blue-700',
+                        'completed': 'bg-emerald-100 text-emerald-800'
+                    };
+                    return map[status] || map['pending'];
+                };
+
+                const statusBgClass = (status) => {
+                    const map = {
+                        'pending': 'bg-slate-400',
+                        'in_progress': 'bg-blue-500',
+                        'completed': 'bg-emerald-500'
+                    };
+                    return map[status] || map['pending'];
+                };
+
+                const progressColor = (progress) => {
+                    if (progress === 100) return 'bg-emerald-500';
+                    if (progress > 0) return 'bg-blue-500';
+                    return 'bg-slate-300';
+                };
+
+                const progressBgColor = (progress) => {
+                    if (progress === 100) return 'bg-emerald-500';
+                    if (progress > 0) return 'bg-blue-500';
+                    return 'bg-transparent';
+                };
+
+                const openModal = (milestone = null) => {
+                    if (milestone) {
+                        currentMilestone.value = { ...milestone };
+                    } else {
+                        // Defaults for new
+                        const today = new Date();
+                        const nextWeek = new Date();
+                        nextWeek.setDate(today.getDate() + 14);
+
+                        currentMilestone.value = {
+                            id: null,
+                            title: '',
+                            startDate: today.toISOString().split('T')[0],
+                            endDate: nextWeek.toISOString().split('T')[0],
+                            status: 'pending',
+                            progress: 0
+                        };
+                    }
+                    isModalOpen.value = true;
+                };
+
+                const closeModal = () => {
+                    isModalOpen.value = false;
+                };
+
+                const isFormValid = computed(() => {
+                    return currentMilestone.value.title.trim() !== '' &&
+                           currentMilestone.value.startDate !== '' &&
+                           currentMilestone.value.endDate !== '' &&
+                           new Date(currentMilestone.value.startDate) <= new Date(currentMilestone.value.endDate);
+                });
+
+                const saveMilestone = () => {
+                    if (!isFormValid.value) return;
+
+                    if (currentMilestone.value.id) {
+                        // Edit
+                        const index = milestones.value.findIndex(m => m.id === currentMilestone.value.id);
+                        if (index !== -1) {
+                            milestones.value[index] = { ...currentMilestone.value };
+                        }
+                    } else {
+                        // Add
+                        const newId = milestones.value.length > 0 ? Math.max(...milestones.value.map(m => m.id)) + 1 : 1;
+                        milestones.value.push({
+                            ...currentMilestone.value,
+                            id: newId
+                        });
+                    }
+
+                    closeModal();
+                };
+
+                const deleteMilestone = (id) => {
+                    if (confirm('Are you sure you want to delete this milestone?')) {
+                        milestones.value = milestones.value.filter(m => m.id !== id);
+                    }
+                };
+
+                // Watchers for auto-updating status/progress
+                watch(() => currentMilestone.value.status, (newVal, oldVal) => {
+                    // Only auto-update progress if user changed status manually
+                    if (newVal === 'completed' && currentMilestone.value.progress < 100) {
+                        currentMilestone.value.progress = 100;
+                    } else if (newVal === 'pending' && currentMilestone.value.progress > 0) {
+                        currentMilestone.value.progress = 0;
+                    } else if (newVal === 'in_progress' && (currentMilestone.value.progress === 0 || currentMilestone.value.progress === 100)) {
+                        currentMilestone.value.progress = 10; // Default start value
+                    }
+                });
+
+                watch(() => currentMilestone.value.progress, (newVal) => {
+                    if (newVal === 100 && currentMilestone.value.status !== 'completed') {
+                        currentMilestone.value.status = 'completed';
+                    } else if (newVal === 0 && currentMilestone.value.status !== 'pending') {
+                        currentMilestone.value.status = 'pending';
+                    } else if (newVal > 0 && newVal < 100 && currentMilestone.value.status !== 'in_progress') {
+                        currentMilestone.value.status = 'in_progress';
+                    }
+                });
+
+                return {
+                    milestones,
+                    filteredMilestones,
+                    filterStatus,
+                    statusCounts,
+                    overallProgress,
+                    isModalOpen,
+                    currentMilestone,
+                    openModal,
+                    closeModal,
+                    saveMilestone,
+                    deleteMilestone,
+                    isFormValid,
+                    formatDateShort,
+                    statusClass,
+                    statusBgClass,
+                    progressColor,
+                    progressBgColor,
+                    timelineMonths,
+                    getLeftPercent,
+                    getWidthPercent,
+                    isTodayInTimeline
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

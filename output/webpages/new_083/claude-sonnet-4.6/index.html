@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Markdown 编辑器</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/highlight.js/11.9.0/styles/github.min.css" />
+  <script src="https://cdn.bootcdn.net/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #21253a;
+      --border: #2e3352;
+      --accent: #6c8af5;
+      --accent2: #a78bfa;
+      --text: #e2e8f0;
+      --text-muted: #8892b0;
+      --toolbar-h: 48px;
+      --header-h: 56px;
+      --status-h: 28px;
+      --radius: 6px;
+      --shadow: 0 4px 24px rgba(0,0,0,0.4);
+      --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
+      --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-ui);
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    #header {
+      height: var(--header-h);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      gap: 12px;
+      position: relative;
+      z-index: 20;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 16px;
+      color: var(--text);
+      letter-spacing: -0.3px;
+    }
+
+    .logo-icon {
+      width: 30px; height: 30px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border-radius: var(--radius);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px; font-weight: 800; color: #fff;
+      flex-shrink: 0;
+    }
+
+    .header-spacer { flex: 1; }
+
+    .header-actions {
+      display: flex; gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 32px; padding: 0 12px;
+      border: none; border-radius: var(--radius);
+      font-family: var(--font-ui); font-size: 13px; font-weight: 500;
+      cursor: pointer; transition: all .15s ease;
+      white-space: nowrap;
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { background: var(--surface2); color: var(--text); border-color: var(--accent); }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: #7b96ff; box-shadow: 0 0 12px rgba(108,138,245,.4); }
+
+    .btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+    /* ── Toolbar ── */
+    #toolbar {
+      height: var(--toolbar-h);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      gap: 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      position: relative;
+      z-index: 10;
+    }
+    #toolbar::-webkit-scrollbar { display: none; }
+
+    .tb-sep {
+      width: 1px; height: 20px;
+      background: var(--border);
+      margin: 0 6px;
+      flex-shrink: 0;
+    }
+
+    .tb-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 32px; height: 32px;
+      border: none; border-radius: var(--radius);
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all .15s ease;
+      flex-shrink: 0;
+      font-size: 13px;
+      font-family: var(--font-ui);
+    }
+    .tb-btn:hover { background: var(--surface2); color: var(--text); }
+    .tb-btn:active { transform: scale(.93); }
+    .tb-btn svg { width: 15px; height: 15px; }
+    .tb-btn.wide { width: auto; padding: 0 10px; gap: 4px; font-size: 12px; }
+
+    .tb-group { display: flex; align-items: center; gap: 2px; }
+
+    /* ── Layout ── */
+    #workspace {
+      display: flex;
+      height: calc(100vh - var(--header-h) - var(--toolbar-h) - var(--status-h));
+    }
+
+    .pane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .pane + .pane {
+      border-left: 1px solid var(--border);
+    }
+
+    .pane-label {
+      height: 32px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 14px;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .pane-label .dot {
+      width: 6px; height: 6px; border-radius: 50%;
+    }
+
+    /* ── Editor ── */
+    #editor {
+      flex: 1;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: none;
+      outline: none;
+      resize: none;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      line-height: 1.7;
+      padding: 20px 24px;
+      tab-size: 2;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+      caret-color: var(--accent);
+    }
+    #editor::selection { background: rgba(108,138,245,.25); }
+    #editor::-webkit-scrollbar { width: 6px; }
+    #editor::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ── Preview ── */
+    #preview {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 28px 32px;
+      background: var(--bg);
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+    #preview::-webkit-scrollbar { width: 6px; }
+    #preview::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* Markdown styles */
+    .md-body { max-width: 740px; }
+    .md-body h1,.md-body h2,.md-body h3,.md-body h4,.md-body h5,.md-body h6 {
+      font-weight: 700; line-height: 1.3; margin: 1.4em 0 .5em;
+      color: #f0f4ff;
+    }
+    .md-body h1 { font-size: 1.9em; border-bottom: 2px solid var(--border); padding-bottom: .35em; }
+    .md-body h2 { font-size: 1.45em; border-bottom: 1px solid var(--border); padding-bottom: .3em; }
+    .md-body h3 { font-size: 1.15em; }
+    .md-body p { margin: .75em 0; line-height: 1.8; color: #c8d0e8; }
+    .md-body a { color: var(--accent); text-decoration: none; }
+    .md-body a:hover { text-decoration: underline; color: var(--accent2); }
+    .md-body ul,.md-body ol { margin: .6em 0; padding-left: 1.8em; }
+    .md-body li { margin: .3em 0; color: #c8d0e8; line-height: 1.7; }
+    .md-body blockquote {
+      margin: 1em 0; padding: .6em 1em;
+      border-left: 3px solid var(--accent);
+      background: var(--surface);
+      border-radius: 0 var(--radius) var(--radius) 0;
+      color: var(--text-muted);
+    }
+    .md-body blockquote p { margin: 0; color: var(--text-muted); }
+    .md-body code {
+      font-family: var(--font-mono);
+      font-size: .875em;
+      padding: .18em .45em;
+      background: var(--surface2);
+      border-radius: 4px;
+      color: #f4a4c0;
+    }
+    .md-body pre {
+      margin: 1em 0;
+      border-radius: var(--radius);
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .md-body pre code {
+      display: block;
+      padding: 16px 18px;
+      background: var(--surface) !important;
+      color: var(--text) !important;
+      font-size: .85em;
+      line-height: 1.65;
+      overflow-x: auto;
+      border-radius: 0;
+    }
+    .md-body img { max-width: 100%; border-radius: var(--radius); margin: .5em 0; }
+    .md-body hr { border: none; border-top: 1px solid var(--border); margin: 1.5em 0; }
+    .md-body table { border-collapse: collapse; width: 100%; margin: 1em 0; font-size: .9em; }
+    .md-body th {
+      background: var(--surface);
+      color: var(--accent);
+      font-weight: 600;
+      padding: .5em 1em;
+      border: 1px solid var(--border);
+      text-align: left;
+    }
+    .md-body td { padding: .45em 1em; border: 1px solid var(--border); color: #c8d0e8; }
+    .md-body tr:nth-child(even) td { background: rgba(255,255,255,.02); }
+    .md-body strong { color: #f0f4ff; font-weight: 700; }
+    .md-body em { color: #d8c3f8; }
+
+    /* Checkbox */
+    .md-body input[type="checkbox"] { margin-right: 6px; accent-color: var(--accent); }
+    .task-list-item { list-style: none; margin-left: -1em; }
+
+    /* ── Status bar ── */
+    #statusbar {
+      height: var(--status-h);
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 14px;
+      gap: 16px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .sb-item { display: flex; align-items: center; gap: 4px; }
+    .sb-item .accent { color: var(--accent); }
+    .sb-spacer { flex: 1; }
+
+    /* ── Divider handle ── */
+    #divider {
+      width: 5px;
+      background: transparent;
+      cursor: col-resize;
+      position: relative;
+      flex-shrink: 0;
+      border-left: 1px solid var(--border);
+      transition: background .15s;
+      z-index: 5;
+    }
+    #divider:hover, #divider.dragging { background: var(--accent); border-color: var(--accent); }
+
+    /* ── View mode states ── */
+    body.view-editor #preview-pane { display: none; }
+    body.view-editor #divider { display: none; }
+    body.view-preview #editor-pane { display: none; }
+    body.view-preview #divider { display: none; }
+
+    /* ── Fullscreen ── */
+    body.fullscreen #header { display: none; }
+    body.fullscreen #toolbar { display: none; }
+    body.fullscreen #statusbar { display: none; }
+    body.fullscreen #workspace {
+      height: 100vh;
+    }
+    body.fullscreen #editor {
+      padding: 48px 60px;
+      font-size: 15px;
+    }
+    body.fullscreen #preview {
+      padding: 48px 60px 80px;
+    }
+
+    /* ── Toast ── */
+    #toast {
+      position: fixed; bottom: 44px; left: 50%; transform: translateX(-50%) translateY(8px);
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 13px;
+      opacity: 0;
+      transition: all .25s ease;
+      pointer-events: none;
+      z-index: 9999;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* ── Scrollbar sync indicator ── */
+    .pane-label .sync-icon {
+      margin-left: auto; font-size: 10px;
+      color: var(--accent); opacity: .6;
+    }
+
+    /* Responsive */
+    @media (max-width: 700px) {
+      body:not(.fullscreen) { }
+      body:not(.fullscreen).view-split #preview-pane { display: none; }
+      body:not(.fullscreen).view-split #divider { display: none; }
+    }
+  </style>
+</head>
+<body class="view-split">
+
+<!-- Header -->
+<div id="header">
+  <div class="logo">
+    <div class="logo-icon">M↓</div>
+    <span>Markdown 编辑器</span>
+  </div>
+  <div class="header-spacer"></div>
+  <div class="header-actions">
+    <button class="btn btn-ghost" id="btn-view-editor" title="仅编辑器">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><path d="M8 14h3M8 17h5"/></svg>
+      编辑
+    </button>
+    <button class="btn btn-ghost" id="btn-view-split" title="分屏预览">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+      分屏
+    </button>
+    <button class="btn btn-ghost" id="btn-view-preview" title="仅预览">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      预览
+    </button>
+    <div style="width:1px;height:24px;background:var(--border);margin:0 4px"></div>
+    <button class="btn btn-ghost" id="btn-fullscreen" title="全屏 (F11)">
+      <svg id="fs-icon-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+      <svg id="fs-icon-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>
+      全屏
+    </button>
+    <button class="btn btn-primary" id="btn-export" title="导出 HTML">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      导出 HTML
+    </button>
+  </div>
+</div>
+
+<!-- Toolbar -->
+<div id="toolbar">
+  <!-- Headings -->
+  <div class="tb-group">
+    <button class="tb-btn wide" data-action="h1" title="一级标题 (Ctrl+1)">H1</button>
+    <button class="tb-btn wide" data-action="h2" title="二级标题 (Ctrl+2)">H2</button>
+    <button class="tb-btn wide" data-action="h3" title="三级标题 (Ctrl+3)">H3</button>
+  </div>
+
+  <div class="tb-sep"></div>
+
+  <!-- Text formatting -->
+  <div class="tb-group">
+    <button class="tb-btn" data-action="bold" title="粗体 (Ctrl+B)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/><path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/></svg>
+    </button>
+    <button class="tb-btn" data-action="italic" title="斜体 (Ctrl+I)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="4" x2="10" y2="4"/><line x1="14" y1="20" x2="5" y2="20"/><line x1="15" y1="4" x2="9" y2="20"/></svg>
+    </button>
+    <button class="tb-btn" data-action="strikethrough" title="删除线">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/><path d="M16 6C16 6 14.5 4 12 4C9.5 4 7 5.5 7 8C7 10.5 9 11.5 12 12C15 12.5 17 13.5 17 16C17 18.5 14.5 20 12 20C9.5 20 8 18 8 18"/></svg>
+    </button>
+    <button class="tb-btn" data-action="inlinecode" title="行内代码">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+    </button>
+  </div>
+
+  <div class="tb-sep"></div>
+
+  <!-- Structure -->
+  <div class="tb-group">
+    <button class="tb-btn" data-action="link" title="链接 (Ctrl+K)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+    </button>
+    <button class="tb-btn" data-action="image" title="图片">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+    </button>
+    <button class="tb-btn" data-action="blockquote" title="引用">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z"/></svg>
+    </button>
+    <button class="tb-btn" data-action="hr" title="分割线">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6" stroke-width="1" stroke-dasharray="2 2"/><line x1="3" y1="18" x2="21" y2="18" stroke-width="1" stroke-dasharray="2 2"/></svg>
+    </button>
+  </div>
+
+  <div class="tb-sep"></div>
+
+  <!-- Lists -->
+  <div class="tb-group">
+    <button class="tb-btn" data-action="ul" title="无序列表">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="3" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="3" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg>
+    </button>
+    <button class="tb-btn" data-action="ol" title="有序列表">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4" stroke-width="1.8"/><path d="M4 10h2" stroke-width="1.8"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" stroke-width="1.8"/></svg>
+    </button>
+    <button class="tb-btn" data-action="tasklist" title="任务列表">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="6" height="6" rx="1"/><polyline points="4 8 6 10 9 6" stroke-width="1.8"/><line x1="13" y1="8" x2="21" y2="8"/><rect x="3" y="14" width="6" height="6" rx="1"/><line x1="13" y1="17" x2="21" y2="17"/></svg>
+    </button>
+  </div>
+
+  <div class="tb-sep"></div>
+
+  <!-- Code -->
+  <div class="tb-group">
+    <button class="tb-btn" data-action="codeblock" title="代码块">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="2 2" stroke-width="1"/></svg>
+    </button>
+    <button class="tb-btn" data-action="table" title="表格">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+    </button>
+  </div>
+
+  <div class="tb-sep"></div>
+
+  <!-- Actions -->
+  <div class="tb-group">
+    <button class="tb-btn" id="btn-undo" title="撤销 (Ctrl+Z)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+    </button>
+    <button class="tb-btn" id="btn-redo" title="重做 (Ctrl+Y)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+    </button>
+  </div>
+
+  <div style="flex:1"></div>
+
+  <!-- Sync scroll toggle -->
+  <button class="tb-btn wide" id="btn-sync" title="同步滚动" style="color:var(--accent)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+    同步滚动
+  </button>
+</div>
+
+<!-- Workspace -->
+<div id="workspace">
+  <!-- Editor pane -->
+  <div class="pane" id="editor-pane">
+    <div class="pane-label">
+      <span class="dot" style="background:#6c8af5"></span>
+      MARKDOWN
+      <span id="modified-badge" style="display:none;margin-left:4px;width:6px;height:6px;border-radius:50%;background:var(--accent2)"></span>
+    </div>
+    <textarea id="editor" spellcheck="false" placeholder="在此输入 Markdown 内容…&#10;&#10;支持标准 Markdown 语法，包括：&#10;# 标题  **粗体**  *斜体*  `代码`&#10;- 列表  > 引用  [链接](url)  表格等"></textarea>
+  </div>
+
+  <!-- Drag divider -->
+  <div id="divider"></div>
+
+  <!-- Preview pane -->
+  <div class="pane" id="preview-pane">
+    <div class="pane-label">
+      <span class="dot" style="background:#a78bfa"></span>
+      实时预览
+      <span class="sync-icon" id="sync-icon">⇄ 同步</span>
+    </div>
+    <div id="preview"><div class="md-body" id="preview-body"></div></div>
+  </div>
+</div>
+
+<!-- Status bar -->
+<div id="statusbar">
+  <div class="sb-item">
+    <span>行</span><span class="accent" id="sb-line">1</span>
+    <span>列</span><span class="accent" id="sb-col">1</span>
+  </div>
+  <div class="sb-item">字数 <span class="accent" id="sb-words">0</span></div>
+  <div class="sb-item">字符 <span class="accent" id="sb-chars">0</span></div>
+  <div class="sb-spacer"></div>
+  <div class="sb-item">Markdown 编辑器 · 实时预览</div>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ── Setup marked ──
+  marked.setOptions({
+    gfm: true,
+    breaks: true,
+    highlight: function (code, lang) {
+      if (lang && hljs.getLanguage(lang)) {
+        try { return hljs.highlight(code, { language: lang }).value; } catch (_) {}
+      }
+      return hljs.highlightAuto(code).value;
+    }
+  });
+
+  // ── Elements ──
+  const editor    = document.getElementById('editor');
+  const preview   = document.getElementById('preview');
+  const previewBody = document.getElementById('preview-body');
+  const toast     = document.getElementById('toast');
+  const body      = document.body;
+
+  // ── State ──
+  let syncScroll   = true;
+  let isSyncing    = false;
+  let isFullscreen = false;
+  let toastTimer   = null;
+  let undoStack    = [];
+  let redoStack    = [];
+  let lastValue    = '';
+
+  // ── Default content ──
+  const DEFAULT_MD = `# 欢迎使用 Markdown 编辑器 ✨
+
+这是一个功能完整的 **实时预览** Markdown 编辑器。
+
+## 功能特性
+
+- 实时预览，所见即所得
+- 工具栏快速插入语法
+- 全屏沉浸式编辑
+- 导出为独立 HTML 文件
+- 分屏 / 仅编辑 / 仅预览三种模式
+- 同步滚动
+
+## 文字格式
+
+支持 **粗体**、*斜体*、~~删除线~~ 和 \`行内代码\`。
+
+## 代码块
+
+\`\`\`javascript
+// 示例代码
+function greet(name) {
+  return \`Hello, \${name}!\`;
+}
+console.log(greet('World'));
+\`\`\`
+
+## 引用
+
+> 工欲善其事，必先利其器。
+> —— 《论语·卫灵公》
+
+## 表格
+
+| 功能 | 状态 | 说明 |
+|------|:----:|------|
+| 实时预览 | ✅ | 输入即更新 |
+| 语法高亮 | ✅ | 多语言支持 |
+| 导出 HTML | ✅ | 独立文件 |
+| 全屏模式 | ✅ | 沉浸编辑 |
+
+## 任务列表
+
+- [x] 实现编辑器核心
+- [x] 添加实时预览
+- [x] 工具栏语法插入
+- [ ] 更多主题支持
+
+---
+
+*开始你的 Markdown 创作之旅吧！*
+`;
+
+  editor.value = DEFAULT_MD;
+  lastValue = DEFAULT_MD;
+  renderPreview();
+  updateStats();
+
+  // ── Render ──
+  function renderPreview() {
+    previewBody.innerHTML = marked.parse(editor.value);
+    // Re-highlight any code blocks
+    previewBody.querySelectorAll('pre code').forEach(el => {
+      if (!el.dataset.highlighted) hljs.highlightElement(el);
+    });
+    // Checkbox fix
+    previewBody.querySelectorAll('li').forEach(li => {
+      if (li.querySelector('input[type="checkbox"]')) {
+        li.classList.add('task-list-item');
+      }
+    });
+  }
+
+  editor.addEventListener('input', () => {
+    renderPreview();
+    updateStats();
+    document.getElementById('modified-badge').style.display = 'inline-block';
+    if (editor.value !== lastValue) {
+      undoStack.push(lastValue);
+      if (undoStack.length > 200) undoStack.shift();
+      redoStack = [];
+      lastValue = editor.value;
+    }
+  });
+
+  // ── Stats ──
+  function updateStats() {
+    const text = editor.value;
+    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    document.getElementById('sb-words').textContent = words;
+    document.getElementById('sb-chars').textContent = text.length;
+  }
+
+  editor.addEventListener('keyup', updateCursor);
+  editor.addEventListener('click', updateCursor);
+  function updateCursor() {
+    const val = editor.value.substring(0, editor.selectionStart);
+    const lines = val.split('\n');
+    document.getElementById('sb-line').textContent = lines.length;
+    document.getElementById('sb-col').textContent = lines[lines.length - 1].length + 1;
+  }
+
+  // ── Toolbar actions ──
+  function insertSyntax(action) {
+    const start = editor.selectionStart;
+    const end   = editor.selectionEnd;
+    const sel   = editor.value.substring(start, end);
+    let before = '', after = '', placeholder = '', newCursorOffset = null;
+
+    switch (action) {
+      case 'h1':         before = '# ';          placeholder = '一级标题'; break;
+      case 'h2':         before = '## ';         placeholder = '二级标题'; break;
+      case 'h3':         before = '### ';        placeholder = '三级标题'; break;
+      case 'bold':       before = '**'; after = '**'; placeholder = '粗体文字'; break;
+      case 'italic':     before = '*';  after = '*';  placeholder = '斜体文字'; break;
+      case 'strikethrough': before = '~~'; after = '~~'; placeholder = '删除线文字'; break;
+      case 'inlinecode': before = '`';  after = '`';  placeholder = '代码'; break;
+      case 'link':       before = '['; after = '](url)'; placeholder = '链接文字'; newCursorOffset = before.length + (sel || placeholder).length + 2; break;
+      case 'image':      before = '!['; after = '](url)'; placeholder = '图片描述'; newCursorOffset = before.length + (sel || placeholder).length + 2; break;
+      case 'blockquote': before = '\n> '; placeholder = '引用内容'; break;
+      case 'hr':         before = '\n\n---\n\n'; placeholder = ''; break;
+      case 'ul':         before = '\n- '; placeholder = '列表项'; break;
+      case 'ol':         before = '\n1. '; placeholder = '列表项'; break;
+      case 'tasklist':   before = '\n- [ ] '; placeholder = '任务项'; break;
+      case 'codeblock':  before = '\n```javascript\n'; after = '\n```\n'; placeholder = '// 代码内容'; break;
+      case 'table':
+        before = '\n| 列1 | 列2 | 列3 |\n|-----|-----|-----|\n| '; after = ' |  |  |\n'; placeholder = '内容';
+        break;
+    }
+
+    const text    = sel || placeholder;
+    const newText = before + text + after;
+    const newVal  = editor.value.substring(0, start) + newText + editor.value.substring(end);
+    editor.value  = newVal;
+
+    // Position cursor
+    if (newCursorOffset !== null) {
+      const pos = start + newCursorOffset;
+      editor.setSelectionRange(pos, pos);
+    } else if (!sel) {
+      const selStart = start + before.length;
+      const selEnd   = selStart + placeholder.length;
+      editor.setSelectionRange(selStart, selEnd);
+    } else {
+      const pos = start + newText.length;
+      editor.setSelectionRange(pos, pos);
+    }
+
+    editor.focus();
+    renderPreview();
+    updateStats();
+    lastValue = editor.value;
+  }
+
+  document.getElementById('toolbar').addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (btn) insertSyntax(btn.dataset.action);
+  });
+
+  // ── Undo / Redo ──
+  document.getElementById('btn-undo').addEventListener('click', () => {
+    if (undoStack.length) {
+      redoStack.push(editor.value);
+      editor.value = undoStack.pop();
+      lastValue = editor.value;
+      renderPreview(); updateStats();
+    }
+  });
+  document.getElementById('btn-redo').addEventListener('click', () => {
+    if (redoStack.length) {
+      undoStack.push(editor.value);
+      editor.value = redoStack.pop();
+      lastValue = editor.value;
+      renderPreview(); updateStats();
+    }
+  });
+
+  // ── Keyboard shortcuts ──
+  editor.addEventListener('keydown', e => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod) {
+      if (e.key === 'b') { e.preventDefault(); insertSyntax('bold'); }
+      else if (e.key === 'i') { e.preventDefault(); insertSyntax('italic'); }
+      else if (e.key === 'k') { e.preventDefault(); insertSyntax('link'); }
+      else if (e.key === '1') { e.preventDefault(); insertSyntax('h1'); }
+      else if (e.key === '2') { e.preventDefault(); insertSyntax('h2'); }
+      else if (e.key === '3') { e.preventDefault(); insertSyntax('h3'); }
+      else if (e.key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        if (undoStack.length) {
+          redoStack.push(editor.value);
+          editor.value = undoStack.pop();
+          lastValue = editor.value;
+          renderPreview(); updateStats();
+        }
+      }
+      else if ((e.key === 'y') || (e.key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        if (redoStack.length) {
+          undoStack.push(editor.value);
+          editor.value = redoStack.pop();
+          lastValue = editor.value;
+          renderPreview(); updateStats();
+        }
+      }
+    }
+    // Tab -> indent
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const s = editor.selectionStart;
+      const e2 = editor.selectionEnd;
+      editor.value = editor.value.substring(0, s) + '  ' + editor.value.substring(e2);
+      editor.selectionStart = editor.selectionEnd = s + 2;
+    }
+    updateCursor();
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'F11') { e.preventDefault(); toggleFullscreen(); }
+    if (e.key === 'Escape' && isFullscreen) toggleFullscreen();
+  });
+
+  // ── Sync scroll ──
+  let syncIcon = document.getElementById('sync-icon');
+  document.getElementById('btn-sync').addEventListener('click', () => {
+    syncScroll = !syncScroll;
+    const btn = document.getElementById('btn-sync');
+    btn.style.color = syncScroll ? 'var(--accent)' : 'var(--text-muted)';
+    syncIcon.style.display = syncScroll ? '' : 'none';
+    showToast(syncScroll ? '已开启同步滚动' : '已关闭同步滚动');
+  });
+
+  editor.addEventListener('scroll', () => {
+    if (!syncScroll || isSyncing) return;
+    isSyncing = true;
+    const ratio = editor.scrollTop / (editor.scrollHeight - editor.clientHeight || 1);
+    preview.scrollTop = ratio * (preview.scrollHeight - preview.clientHeight);
+    requestAnimationFrame(() => { isSyncing = false; });
+  });
+
+  preview.addEventListener('scroll', () => {
+    if (!syncScroll || isSyncing) return;
+    isSyncing = true;
+    const ratio = preview.scrollTop / (preview.scrollHeight - preview.clientHeight || 1);
+    editor.scrollTop = ratio * (editor.scrollHeight - editor.clientHeight);
+    requestAnimationFrame(() => { isSyncing = false; });
+  });
+
+  // ── View modes ──
+  document.getElementById('btn-view-editor').addEventListener('click', () => setView('editor'));
+  document.getElementById('btn-view-split').addEventListener('click', () => setView('split'));
+  document.getElementById('btn-view-preview').addEventListener('click', () => setView('preview'));
+
+  function setView(mode) {
+    body.classList.remove('view-editor', 'view-split', 'view-preview');
+    body.classList.add('view-' + mode);
+    ['btn-view-editor','btn-view-split','btn-view-preview'].forEach(id => {
+      document.getElementById(id).classList.remove('btn-primary');
+      document.getElementById(id).classList.add('btn-ghost');
+    });
+    const activeId = 'btn-view-' + mode;
+    document.getElementById(activeId).classList.add('btn-primary');
+    document.getElementById(activeId).classList.remove('btn-ghost');
+  }
+
+  setView('split');
+
+  // ── Fullscreen ──
+  document.getElementById('btn-fullscreen').addEventListener('click', toggleFullscreen);
+  function toggleFullscreen() {
+    isFullscreen = !isFullscreen;
+    body.classList.toggle('fullscreen', isFullscreen);
+    document.getElementById('fs-icon-enter').style.display = isFullscreen ? 'none' : '';
+    document.getElementById('fs-icon-exit').style.display  = isFullscreen ? '' : 'none';
+    document.getElementById('btn-fullscreen').title = isFullscreen ? '退出全屏 (Esc)' : '全屏 (F11)';
+    showToast(isFullscreen ? '已进入全屏模式 · 按 Esc 退出' : '已退出全屏模式');
+  }
+
+  // ── Export HTML ──
+  document.getElementById('btn-export').addEventListener('click', exportHTML);
+  function exportHTML() {
+    const title = (editor.value.match(/^#\s+(.+)/m) || [])[1] || '文档';
+    const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <title>${escapeHtml(title)}</title>
+  <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/highlight.js/11.9.0/styles/github.min.css">
+  <style>
+    :root { --accent: #6c8af5; --border: #e2e8f0; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Inter', system-ui, sans-serif; color: #1e293b; line-height: 1.8; max-width: 800px; margin: 48px auto; padding: 0 24px 80px; }
+    h1,h2,h3,h4,h5,h6 { font-weight: 700; line-height: 1.3; margin: 1.5em 0 .5em; color: #0f172a; }
+    h1 { font-size: 2em; border-bottom: 2px solid var(--border); padding-bottom: .4em; }
+    h2 { font-size: 1.5em; border-bottom: 1px solid var(--border); padding-bottom: .3em; }
+    p { margin: .8em 0; color: #334155; }
+    a { color: var(--accent); }
+    ul,ol { padding-left: 2em; }
+    li { margin: .3em 0; color: #334155; }
+    blockquote { border-left: 4px solid var(--accent); margin: 1em 0; padding: .5em 1em; background: #f8faff; border-radius: 0 6px 6px 0; color: #64748b; }
+    code { font-family: 'Fira Code',Consolas,monospace; font-size:.875em; padding:.2em .4em; background:#f1f5f9; border-radius:4px; color:#e11d48; }
+    pre { margin:1em 0; border-radius:8px; overflow:hidden; border:1px solid var(--border); }
+    pre code { display:block; padding:16px 18px; background:#f8fafc!important; color:#1e293b!important; font-size:.85em; line-height:1.65; overflow-x:auto; border-radius:0; }
+    img { max-width:100%; border-radius:6px; }
+    hr { border:none; border-top:1px solid var(--border); margin:2em 0; }
+    table { border-collapse:collapse; width:100%; margin:1em 0; }
+    th { background:#f1f5f9; font-weight:600; padding:.5em 1em; border:1px solid var(--border); text-align:left; }
+    td { padding:.45em 1em; border:1px solid var(--border); }
+    tr:nth-child(even) td { background:#f8faff; }
+    input[type="checkbox"] { margin-right:6px; accent-color:var(--accent); }
+    .task-list-item { list-style:none; margin-left:-1.5em; }
+  </style>
+</head>
+<body>
+${previewBody.innerHTML}
+</body>
+</html>`;
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = sanitizeFilename(title) + '.html';
+    a.click();
+    URL.revokeObjectURL(url);
+    document.getElementById('modified-badge').style.display = 'none';
+    showToast('已导出 HTML 文件：' + a.download);
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function sanitizeFilename(name) {
+    return name.replace(/[\/\\:*?"<>|]/g, '-').substring(0, 60) || 'document';
+  }
+
+  // ── Resizable divider ──
+  const divider   = document.getElementById('divider');
+  const workspace = document.getElementById('workspace');
+  const editorPane  = document.getElementById('editor-pane');
+  const previewPane = document.getElementById('preview-pane');
+  let dragging = false, startX = 0, startFlex = 0;
+
+  divider.addEventListener('mousedown', e => {
+    dragging = true;
+    startX = e.clientX;
+    startFlex = editorPane.getBoundingClientRect().width / workspace.getBoundingClientRect().width;
+    divider.classList.add('dragging');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const total = workspace.getBoundingClientRect().width;
+    const delta = e.clientX - startX;
+    let ratio = startFlex + delta / total;
+    ratio = Math.max(0.2, Math.min(0.8, ratio));
+    editorPane.style.flex = `0 0 ${ratio * 100}%`;
+    previewPane.style.flex = `0 0 ${(1 - ratio) * 100}%`;
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    divider.classList.remove('dragging');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
+
+  // ── Toast ──
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+  }
+
+  // Init cursor
+  updateCursor();
+})();
+</script>
+</body>
+</html>

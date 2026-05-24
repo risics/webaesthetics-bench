@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gantt Chart — Project Management</title>
+<style>
+/* ───────── Reset & Variables ───────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0f1117;--surface:#1a1d27;--surface2:#242836;--surface3:#2e3345;
+  --border:#353a4d;--text:#e2e4ed;--text2:#9499ae;--accent:#6c8cff;
+  --accent2:#4e6bdb;--accent-glow:rgba(108,140,255,.18);
+  --green:#34d399;--orange:#fb923c;--red:#f87171;--purple:#a78bfa;
+  --yellow:#fbbf24;--cyan:#22d3ee;
+  --row-h:40px;--header-h:56px;--sidebar-w:380px;
+  --cell-w:38px;
+  --font:'Segoe UI','Inter',system-ui,sans-serif;
+}
+html,body{height:100%;font-family:var(--font);background:var(--bg);color:var(--text);overflow:hidden}
+
+/* ───────── Top Bar ───────── */
+.topbar{display:flex;align-items:center;gap:16px;height:var(--header-h);padding:0 24px;background:var(--surface);border-bottom:1px solid var(--border)}
+.topbar h1{font-size:18px;font-weight:600;letter-spacing:-.3px;white-space:nowrap}
+.topbar .sep{width:1px;height:24px;background:var(--border)}
+.topbar .project-name{font-size:14px;color:var(--accent);font-weight:500}
+.topbar .spacer{flex:1}
+.topbar .controls{display:flex;align-items:center;gap:8px}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;font-size:13px;font-weight:500;border-radius:6px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;transition:.15s}
+.btn:hover{background:var(--surface3);border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent2)}
+.btn svg{width:14px;height:14px;fill:currentColor}
+.zoom-group{display:flex;align-items:center;gap:2px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.zoom-group .btn{border:none;border-radius:0;padding:6px 10px}
+.zoom-group .btn+.btn{border-left:1px solid var(--border)}
+.zoom-label{font-size:12px;color:var(--text2);padding:0 8px}
+
+/* ───────── Layout ───────── */
+.app{display:flex;height:calc(100vh - var(--header-h));overflow:hidden}
+
+/* ───────── Sidebar / Task List ───────── */
+.sidebar{width:var(--sidebar-w);min-width:280px;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;position:relative;z-index:5}
+.sidebar-header{display:flex;align-items:center;height:68px;padding:0 12px;border-bottom:1px solid var(--border);font-size:12px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.6px}
+.sidebar-header span:first-child{flex:1;padding-left:8px}
+.sidebar-header span{text-align:center}
+.col-progress{width:70px}
+.col-dates{width:80px}
+.task-list{flex:1;overflow-y:auto;overflow-x:hidden}
+.task-list::-webkit-scrollbar{width:5px}
+.task-list::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+.task-row{display:flex;align-items:center;height:var(--row-h);border-bottom:1px solid var(--border);padding:0 8px;cursor:pointer;transition:background .12s;position:relative}
+.task-row:hover{background:var(--surface2)}
+.task-row.selected{background:var(--accent-glow)}
+.task-row .indent{flex-shrink:0}
+.task-row .toggle{width:20px;height:20px;display:flex;align-items:center;justify-content:center;border-radius:4px;cursor:pointer;flex-shrink:0;transition:.15s;color:var(--text2)}
+.task-row .toggle:hover{background:var(--surface3);color:var(--text)}
+.task-row .toggle.hidden{visibility:hidden}
+.task-row .toggle svg{width:12px;height:12px;fill:currentColor;transition:transform .2s}
+.task-row .toggle.collapsed svg{transform:rotate(-90deg)}
+
+.task-icon{width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:8px;font-size:11px}
+.task-icon.group{background:rgba(108,140,255,.15);color:var(--accent)}
+.task-icon.task{background:rgba(52,211,153,.15);color:var(--green)}
+.task-icon.milestone{background:rgba(251,191,36,.15);color:var(--yellow)}
+
+.task-name{flex:1;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:400}
+.task-row.group-row .task-name{font-weight:600}
+.task-progress{width:70px;text-align:center;font-size:12px;color:var(--text2)}
+.task-dates{width:80px;text-align:center;font-size:11px;color:var(--text2);white-space:nowrap}
+
+/* Resize handle */
+.sidebar-resize{position:absolute;top:0;right:-3px;width:6px;height:100%;cursor:col-resize;z-index:10}
+.sidebar-resize:hover{background:var(--accent)}
+
+/* ───────── Chart Area ───────── */
+.chart-wrapper{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.chart-header{height:68px;border-bottom:1px solid var(--border);position:relative;overflow:hidden;background:var(--surface)}
+.chart-header-inner{display:flex;flex-direction:column;height:100%;position:absolute;top:0;left:0}
+.month-row,.day-row{display:flex;height:50%}
+.month-cell{display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:var(--text2);border-right:1px solid var(--border);border-bottom:1px solid var(--border);white-space:nowrap}
+.day-cell{display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--text2);border-right:1px solid rgba(53,58,77,.5);width:var(--cell-w)}
+.day-cell.weekend{color:rgba(148,153,174,.4)}
+.day-cell.today{color:var(--accent);font-weight:700}
+
+.chart-body{flex:1;overflow:auto;position:relative}
+.chart-body::-webkit-scrollbar{width:8px;height:8px}
+.chart-body::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+.chart-body::-webkit-scrollbar-corner{background:transparent}
+
+.chart-canvas{position:relative;min-height:100%}
+
+/* Grid lines */
+.grid-lines{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
+.grid-col{position:absolute;top:0;height:100%;border-right:1px solid rgba(53,58,77,.3);width:var(--cell-w)}
+.grid-col.weekend{background:rgba(53,58,77,.1)}
+.grid-col.today{background:rgba(108,140,255,.06);border-right:2px solid var(--accent)}
+
+/* Row backgrounds */
+.chart-row{position:absolute;left:0;width:100%;height:var(--row-h);border-bottom:1px solid rgba(53,58,77,.25)}
+.chart-row:hover{background:rgba(108,140,255,.03)}
+
+/* Gantt Bars */
+.gantt-bar{position:absolute;height:22px;top:50%;transform:translateY(-50%);border-radius:5px;cursor:grab;transition:box-shadow .15s;z-index:3;display:flex;align-items:center;min-width:8px}
+.gantt-bar:hover{box-shadow:0 0 0 2px rgba(255,255,255,.15),0 4px 12px rgba(0,0,0,.3);z-index:4}
+.gantt-bar.dragging{opacity:.85;cursor:grabbing;z-index:10;box-shadow:0 0 0 2px var(--accent),0 6px 20px rgba(0,0,0,.4)}
+.gantt-bar .bar-fill{position:absolute;left:0;top:0;height:100%;border-radius:5px;opacity:.3}
+.gantt-bar .bar-label{font-size:11px;color:#fff;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;z-index:1}
+.gantt-bar .resize-handle{position:absolute;top:0;width:8px;height:100%;cursor:ew-resize;z-index:2}
+.gantt-bar .resize-handle.left{left:-2px;border-radius:5px 0 0 5px}
+.gantt-bar .resize-handle.right{right:-2px;border-radius:0 5px 5px 0}
+.gantt-bar .resize-handle:hover{background:rgba(255,255,255,.15)}
+
+/* Group bar */
+.gantt-bar.group{height:10px;border-radius:3px;background:var(--accent);opacity:.7}
+.gantt-bar.group::before,.gantt-bar.group::after{content:'';position:absolute;bottom:-4px;width:8px;height:8px;background:var(--accent);clip-path:polygon(0 0,100% 0,50% 100%)}
+.gantt-bar.group::before{left:0}
+.gantt-bar.group::after{right:0}
+
+/* Milestone diamond */
+.milestone-marker{position:absolute;width:18px;height:18px;top:50%;transform:translateY(-50%) rotate(45deg);border-radius:3px;cursor:grab;z-index:3;transition:box-shadow .15s}
+.milestone-marker:hover{box-shadow:0 0 0 3px rgba(255,255,255,.15),0 4px 12px rgba(0,0,0,.3);z-index:4}
+.milestone-marker.dragging{cursor:grabbing;z-index:10;box-shadow:0 0 0 3px var(--accent),0 6px 20px rgba(0,0,0,.4)}
+.milestone-label{position:absolute;top:50%;transform:translateY(-50%);left:26px;font-size:11px;color:var(--text2);white-space:nowrap;pointer-events:none;z-index:3}
+
+/* Dependency arrows */
+.dependency-svg{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2}
+.dep-path{fill:none;stroke:var(--text2);stroke-width:1.5;opacity:.45}
+.dep-arrow{fill:var(--text2);opacity:.45}
+.dep-path.highlight,.dep-arrow.highlight{opacity:1;stroke:var(--accent);fill:var(--accent)}
+
+/* Today line */
+.today-line{position:absolute;top:0;width:2px;height:100%;background:var(--accent);z-index:5;pointer-events:none}
+.today-line::before{content:'Today';position:absolute;top:-20px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--accent);white-space:nowrap;font-weight:600}
+
+/* Tooltip */
+.tooltip{position:fixed;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px 16px;font-size:12px;color:var(--text);pointer-events:none;z-index:100;box-shadow:0 8px 24px rgba(0,0,0,.4);max-width:260px;opacity:0;transition:opacity .15s}
+.tooltip.visible{opacity:1}
+.tooltip .tt-title{font-weight:600;font-size:13px;margin-bottom:6px}
+.tooltip .tt-row{display:flex;justify-content:space-between;gap:12px;margin-top:3px;color:var(--text2)}
+.tooltip .tt-row span:last-child{color:var(--text);font-weight:500}
+
+/* Edit Modal */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:200;display:none;align-items:center;justify-content:center}
+.modal-overlay.open{display:flex}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;width:420px;max-height:80vh;overflow-y:auto;box-shadow:0 16px 48px rgba(0,0,0,.5)}
+.modal h2{font-size:16px;margin-bottom:16px;font-weight:600}
+.modal label{display:block;font-size:12px;color:var(--text2);margin-bottom:4px;margin-top:12px}
+.modal input,.modal select{width:100%;padding:8px 10px;font-size:13px;border:1px solid var(--border);border-radius:6px;background:var(--surface2);color:var(--text);outline:none}
+.modal input:focus,.modal select:focus{border-color:var(--accent)}
+.modal .modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:20px}
+.modal .progress-bar-container{width:100%;height:6px;background:var(--surface3);border-radius:3px;margin-top:4px}
+.modal .progress-bar-fill{height:100%;border-radius:3px;background:var(--accent);transition:width .2s}
+
+/* Status badge */
+.status-dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px;flex-shrink:0}
+.status-dot.not-started{background:var(--text2)}
+.status-dot.in-progress{background:var(--accent)}
+.status-dot.completed{background:var(--green)}
+.status-dot.delayed{background:var(--red)}
+</style>
+</head>
+<body>
+
+<!-- Top Bar -->
+<div class="topbar">
+  <h1>Gantt Chart</h1>
+  <div class="sep"></div>
+  <div class="project-name">Website Redesign Project</div>
+  <div class="spacer"></div>
+  <div class="controls">
+    <div class="zoom-group">
+      <button class="btn" onclick="zoomOut()" title="Zoom out"><svg viewBox="0 0 16 16"><path d="M3 8h10" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
+      <span class="zoom-label" id="zoomLabel">Day</span>
+      <button class="btn" onclick="zoomIn()" title="Zoom in"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
+    </div>
+    <button class="btn" onclick="scrollToToday()"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.5" fill="none"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg> Today</button>
+    <button class="btn" onclick="expandAll()">Expand All</button>
+    <button class="btn" onclick="collapseAll()">Collapse All</button>
+    <button class="btn primary" onclick="openAddTask()"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" fill="none"/></svg> Add Task</button>
+  </div>
+</div>
+
+<div class="app">
+  <!-- Sidebar -->
+  <div class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <span>Task Name</span>
+      <span class="col-progress">Progress</span>
+      <span class="col-dates">Dates</span>
+    </div>
+    <div class="task-list" id="taskList"></div>
+    <div class="sidebar-resize" id="sidebarResize"></div>
+  </div>
+
+  <!-- Chart -->
+  <div class="chart-wrapper">
+    <div class="chart-header" id="chartHeader">
+      <div class="chart-header-inner" id="chartHeaderInner"></div>
+    </div>
+    <div class="chart-body" id="chartBody">
+      <div class="chart-canvas" id="chartCanvas">
+        <div class="grid-lines" id="gridLines"></div>
+        <svg class="dependency-svg" id="depSvg"></svg>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Tooltip -->
+<div class="tooltip" id="tooltip"></div>
+
+<!-- Edit Modal -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal" id="modal">
+    <h2 id="modalTitle">Edit Task</h2>
+    <label>Task Name</label>
+    <input id="mName" type="text" placeholder="Task name">
+    <label>Type</label>
+    <select id="mType"><option value="task">Task</option><option value="group">Group</option><option value="milestone">Milestone</option></select>
+    <label>Start Date</label>
+    <input id="mStart" type="date">
+    <label>End Date</label>
+    <input id="mEnd" type="date">
+    <label>Progress (<span id="mProgVal">0</span>%)</label>
+    <input id="mProgress" type="range" min="0" max="100" value="0" oninput="document.getElementById('mProgVal').textContent=this.value">
+    <div class="progress-bar-container"><div class="progress-bar-fill" id="mProgBar" style="width:0%"></div></div>
+    <label>Color</label>
+    <input id="mColor" type="color" value="#6c8cff">
+    <label>Depends On (comma-separated IDs)</label>
+    <input id="mDeps" type="text" placeholder="e.g. 2,5">
+    <div class="modal-actions">
+      <button class="btn" onclick="deleteTask()" id="btnDelete" style="margin-right:auto;color:var(--red)">Delete</button>
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn primary" onclick="saveTask()">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  DATA MODEL
+// ═══════════════════════════════════════════════════════════════
+const TODAY = new Date(); TODAY.setHours(0,0,0,0);
+
+function d(y,m,day){return new Date(y,m-1,day)}
+function addDays(dt,n){const r=new Date(dt);r.setDate(r.getDate()+n);return r}
+function diffDays(a,b){return Math.round((b-a)/864e5)}
+function fmtDate(dt){const mm=String(dt.getMonth()+1).padStart(2,'0'),dd=String(dt.getDate()).padStart(2,'0');return mm+'/'+dd}
+function fmtISO(dt){return dt.toISOString().slice(0,10)}
+function parseISO(s){const p=s.split('-');return new Date(+p[0],+p[1]-1,+p[2])}
+
+let nextId = 100;
+const COLORS = {blue:'#6c8cff',green:'#34d399',orange:'#fb923c',red:'#f87171',purple:'#a78bfa',yellow:'#fbbf24',cyan:'#22d3ee'};
+
+let tasks = [
+  {id:1, name:'Planning Phase', type:'group', start:d(2026,5,1), end:d(2026,5,15), progress:100, color:COLORS.blue, parent:null, collapsed:false, deps:[]},
+  {id:2, name:'Requirements Gathering', type:'task', start:d(2026,5,1), end:d(2026,5,7), progress:100, color:COLORS.blue, parent:1, deps:[]},
+  {id:3, name:'Stakeholder Interviews', type:'task', start:d(2026,5,5), end:d(2026,5,10), progress:100, color:COLORS.blue, parent:1, deps:[2]},
+  {id:4, name:'Project Charter Approval', type:'milestone', start:d(2026,5,12), end:d(2026,5,12), progress:100, color:COLORS.yellow, parent:1, deps:[3]},
+  {id:5, name:'Technical Spec', type:'task', start:d(2026,5,10), end:d(2026,5,15), progress:80, color:COLORS.cyan, parent:1, deps:[3]},
+
+  {id:10, name:'Design Phase', type:'group', start:d(2026,5,13), end:d(2026,6,5), progress:55, color:COLORS.purple, parent:null, collapsed:false, deps:[]},
+  {id:11, name:'Wireframes', type:'task', start:d(2026,5,13), end:d(2026,5,20), progress:100, color:COLORS.purple, parent:10, deps:[4]},
+  {id:12, name:'UI Mockups', type:'task', start:d(2026,5,18), end:d(2026,5,28), progress:65, color:COLORS.purple, parent:10, deps:[11]},
+  {id:13, name:'Design System Setup', type:'task', start:d(2026,5,22), end:d(2026,6,2), progress:30, color:COLORS.purple, parent:10, deps:[11]},
+  {id:14, name:'Design Review', type:'milestone', start:d(2026,6,5), end:d(2026,6,5), progress:0, color:COLORS.yellow, parent:10, deps:[12,13]},
+
+  {id:20, name:'Development Phase', type:'group', start:d(2026,5,25), end:d(2026,7,10), progress:20, color:COLORS.green, parent:null, collapsed:false, deps:[]},
+  {id:21, name:'Frontend Setup', type:'task', start:d(2026,5,25), end:d(2026,6,5), progress:50, color:COLORS.green, parent:20, deps:[12]},
+  {id:22, name:'Backend API', type:'task', start:d(2026,5,28), end:d(2026,6,18), progress:25, color:COLORS.green, parent:20, deps:[5]},
+  {id:23, name:'Authentication Module', type:'task', start:d(2026,6,5), end:d(2026,6,20), progress:10, color:COLORS.orange, parent:20, deps:[21]},
+  {id:24, name:'Dashboard Views', type:'task', start:d(2026,6,10), end:d(2026,6,28), progress:0, color:COLORS.green, parent:20, deps:[21]},
+  {id:25, name:'Data Integration', type:'task', start:d(2026,6,18), end:d(2026,7,5), progress:0, color:COLORS.cyan, parent:20, deps:[22,23]},
+  {id:26, name:'Code Freeze', type:'milestone', start:d(2026,7,10), end:d(2026,7,10), progress:0, color:COLORS.red, parent:20, deps:[24,25]},
+
+  {id:30, name:'Testing & Launch', type:'group', start:d(2026,7,1), end:d(2026,7,25), progress:0, color:COLORS.orange, parent:null, collapsed:false, deps:[]},
+  {id:31, name:'QA Testing', type:'task', start:d(2026,7,1), end:d(2026,7,12), progress:0, color:COLORS.orange, parent:30, deps:[24]},
+  {id:32, name:'Performance Testing', type:'task', start:d(2026,7,8), end:d(2026,7,15), progress:0, color:COLORS.orange, parent:30, deps:[25]},
+  {id:33, name:'UAT', type:'task', start:d(2026,7,12), end:d(2026,7,20), progress:0, color:COLORS.red, parent:30, deps:[31,32]},
+  {id:34, name:'Go Live', type:'milestone', start:d(2026,7,25), end:d(2026,7,25), progress:0, color:COLORS.yellow, parent:30, deps:[33]},
+];
+
+// ═══════════════════════════════════════════════════════════════
+//  ZOOM
+// ═══════════════════════════════════════════════════════════════
+const ZOOM_LEVELS = [24,30,38,50,64];
+let zoomIdx = 2;
+function getCellW(){return ZOOM_LEVELS[zoomIdx]}
+function zoomIn(){if(zoomIdx<ZOOM_LEVELS.length-1){zoomIdx++;applyZoom()}}
+function zoomOut(){if(zoomIdx>0){zoomIdx--;applyZoom()}}
+function applyZoom(){
+  document.documentElement.style.setProperty('--cell-w',getCellW()+'px');
+  const labels=['3-Day','2-Day','Day','Half','Detail'];
+  document.getElementById('zoomLabel').textContent=labels[zoomIdx];
+  render();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  TIME RANGE
+// ═══════════════════════════════════════════════════════════════
+function getTimeRange(){
+  let minD=new Date(TODAY), maxD=new Date(TODAY);
+  tasks.forEach(t=>{if(t.start<minD)minD=new Date(t.start);if(t.end>maxD)maxD=new Date(t.end)});
+  minD=addDays(minD,-7);maxD=addDays(maxD,14);
+  return{start:minD,end:maxD,days:diffDays(minD,maxD)+1};
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  VISIBLE TASKS (flattened, respecting collapse)
+// ═══════════════════════════════════════════════════════════════
+function getVisibleTasks(){
+  const roots=tasks.filter(t=>t.parent===null);
+  const result=[];
+  function walk(list,depth){
+    list.forEach(t=>{
+      const children=tasks.filter(c=>c.parent===t.id);
+      t._depth=depth;
+      t._hasChildren=children.length>0;
+      result.push(t);
+      if(children.length>0 && !t.collapsed){
+        walk(children,depth+1);
+      }
+    });
+  }
+  walk(roots,0);
+  return result;
+}
+
+function isTaskVisible(id){
+  return getVisibleTasks().some(t=>t.id===id);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  RENDER
+// ═══════════════════════════════════════════════════════════════
+let selectedId = null;
+
+function render(){
+  renderTaskList();
+  renderHeader();
+  renderChart();
+}
+
+function renderTaskList(){
+  const visible = getVisibleTasks();
+  const el = document.getElementById('taskList');
+  el.innerHTML = '';
+  visible.forEach((t,i) => {
+    const row = document.createElement('div');
+    row.className = 'task-row' + (t.type==='group'?' group-row':'') + (t.id===selectedId?' selected':'');
+    row.dataset.id = t.id;
+
+    const indent = document.createElement('span');
+    indent.className = 'indent';
+    indent.style.width = (t._depth * 20) + 'px';
+    row.appendChild(indent);
+
+    const toggle = document.createElement('span');
+    toggle.className = 'toggle' + (!t._hasChildren?' hidden':'') + (t.collapsed?' collapsed':'');
+    toggle.innerHTML = '<svg viewBox="0 0 12 12"><path d="M4 2l4 4-4 4"/></svg>';
+    toggle.addEventListener('click', e => { e.stopPropagation(); t.collapsed=!t.collapsed; render(); });
+    row.appendChild(toggle);
+
+    const icon = document.createElement('span');
+    icon.className = 'task-icon ' + t.type;
+    icon.textContent = t.type==='group'?'G':t.type==='milestone'?'◆':'T';
+    row.appendChild(icon);
+
+    const name = document.createElement('span');
+    name.className = 'task-name';
+    name.textContent = t.name;
+    row.appendChild(name);
+
+    const prog = document.createElement('span');
+    prog.className = 'task-progress';
+    prog.textContent = t.progress + '%';
+    row.appendChild(prog);
+
+    const dates = document.createElement('span');
+    dates.className = 'task-dates';
+    dates.textContent = fmtDate(t.start) + (t.type==='milestone'?'':' – '+fmtDate(t.end));
+    row.appendChild(dates);
+
+    row.addEventListener('click', () => { selectedId = t.id; render(); });
+    row.addEventListener('dblclick', () => openEditTask(t.id));
+    el.appendChild(row);
+  });
+}
+
+function renderHeader(){
+  const range = getTimeRange();
+  const cw = getCellW();
+  const totalW = range.days * cw;
+  const inner = document.getElementById('chartHeaderInner');
+  inner.style.width = totalW + 'px';
+
+  let monthHTML = '';
+  let dayHTML = '';
+  let cur = new Date(range.start);
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+  // Group days by month
+  let monthGroups = [];
+  let lastKey = '';
+  for(let i=0;i<range.days;i++){
+    const dt = addDays(range.start, i);
+    const key = dt.getFullYear()+'-'+dt.getMonth();
+    if(key!==lastKey){monthGroups.push({label:months[dt.getMonth()]+' '+dt.getFullYear(),count:0});lastKey=key}
+    monthGroups[monthGroups.length-1].count++;
+  }
+  monthGroups.forEach(g=>{
+    monthHTML += `<div class="month-cell" style="width:${g.count*cw}px">${g.label}</div>`;
+  });
+
+  for(let i=0;i<range.days;i++){
+    const dt = addDays(range.start, i);
+    const isWeekend = dt.getDay()===0||dt.getDay()===6;
+    const isToday = dt.getTime()===TODAY.getTime();
+    let cls = 'day-cell';
+    if(isWeekend) cls += ' weekend';
+    if(isToday) cls += ' today';
+    const label = cw >= 38 ? dt.getDate() : (i%2===0?dt.getDate():'');
+    dayHTML += `<div class="${cls}">${label}</div>`;
+  }
+
+  inner.innerHTML = `<div class="month-row">${monthHTML}</div><div class="day-row">${dayHTML}</div>`;
+}
+
+function renderChart(){
+  const range = getTimeRange();
+  const cw = getCellW();
+  const totalW = range.days * cw;
+  const visible = getVisibleTasks();
+  const canvas = document.getElementById('chartCanvas');
+  canvas.style.width = totalW + 'px';
+  canvas.style.height = (visible.length * 40) + 'px';
+
+  // Grid
+  const gridEl = document.getElementById('gridLines');
+  let gridHTML = '';
+  for(let i=0;i<range.days;i++){
+    const dt = addDays(range.start, i);
+    const isWeekend = dt.getDay()===0||dt.getDay()===6;
+    const isToday = dt.getTime()===TODAY.getTime();
+    let cls = 'grid-col';
+    if(isWeekend) cls += ' weekend';
+    if(isToday) cls += ' today';
+    gridHTML += `<div class="${cls}" style="left:${i*cw}px"></div>`;
+  }
+  gridEl.innerHTML = gridHTML;
+
+  // Remove old bars, rows, milestones, today-line
+  canvas.querySelectorAll('.chart-row,.gantt-bar,.milestone-marker,.milestone-label,.today-line').forEach(e=>e.remove());
+
+  // Row backgrounds
+  visible.forEach((_,i)=>{
+    const r = document.createElement('div');
+    r.className = 'chart-row';
+    r.style.top = i*40+'px';
+    canvas.appendChild(r);
+  });
+
+  // Bars
+  visible.forEach((t,i)=>{
+    const startOff = diffDays(range.start, t.start);
+    const durDays = diffDays(t.start, t.end) + 1;
+    const x = startOff * cw;
+    const w = durDays * cw;
+    const y = i * 40;
+
+    if(t.type === 'milestone'){
+      const m = document.createElement('div');
+      m.className = 'milestone-marker';
+      m.style.background = t.color;
+      m.style.left = (x + cw/2 - 9) + 'px';
+      m.style.top = (y + 20) + 'px';
+      m.dataset.id = t.id;
+      setupDrag(m, t, range, 'milestone');
+      setupTooltip(m, t);
+      m.addEventListener('dblclick', ()=>openEditTask(t.id));
+      canvas.appendChild(m);
+
+      const lb = document.createElement('span');
+      lb.className = 'milestone-label';
+      lb.textContent = t.name;
+      lb.style.left = (x + cw/2 + 16) + 'px';
+      lb.style.top = (y + 20) + 'px';
+      canvas.appendChild(lb);
+    } else if(t.type === 'group'){
+      const bar = document.createElement('div');
+      bar.className = 'gantt-bar group';
+      bar.style.left = x + 'px';
+      bar.style.width = w + 'px';
+      bar.style.background = t.color;
+      bar.style.top = (y + 20) + 'px';
+      bar.dataset.id = t.id;
+      setupTooltip(bar, t);
+      bar.addEventListener('dblclick', ()=>openEditTask(t.id));
+      canvas.appendChild(bar);
+    } else {
+      const bar = document.createElement('div');
+      bar.className = 'gantt-bar';
+      bar.style.left = x + 'px';
+      bar.style.width = Math.max(w, 8) + 'px';
+      bar.style.background = t.color;
+      bar.style.top = (y + 20) + 'px';
+      bar.dataset.id = t.id;
+
+      const fill = document.createElement('div');
+      fill.className = 'bar-fill';
+      fill.style.width = t.progress + '%';
+      fill.style.background = '#fff';
+      bar.appendChild(fill);
+
+      if(w > 50){
+        const lbl = document.createElement('span');
+        lbl.className = 'bar-label';
+        lbl.textContent = t.name;
+        bar.appendChild(lbl);
+      }
+
+      const lh = document.createElement('div');
+      lh.className = 'resize-handle left';
+      bar.appendChild(lh);
+      const rh = document.createElement('div');
+      rh.className = 'resize-handle right';
+      bar.appendChild(rh);
+
+      setupDrag(bar, t, range, 'bar');
+      setupResize(lh, bar, t, range, 'left');
+      setupResize(rh, bar, t, range, 'right');
+      setupTooltip(bar, t);
+      bar.addEventListener('dblclick', e=>{e.stopPropagation();openEditTask(t.id)});
+
+      canvas.appendChild(bar);
+    }
+  });
+
+  // Today line
+  const todayOff = diffDays(range.start, TODAY);
+  if(todayOff >= 0 && todayOff < range.days){
+    const tl = document.createElement('div');
+    tl.className = 'today-line';
+    tl.style.left = (todayOff * cw + cw/2) + 'px';
+    canvas.appendChild(tl);
+  }
+
+  renderDependencies();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  DEPENDENCIES (SVG Arrows)
+// ═══════════════════════════════════════════════════════════════
+function renderDependencies(){
+  const svg = document.getElementById('depSvg');
+  svg.innerHTML = '';
+  const range = getTimeRange();
+  const cw = getCellW();
+  const visible = getVisibleTasks();
+
+  visible.forEach((t, ti) => {
+    if(!t.deps || t.deps.length === 0) return;
+    t.deps.forEach(depId => {
+      const si = visible.findIndex(v => v.id === depId);
+      if(si === -1) return;
+      const src = visible[si];
+
+      // Source: end of bar, Target: start of bar
+      const srcEndDay = diffDays(range.start, src.end) + 1;
+      const srcX = srcEndDay * cw;
+      const srcY = si * 40 + 20;
+
+      const tgtStartDay = diffDays(range.start, t.start);
+      let tgtX = tgtStartDay * cw;
+      let tgtY = ti * 40 + 20;
+      if(t.type === 'milestone') tgtX += cw/2 - 9;
+
+      // Draw path with right angle
+      const midX = srcX + 12;
+      const pathD = `M${srcX},${srcY} L${midX},${srcY} L${midX},${tgtY} L${tgtX},${tgtY}`;
+
+      const isHighlight = t.id === selectedId || depId === selectedId;
+
+      const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+      path.setAttribute('d', pathD);
+      path.setAttribute('class', 'dep-path' + (isHighlight?' highlight':''));
+      svg.appendChild(path);
+
+      // Arrow head
+      const arrow = document.createElementNS('http://www.w3.org/2000/svg','polygon');
+      arrow.setAttribute('points', `${tgtX},${tgtY} ${tgtX-6},${tgtY-4} ${tgtX-6},${tgtY+4}`);
+      arrow.setAttribute('class', 'dep-arrow' + (isHighlight?' highlight':''));
+      svg.appendChild(arrow);
+    });
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  DRAG & DROP
+// ═══════════════════════════════════════════════════════════════
+function setupDrag(el, task, range, kind){
+  let startX, origStart, origEnd;
+  function onDown(e){
+    if(e.target.classList.contains('resize-handle')) return;
+    e.preventDefault();
+    startX = e.clientX;
+    origStart = new Date(task.start);
+    origEnd = new Date(task.end);
+    el.classList.add('dragging');
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }
+  function onMove(e){
+    const dx = e.clientX - startX;
+    const daysDelta = Math.round(dx / getCellW());
+    task.start = addDays(origStart, daysDelta);
+    task.end = addDays(origEnd, daysDelta);
+    updateGroupBounds(task);
+    render();
+    el = document.querySelector(`[data-id="${task.id}"]`);
+    if(el) el.classList.add('dragging');
+  }
+  function onUp(){
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+    if(el) el.classList.remove('dragging');
+    render();
+  }
+  el.addEventListener('mousedown', onDown);
+}
+
+function setupResize(handle, bar, task, range, side){
+  let startX, origVal;
+  function onDown(e){
+    e.preventDefault();
+    e.stopPropagation();
+    startX = e.clientX;
+    origVal = new Date(side==='left'?task.start:task.end);
+    bar.classList.add('dragging');
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }
+  function onMove(e){
+    const dx = e.clientX - startX;
+    const daysDelta = Math.round(dx / getCellW());
+    if(side==='left'){
+      const newStart = addDays(origVal, daysDelta);
+      if(newStart <= task.end) task.start = newStart;
+    } else {
+      const newEnd = addDays(origVal, daysDelta);
+      if(newEnd >= task.start) task.end = newEnd;
+    }
+    updateGroupBounds(task);
+    render();
+  }
+  function onUp(){
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+    render();
+  }
+  handle.addEventListener('mousedown', onDown);
+}
+
+function updateGroupBounds(task){
+  if(task.parent === null) return;
+  const parent = tasks.find(t=>t.id===task.parent);
+  if(!parent || parent.type !== 'group') return;
+  const children = tasks.filter(t=>t.parent===parent.id);
+  if(children.length === 0) return;
+  let minS = children[0].start, maxE = children[0].end;
+  children.forEach(c=>{if(c.start<minS)minS=new Date(c.start);if(c.end>maxE)maxE=new Date(c.end)});
+  parent.start = minS;
+  parent.end = maxE;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  TOOLTIP
+// ═══════════════════════════════════════════════════════════════
+function setupTooltip(el, task){
+  el.addEventListener('mouseenter', e => {
+    const tt = document.getElementById('tooltip');
+    const dur = diffDays(task.start, task.end) + 1;
+    const depNames = (task.deps||[]).map(id=>{const t=tasks.find(x=>x.id===id);return t?t.name:'?'}).join(', ');
+    tt.innerHTML = `
+      <div class="tt-title">${task.name}</div>
+      <div class="tt-row"><span>Type:</span><span>${task.type}</span></div>
+      <div class="tt-row"><span>Start:</span><span>${fmtISO(task.start)}</span></div>
+      <div class="tt-row"><span>End:</span><span>${fmtISO(task.end)}</span></div>
+      <div class="tt-row"><span>Duration:</span><span>${dur} day${dur>1?'s':''}</span></div>
+      <div class="tt-row"><span>Progress:</span><span>${task.progress}%</span></div>
+      ${depNames?`<div class="tt-row"><span>Depends on:</span><span>${depNames}</span></div>`:''}
+    `;
+    tt.classList.add('visible');
+    positionTooltip(e);
+  });
+  el.addEventListener('mousemove', positionTooltip);
+  el.addEventListener('mouseleave', () => {
+    document.getElementById('tooltip').classList.remove('visible');
+  });
+}
+function positionTooltip(e){
+  const tt = document.getElementById('tooltip');
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if(x + 260 > window.innerWidth) x = e.clientX - 270;
+  if(y + 180 > window.innerHeight) y = e.clientY - 190;
+  tt.style.left = x+'px';
+  tt.style.top = y+'px';
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  MODAL (Add/Edit)
+// ═══════════════════════════════════════════════════════════════
+let editingId = null;
+
+function openEditTask(id){
+  editingId = id;
+  const t = tasks.find(x=>x.id===id);
+  if(!t) return;
+  document.getElementById('modalTitle').textContent = 'Edit Task';
+  document.getElementById('mName').value = t.name;
+  document.getElementById('mType').value = t.type;
+  document.getElementById('mStart').value = fmtISO(t.start);
+  document.getElementById('mEnd').value = fmtISO(t.end);
+  document.getElementById('mProgress').value = t.progress;
+  document.getElementById('mProgVal').textContent = t.progress;
+  document.getElementById('mProgBar').style.width = t.progress+'%';
+  document.getElementById('mColor').value = t.color;
+  document.getElementById('mDeps').value = (t.deps||[]).join(',');
+  document.getElementById('btnDelete').style.display = '';
+  document.getElementById('modalOverlay').classList.add('open');
+  document.getElementById('mProgress').addEventListener('input', function(){
+    document.getElementById('mProgBar').style.width = this.value+'%';
+  });
+}
+
+function openAddTask(){
+  editingId = null;
+  document.getElementById('modalTitle').textContent = 'Add Task';
+  document.getElementById('mName').value = '';
+  document.getElementById('mType').value = 'task';
+  document.getElementById('mStart').value = fmtISO(TODAY);
+  document.getElementById('mEnd').value = fmtISO(addDays(TODAY,7));
+  document.getElementById('mProgress').value = 0;
+  document.getElementById('mProgVal').textContent = '0';
+  document.getElementById('mProgBar').style.width = '0%';
+  document.getElementById('mColor').value = '#6c8cff';
+  document.getElementById('mDeps').value = '';
+  document.getElementById('btnDelete').style.display = 'none';
+  document.getElementById('modalOverlay').classList.add('open');
+}
+
+function closeModal(){
+  document.getElementById('modalOverlay').classList.remove('open');
+}
+
+function saveTask(){
+  const name = document.getElementById('mName').value.trim();
+  if(!name) return;
+  const type = document.getElementById('mType').value;
+  const start = parseISO(document.getElementById('mStart').value);
+  const end = parseISO(document.getElementById('mEnd').value);
+  const progress = parseInt(document.getElementById('mProgress').value);
+  const color = document.getElementById('mColor').value;
+  const depsStr = document.getElementById('mDeps').value.trim();
+  const deps = depsStr ? depsStr.split(',').map(s=>parseInt(s.trim())).filter(n=>!isNaN(n)) : [];
+
+  if(editingId !== null){
+    const t = tasks.find(x=>x.id===editingId);
+    if(t){
+      t.name=name; t.type=type; t.start=start; t.end=end; t.progress=progress; t.color=color; t.deps=deps;
+      updateGroupBounds(t);
+    }
+  } else {
+    tasks.push({id:nextId++, name, type, start, end, progress, color, parent:null, collapsed:false, deps});
+  }
+  closeModal();
+  render();
+}
+
+function deleteTask(){
+  if(editingId === null) return;
+  // Remove task and its children
+  function removeTree(id){
+    const children = tasks.filter(t=>t.parent===id);
+    children.forEach(c=>removeTree(c.id));
+    const idx = tasks.findIndex(t=>t.id===id);
+    if(idx!==-1) tasks.splice(idx,1);
+    // Remove from deps
+    tasks.forEach(t=>{if(t.deps) t.deps=t.deps.filter(d=>d!==id)});
+  }
+  removeTree(editingId);
+  editingId=null;
+  closeModal();
+  render();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  EXPAND / COLLAPSE
+// ═══════════════════════════════════════════════════════════════
+function expandAll(){tasks.forEach(t=>{if(t.type==='group')t.collapsed=false});render()}
+function collapseAll(){tasks.forEach(t=>{if(t.type==='group')t.collapsed=true});render()}
+
+// ═══════════════════════════════════════════════════════════════
+//  SCROLL TO TODAY
+// ═══════════════════════════════════════════════════════════════
+function scrollToToday(){
+  const range = getTimeRange();
+  const cw = getCellW();
+  const off = diffDays(range.start, TODAY);
+  const chartBody = document.getElementById('chartBody');
+  chartBody.scrollLeft = Math.max(0, off * cw - chartBody.clientWidth/2);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  SYNCHRONIZED SCROLL
+// ═══════════════════════════════════════════════════════════════
+function setupSync(){
+  const chartBody = document.getElementById('chartBody');
+  const chartHeader = document.getElementById('chartHeader');
+  const taskList = document.getElementById('taskList');
+
+  chartBody.addEventListener('scroll', () => {
+    chartHeader.scrollLeft = chartBody.scrollLeft;
+    taskList.scrollTop = chartBody.scrollTop;
+  });
+  taskList.addEventListener('scroll', () => {
+    chartBody.scrollTop = taskList.scrollTop;
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  SIDEBAR RESIZE
+// ═══════════════════════════════════════════════════════════════
+function setupSidebarResize(){
+  const handle = document.getElementById('sidebarResize');
+  const sidebar = document.getElementById('sidebar');
+  let startX, startW;
+  handle.addEventListener('mousedown', e=>{
+    e.preventDefault();
+    startX=e.clientX; startW=sidebar.offsetWidth;
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+  function onMove(e){
+    const w = Math.max(200, Math.min(600, startW + e.clientX - startX));
+    sidebar.style.width = w+'px';
+  }
+  function onUp(){
+    document.removeEventListener('mousemove',onMove);
+    document.removeEventListener('mouseup',onUp);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CLOSE MODAL ON OVERLAY CLICK / ESC
+// ═══════════════════════════════════════════════════════════════
+document.getElementById('modalOverlay').addEventListener('click', e=>{
+  if(e.target===document.getElementById('modalOverlay')) closeModal();
+});
+document.addEventListener('keydown', e=>{
+  if(e.key==='Escape') closeModal();
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════════
+setupSync();
+setupSidebarResize();
+render();
+scrollToToday();
+</script>
+</body>
+</html>

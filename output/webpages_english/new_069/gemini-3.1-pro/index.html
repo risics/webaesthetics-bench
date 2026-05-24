@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JSON Formatter & Validator</title>
+<style>
+    :root {
+        --bg: #1e1e1e;
+        --fg: #d4d4d4;
+        --panel-bg: #252526;
+        --border: #333;
+        --key-color: #9cdcfe;
+        --string-color: #ce9178;
+        --number-color: #b5cea8;
+        --boolean-color: #569cd6;
+        --null-color: #569cd6;
+        --font-family: 'Consolas', 'Courier New', monospace;
+        --highlight: #2a2d2e;
+    }
+
+    body {
+        margin: 0;
+        padding: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        background-color: var(--bg);
+        color: var(--fg);
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        overflow: hidden;
+    }
+
+    header {
+        padding: 12px 20px;
+        background-color: #333333;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        z-index: 10;
+    }
+
+    h1 {
+        margin: 0;
+        font-size: 1.2rem;
+        color: #fff;
+    }
+
+    .controls {
+        display: flex;
+        gap: 10px;
+    }
+
+    .controls button {
+        background-color: #0e639c;
+        color: white;
+        border: none;
+        padding: 8px 16px;
+        cursor: pointer;
+        border-radius: 4px;
+        font-size: 14px;
+        font-weight: 500;
+        transition: background-color 0.2s;
+    }
+
+    .controls button:hover {
+        background-color: #1177bb;
+    }
+
+    .controls button.active {
+        background-color: #1177bb;
+        box-shadow: inset 0 0 5px rgba(0,0,0,0.3);
+    }
+
+    main {
+        display: flex;
+        flex: 1;
+        overflow: hidden;
+    }
+
+    .pane {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        border-right: 1px solid var(--border);
+        min-width: 0; /* important for flex overflow */
+    }
+
+    .pane:last-child {
+        border-right: none;
+    }
+
+    .pane-header {
+        padding: 10px 15px;
+        background-color: var(--panel-bg);
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .pane-header h2 {
+        margin: 0;
+        font-size: 0.95rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #ccc;
+    }
+
+    #status-indicator {
+        font-size: 0.8rem;
+        padding: 4px 10px;
+        border-radius: 12px;
+        font-weight: bold;
+    }
+    #status-indicator.valid {
+        background-color: rgba(35, 209, 139, 0.2);
+        color: #23d18b;
+    }
+    #status-indicator.invalid {
+        background-color: rgba(241, 76, 76, 0.2);
+        color: #f14c4c;
+    }
+    #status-indicator.empty {
+        background-color: transparent;
+        color: transparent;
+    }
+
+    textarea, .output-content {
+        flex: 1;
+        background-color: var(--bg);
+        color: var(--fg);
+        border: none;
+        padding: 15px;
+        font-family: var(--font-family);
+        font-size: 14px;
+        line-height: 1.5;
+        resize: none;
+        outline: none;
+        overflow: auto;
+        white-space: pre-wrap; /* For minified text wrapping */
+        word-break: break-all;
+    }
+
+    #output-tree {
+        white-space: pre;
+        word-break: normal;
+    }
+
+    .hidden {
+        display: none !important;
+    }
+
+    /* JSON Tree styles */
+    .json-key { color: var(--key-color); }
+    .json-string { color: var(--string-color); }
+    .json-number { color: var(--number-color); }
+    .json-boolean { color: var(--boolean-color); }
+    .json-null { color: var(--null-color); }
+
+    .json-complex {
+        position: relative;
+    }
+
+    .json-open {
+        position: relative;
+    }
+
+    .json-children {
+        padding-left: 20px;
+        border-left: 1px solid #444;
+        margin-left: 6px;
+    }
+
+    .json-complex.collapsed > .json-children {
+        display: none;
+    }
+
+    .json-complex.collapsed > .json-close {
+        display: inline;
+    }
+
+    .toggle-btn {
+        position: absolute;
+        left: -14px;
+        top: 6px;
+        width: 0;
+        height: 0;
+        border-left: 4px solid transparent;
+        border-right: 4px solid transparent;
+        border-top: 5px solid #888;
+        cursor: pointer;
+        transition: transform 0.1s;
+    }
+
+    .json-complex.collapsed > .json-open > .toggle-btn {
+        transform: rotate(-90deg);
+        top: 5px;
+        left: -12px;
+    }
+
+    .toggle-btn:hover {
+        border-top-color: #ccc;
+    }
+
+    .json-placeholder {
+        display: none;
+        color: #888;
+        cursor: pointer;
+        background: #333;
+        padding: 0 5px;
+        border-radius: 3px;
+        margin: 0 4px;
+        font-size: 0.9em;
+    }
+
+    .json-placeholder:hover {
+        background: #444;
+        color: #ccc;
+    }
+
+    .json-complex.collapsed > .json-placeholder {
+        display: inline;
+    }
+
+    .json-item {
+        /* Add hover effect for rows if desired */
+    }
+</style>
+</head>
+<body>
+    <header>
+        <h1>JSON Formatter & Validator</h1>
+        <div class="controls">
+            <button id="btn-format" class="active">Tree View</button>
+            <button id="btn-minify">Minified</button>
+        </div>
+    </header>
+    <main>
+        <div class="pane input-pane">
+            <div class="pane-header">
+                <h2>Input</h2>
+                <span id="status-indicator" class="empty">Waiting for input...</span>
+            </div>
+            <textarea id="json-input" placeholder="Paste your JSON here..." spellcheck="false"></textarea>
+        </div>
+        <div class="pane output-pane">
+            <div class="pane-header">
+                <h2>Output</h2>
+            </div>
+            <div id="output-tree" class="output-content"></div>
+            <textarea id="output-minified" class="output-content hidden" readonly spellcheck="false"></textarea>
+        </div>
+    </main>
+
+    <script>
+        const input = document.getElementById('json-input');
+        const status = document.getElementById('status-indicator');
+        const outputTree = document.getElementById('output-tree');
+        const outputMinified = document.getElementById('output-minified');
+        const btnFormat = document.getElementById('btn-format');
+        const btnMinify = document.getElementById('btn-minify');
+
+        let parsedData = null;
+
+        // Sample JSON for initial load
+        const sampleJSON = {
+            "name": "JSON Formatter",
+            "version": 1.0,
+            "isAwesome": true,
+            "features": ["validation", "formatting", "minification", "syntax highlighting"],
+            "settings": {
+                "theme": "dark",
+                "indentation": 2
+            },
+            "nullValue": null
+        };
+        input.value = JSON.stringify(sampleJSON, null, 2);
+
+        function validateAndParse() {
+            const val = input.value.trim();
+            if (!val) {
+                status.className = 'empty';
+                status.textContent = 'Waiting for input...';
+                outputTree.innerHTML = '';
+                outputMinified.value = '';
+                parsedData = null;
+                return;
+            }
+
+            try {
+                parsedData = JSON.parse(val);
+                status.textContent = 'Valid JSON';
+                status.className = 'valid';
+                updateOutput();
+            } catch (e) {
+                status.textContent = 'Invalid JSON';
+                status.className = 'invalid';
+                parsedData = null;
+            }
+        }
+
+        function updateOutput() {
+            if (parsedData === null) return;
+
+            if (!outputTree.classList.contains('hidden')) {
+                outputTree.innerHTML = '';
+                outputTree.appendChild(createNode(parsedData, true));
+            } else {
+                outputMinified.value = JSON.stringify(parsedData);
+            }
+        }
+
+        input.addEventListener('input', validateAndParse);
+
+        btnFormat.addEventListener('click', () => {
+            btnFormat.classList.add('active');
+            btnMinify.classList.remove('active');
+            outputTree.classList.remove('hidden');
+            outputMinified.classList.add('hidden');
+            updateOutput();
+        });
+
+        btnMinify.addEventListener('click', () => {
+            btnMinify.classList.add('active');
+            btnFormat.classList.remove('active');
+            outputTree.classList.add('hidden');
+            outputMinified.classList.remove('hidden');
+            updateOutput();
+        });
+
+        function createNode(value, isLast = true) {
+            const type = typeof value;
+
+            if (value === null) return createPrimitiveNode('null', 'json-null', isLast);
+            if (type === 'boolean') return createPrimitiveNode(value.toString(), 'json-boolean', isLast);
+            if (type === 'number') return createPrimitiveNode(value.toString(), 'json-number', isLast);
+            if (type === 'string') return createPrimitiveNode(`"${escapeHtml(value)}"`, 'json-string', isLast);
+
+            return createComplexNode(value, Array.isArray(value), isLast);
+        }
+
+        function createPrimitiveNode(text, className, isLast) {
+            const span = document.createElement('span');
+            span.innerHTML = `<span class="${className}">${text}</span>${isLast ? '' : ','}`;
+            return span;
+        }
+
+        function createComplexNode(obj, isArray, isLast) {
+            const container = document.createElement('span');
+            container.className = 'json-complex';
+
+            const keys = isArray ? obj : Object.keys(obj);
+            const isEmpty = keys.length === 0;
+            const openBrace = isArray ? '[' : '{';
+            const closeBrace = isArray ? ']' : '}';
+
+            if (isEmpty) {
+                container.textContent = `${openBrace}${closeBrace}${isLast ? '' : ','}`;
+                return container;
+            }
+
+            const openSpan = document.createElement('span');
+            openSpan.className = 'json-open';
+            openSpan.textContent = openBrace;
+
+            const toggle = document.createElement('span');
+            toggle.className = 'toggle-btn';
+            toggle.addEventListener('click', (e) => {
+                e.stopPropagation();
+                container.classList.toggle('collapsed');
+            });
+            openSpan.appendChild(toggle);
+
+            const placeholder = document.createElement('span');
+            placeholder.className = 'json-placeholder';
+            placeholder.textContent = isArray ? `Array(${keys.length})` : `Object{...}`;
+            placeholder.addEventListener('click', (e) => {
+                e.stopPropagation();
+                container.classList.remove('collapsed');
+            });
+
+            const childrenContainer = document.createElement('div');
+            childrenContainer.className = 'json-children';
+
+            keys.forEach((key, index) => {
+                const itemIsLast = index === keys.length - 1;
+                const itemDiv = document.createElement('div');
+                itemDiv.className = 'json-item';
+
+                if (!isArray) {
+                    const keySpan = document.createElement('span');
+                    keySpan.className = 'json-key';
+                    keySpan.textContent = `"${escapeHtml(key)}": `;
+                    itemDiv.appendChild(keySpan);
+                }
+
+                const childVal = isArray ? key : obj[key];
+                itemDiv.appendChild(createNode(childVal, itemIsLast));
+                childrenContainer.appendChild(itemDiv);
+            });
+
+            const closeSpan = document.createElement('span');
+            closeSpan.className = 'json-close';
+            closeSpan.textContent = `${closeBrace}${isLast ? '' : ','}`;
+
+            container.appendChild(openSpan);
+            container.appendChild(placeholder);
+            container.appendChild(childrenContainer);
+            container.appendChild(closeSpan);
+
+            return container;
+        }
+
+        function escapeHtml(unsafe) {
+            return unsafe
+                 .toString()
+                 .replace(/&/g, "&amp;")
+                 .replace(/</g, "&lt;")
+                 .replace(/>/g, "&gt;")
+                 .replace(/"/g, "&quot;")
+                 .replace(/'/g, "&#039;");
+        }
+
+        // Initialize on load
+        validateAndParse();
+    </script>
+</body>
+</html>

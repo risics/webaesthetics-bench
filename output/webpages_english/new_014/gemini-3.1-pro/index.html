@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kanban Ticket Manager</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .kanban-col {
+            min-height: 200px;
+            transition: background-color 0.2s;
+        }
+        .kanban-col.drag-over {
+            background-color: #cbd5e1; /* tailwind slate-300 */
+        }
+        .ticket-card {
+            cursor: grab;
+            user-select: none;
+        }
+        .ticket-card:active {
+            cursor: grabbing;
+        }
+        .ticket-card.dragging {
+            opacity: 0.5;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+
+        /* Modal background and positioning */
+        #ticket-modal {
+            display: none;
+            opacity: 0;
+            transition: opacity 0.2s ease-in-out;
+        }
+        #ticket-modal.open {
+            display: flex;
+            opacity: 1;
+        }
+
+        /* Custom scrollbar for columns */
+        .kanban-col::-webkit-scrollbar {
+            width: 6px;
+        }
+        .kanban-col::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .kanban-col::-webkit-scrollbar-thumb {
+            background-color: #94a3b8;
+            border-radius: 20px;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen font-sans flex flex-col text-slate-800">
+
+    <!-- Header & Filters -->
+    <header class="bg-white shadow px-6 py-4 flex flex-col sm:flex-row justify-between items-center gap-4 z-10">
+        <h1 class="text-2xl font-bold text-slate-800 tracking-tight">Kanban Board</h1>
+        <div class="flex flex-wrap items-center gap-4 w-full sm:w-auto">
+            <div class="relative w-full sm:w-64">
+                <svg class="w-5 h-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                <input type="text" id="search-input" placeholder="Search by text or ID..." class="w-full border border-slate-300 rounded-md pl-10 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors">
+            </div>
+
+            <select id="priority-filter" class="border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white transition-colors cursor-pointer flex-1 sm:flex-none">
+                <option value="">All Priorities</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+            </select>
+
+            <select id="assignee-filter" class="border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white transition-colors cursor-pointer flex-1 sm:flex-none">
+                <option value="">All Assignees</option>
+                <!-- Filled by JS -->
+            </select>
+        </div>
+    </header>
+
+    <!-- Main Board -->
+    <main class="flex-1 p-6 overflow-x-auto flex gap-6 items-start" id="board-container">
+        <!-- Columns rendered by JS -->
+    </main>
+
+    <!-- Ticket Detail Modal -->
+    <div id="ticket-modal" class="fixed inset-0 bg-slate-900/50 z-50 justify-center items-center p-4">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh] transform scale-95 transition-transform" id="modal-content">
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b border-slate-200 flex justify-between items-center bg-slate-50">
+                <h2 class="text-xl font-bold text-slate-800" id="modal-title">Ticket Title</h2>
+                <button id="modal-close" class="text-slate-400 hover:text-slate-600 hover:bg-slate-200 p-1.5 rounded-full transition-colors focus:outline-none" aria-label="Close Modal">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="px-6 py-6 overflow-y-auto flex-1">
+                <!-- Badges -->
+                <div class="flex flex-wrap gap-2 mb-6 items-center">
+                    <span id="modal-id" class="text-sm font-mono bg-slate-100 text-slate-600 px-2.5 py-1 rounded-md border border-slate-200"></span>
+                    <span id="modal-status" class="text-sm bg-blue-50 text-blue-700 px-2.5 py-1 rounded-md border border-blue-200 capitalize font-medium"></span>
+                    <span id="modal-priority" class="text-sm px-2.5 py-1 rounded-md capitalize font-medium border"></span>
+                </div>
+
+                <!-- Description -->
+                <div class="mb-6">
+                    <h3 class="text-sm font-bold text-slate-500 uppercase tracking-wider mb-2">Description</h3>
+                    <div id="modal-description" class="text-slate-700 whitespace-pre-wrap bg-slate-50 p-4 rounded-lg border border-slate-100 min-h-[100px]"></div>
+                </div>
+
+                <!-- Meta Info -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-500 uppercase tracking-wider mb-2">Assignee</h3>
+                        <div class="flex items-center gap-3">
+                            <div class="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-sm font-bold" id="modal-assignee-avatar"></div>
+                            <span id="modal-assignee" class="text-slate-700 font-medium"></span>
+                        </div>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-500 uppercase tracking-wider mb-2">Tags</h3>
+                        <div id="modal-tags" class="flex flex-wrap gap-2"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end">
+                <button id="modal-close-btn" class="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium px-5 py-2 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-200 transition-colors shadow-sm">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Mock Data ---
+        const initialTickets = [
+            { id: 'T-101', title: 'Setup project repository', description: 'Initialize Git repo and add initial folder structure.\n\nMake sure to include .gitignore and initial README.', status: 'done', priority: 'high', assignee: 'Alice', tags: ['infra', 'setup'] },
+            { id: 'T-102', title: 'Design database schema', description: 'Create ERD and SQL scripts for the core tables including Users, Tickets, and Comments.', status: 'in_progress', priority: 'high', assignee: 'Bob', tags: ['database', 'design'] },
+            { id: 'T-103', title: 'Implement user authentication', description: 'Add JWT based authentication. Need login, register, and password reset endpoints.', status: 'todo', priority: 'medium', assignee: 'Alice', tags: ['security', 'backend'] },
+            { id: 'T-104', title: 'Create dashboard UI', description: 'Build the main dashboard layout using HTML and Tailwind CSS.', status: 'todo', priority: 'medium', assignee: 'Charlie', tags: ['frontend', 'ui'] },
+            { id: 'T-105', title: 'Fix API rate limiting bug', description: 'Rate limit is applying to internal IPs incorrectly. We need to whitelist 10.0.0.0/8 range.', status: 'in_review', priority: 'high', assignee: 'Bob', tags: ['bug', 'backend'] },
+            { id: 'T-106', title: 'Update documentation', description: 'Update README with local development setup instructions.', status: 'todo', priority: 'low', assignee: 'Unassigned', tags: ['docs'] },
+            { id: 'T-107', title: 'Write unit tests for Auth', description: 'Achieve 90% coverage for authentication module using Jest.', status: 'todo', priority: 'medium', assignee: 'Alice', tags: ['testing'] },
+            { id: 'T-108', title: 'Deploy staging environment', description: 'Set up AWS resources (ECS, RDS) and CI/CD for the staging environment.', status: 'in_progress', priority: 'high', assignee: 'Charlie', tags: ['devops', 'infra'] },
+            { id: 'T-109', title: 'Optimize image loading', description: 'Implement lazy loading for user avatars and attachment images.', status: 'todo', priority: 'low', assignee: 'Charlie', tags: ['performance', 'frontend'] }
+        ];
+
+        let tickets = [...initialTickets];
+
+        // --- Column Definitions ---
+        const columns = [
+            { id: 'todo', title: 'To Do' },
+            { id: 'in_progress', title: 'In Progress' },
+            { id: 'in_review', title: 'In Review' },
+            { id: 'done', title: 'Done' }
+        ];
+
+        // --- State ---
+        let filters = {
+            search: '',
+            priority: '',
+            assignee: ''
+        };
+
+        // --- DOM Elements ---
+        const boardContainer = document.getElementById('board-container');
+        const searchInput = document.getElementById('search-input');
+        const priorityFilter = document.getElementById('priority-filter');
+        const assigneeFilter = document.getElementById('assignee-filter');
+
+        const modal = document.getElementById('ticket-modal');
+        const modalContent = document.getElementById('modal-content');
+        const modalClose = document.getElementById('modal-close');
+        const modalCloseBtn = document.getElementById('modal-close-btn');
+
+        // --- Initialization ---
+        function initFilters() {
+            // Populate assignee dropdown
+            const assignees = [...new Set(tickets.map(t => t.assignee))].sort();
+            assignees.forEach(a => {
+                const option = document.createElement('option');
+                option.value = a;
+                option.textContent = a;
+                assigneeFilter.appendChild(option);
+            });
+
+            // Event Listeners for filters
+            searchInput.addEventListener('input', (e) => {
+                filters.search = e.target.value.toLowerCase();
+                renderBoard();
+            });
+            priorityFilter.addEventListener('change', (e) => {
+                filters.priority = e.target.value;
+                renderBoard();
+            });
+            assigneeFilter.addEventListener('change', (e) => {
+                filters.assignee = e.target.value;
+                renderBoard();
+            });
+        }
+
+        // --- Rendering ---
+        function renderBoard() {
+            boardContainer.innerHTML = '';
+
+            // Apply Filters
+            const filteredTickets = tickets.filter(t => {
+                const searchStr = filters.search;
+                const matchSearch = t.title.toLowerCase().includes(searchStr) ||
+                                    t.id.toLowerCase().includes(searchStr) ||
+                                    t.description.toLowerCase().includes(searchStr);
+                const matchPriority = filters.priority === '' || t.priority === filters.priority;
+                const matchAssignee = filters.assignee === '' || t.assignee === filters.assignee;
+                return matchSearch && matchPriority && matchAssignee;
+            });
+
+            // Create Columns
+            columns.forEach(col => {
+                const colTickets = filteredTickets.filter(t => t.status === col.id);
+
+                const colEl = document.createElement('div');
+                colEl.className = 'flex flex-col bg-slate-200/70 border border-slate-200 rounded-xl w-80 min-w-[20rem] max-h-full shrink-0';
+
+                // Column Header
+                const colHeader = document.createElement('div');
+                colHeader.className = 'px-4 py-3 border-b border-slate-300/60 flex justify-between items-center bg-slate-200/50 rounded-t-xl';
+                colHeader.innerHTML = `
+                    <h2 class="font-bold text-slate-700 flex items-center gap-2">
+                        ${col.title}
+                    </h2>
+                    <span class="bg-slate-300/80 text-slate-700 text-xs font-bold py-1 px-2.5 rounded-full">${colTickets.length}</span>
+                `;
+                colEl.appendChild(colHeader);
+
+                // Column Body (Droppable Area)
+                const colBody = document.createElement('div');
+                colBody.className = 'kanban-col flex-1 p-3 overflow-y-auto space-y-3';
+                colBody.dataset.status = col.id;
+
+                // Drag & Drop event listeners for column
+                colBody.addEventListener('dragover', handleDragOver);
+                colBody.addEventListener('dragleave', handleDragLeave);
+                colBody.addEventListener('drop', handleDrop);
+
+                // Add Tickets
+                colTickets.forEach(ticket => {
+                    const card = createTicketCard(ticket);
+                    colBody.appendChild(card);
+                });
+
+                colEl.appendChild(colBody);
+                boardContainer.appendChild(colEl);
+            });
+        }
+
+        // Helper for priority styling
+        function getPriorityColor(priority) {
+            switch(priority) {
+                case 'high': return 'bg-red-50 text-red-700 border-red-200';
+                case 'medium': return 'bg-amber-50 text-amber-700 border-amber-200';
+                case 'low': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                default: return 'bg-slate-50 text-slate-700 border-slate-200';
+            }
+        }
+
+        function createTicketCard(ticket) {
+            const card = document.createElement('div');
+            card.className = 'ticket-card bg-white p-4 rounded-lg shadow-sm border border-slate-200 hover:border-blue-400 hover:shadow-md transition-all group';
+            card.draggable = true;
+            card.dataset.id = ticket.id;
+
+            card.addEventListener('dragstart', handleDragStart);
+            card.addEventListener('dragend', handleDragEnd);
+            card.addEventListener('click', () => openModal(ticket));
+
+            const priorityClass = getPriorityColor(ticket.priority);
+            const avatarLetter = ticket.assignee !== 'Unassigned' ? ticket.assignee.charAt(0).toUpperCase() : '?';
+
+            // Tag rendering logic
+            const visibleTags = ticket.tags.slice(0, 2);
+            const hiddenTagsCount = ticket.tags.length - 2;
+            const tagsHtml = `
+                <div class="flex gap-1.5 flex-wrap">
+                    ${visibleTags.map(tag => `<span class="bg-slate-100 text-slate-600 border border-slate-200 text-[10px] px-2 py-0.5 rounded-md font-medium">${tag}</span>`).join('')}
+                    ${hiddenTagsCount > 0 ? `<span class="bg-slate-100 text-slate-500 border border-slate-200 text-[10px] px-2 py-0.5 rounded-md font-medium">+${hiddenTagsCount}</span>` : ''}
+                </div>
+            `;
+
+            card.innerHTML = `
+                <div class="flex justify-between items-start mb-2.5">
+                    <span class="text-xs font-mono font-medium text-slate-400 group-hover:text-blue-500 transition-colors">${ticket.id}</span>
+                    <span class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-md border ${priorityClass}">${ticket.priority}</span>
+                </div>
+                <h3 class="font-semibold text-slate-800 mb-3 text-sm leading-snug">${ticket.title}</h3>
+                <div class="flex justify-between items-end mt-auto pt-2">
+                    ${tagsHtml}
+                    <div class="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-100 to-indigo-200 text-indigo-800 border border-indigo-200 flex items-center justify-center text-xs font-bold shrink-0 shadow-sm" title="${ticket.assignee}">
+                        ${avatarLetter}
+                    </div>
+                </div>
+            `;
+            return card;
+        }
+
+        // --- Drag and Drop Handlers ---
+        let draggedTicketId = null;
+
+        function handleDragStart(e) {
+            draggedTicketId = this.dataset.id;
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', this.dataset.id);
+            // Slight delay so the drag image looks like the card before opacity change
+            setTimeout(() => this.classList.add('dragging'), 0);
+        }
+
+        function handleDragEnd(e) {
+            this.classList.remove('dragging');
+            draggedTicketId = null;
+            document.querySelectorAll('.kanban-col').forEach(col => col.classList.remove('drag-over'));
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault(); // Necessary to allow dropping
+            e.dataTransfer.dropEffect = 'move';
+            this.classList.add('drag-over');
+        }
+
+        function handleDragLeave(e) {
+            this.classList.remove('drag-over');
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            this.classList.remove('drag-over');
+
+            const ticketId = e.dataTransfer.getData('text/plain');
+            const newStatus = this.dataset.status;
+
+            if (ticketId && newStatus) {
+                const ticketIndex = tickets.findIndex(t => t.id === ticketId);
+                // Ensure the status actually changed
+                if (ticketIndex > -1 && tickets[ticketIndex].status !== newStatus) {
+                    tickets[ticketIndex].status = newStatus;
+                    renderBoard();
+                }
+            }
+        }
+
+        // --- Modal Handlers ---
+        function openModal(ticket) {
+            document.getElementById('modal-title').textContent = ticket.title;
+            document.getElementById('modal-id').textContent = ticket.id;
+
+            // Format Status
+            const col = columns.find(c => c.id === ticket.status);
+            document.getElementById('modal-status').textContent = col ? col.title : ticket.status;
+
+            // Format Priority
+            const prioEl = document.getElementById('modal-priority');
+            prioEl.textContent = ticket.priority;
+            prioEl.className = `text-sm px-2.5 py-1 rounded-md capitalize font-medium border ${getPriorityColor(ticket.priority)}`;
+
+            // Formatting body
+            document.getElementById('modal-description').textContent = ticket.description || 'No description provided.';
+
+            // Assignee
+            document.getElementById('modal-assignee').textContent = ticket.assignee;
+            const avatarLetter = ticket.assignee !== 'Unassigned' ? ticket.assignee.charAt(0).toUpperCase() : '?';
+            document.getElementById('modal-assignee-avatar').textContent = avatarLetter;
+
+            // Tags
+            const tagsContainer = document.getElementById('modal-tags');
+            if (ticket.tags && ticket.tags.length > 0) {
+                tagsContainer.innerHTML = ticket.tags.map(tag =>
+                    `<span class="bg-indigo-50 text-indigo-700 border border-indigo-100 text-xs px-2.5 py-1 rounded-md font-medium">${tag}</span>`
+                ).join('');
+            } else {
+                tagsContainer.innerHTML = '<span class="text-slate-400 text-sm italic">No tags</span>';
+            }
+
+            // Show Modal with animation
+            modal.classList.add('open');
+            setTimeout(() => {
+                modalContent.classList.remove('scale-95');
+                modalContent.classList.add('scale-100');
+            }, 10);
+        }
+
+        function closeModal() {
+            modalContent.classList.remove('scale-100');
+            modalContent.classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.remove('open');
+            }, 150); // wait for scale animation before hiding
+        }
+
+        modalClose.addEventListener('click', closeModal);
+        modalCloseBtn.addEventListener('click', closeModal);
+
+        // Close on background click
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closeModal();
+        });
+
+        // Close on Escape key
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && modal.classList.contains('open')) {
+                closeModal();
+            }
+        });
+
+        // --- Start Application ---
+        initFilters();
+        renderBoard();
+    </script>
+</body>
+</html>

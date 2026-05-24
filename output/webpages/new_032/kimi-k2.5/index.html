@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>预算执行率监控仪表盘</title>
+    <!-- Tailwind CSS -->
+    <script src="https://unpkg.com/tailwindcss@3/lib/index.js"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.bootcdn.net/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            min-height: 100vh;
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+        }
+        .progress-ring {
+            transform: rotate(-90deg);
+        }
+        .progress-ring-circle {
+            transition: stroke-dashoffset 0.5s ease;
+        }
+        .chart-container {
+            position: relative;
+            height: 300px;
+        }
+        .nav-item {
+            transition: all 0.3s ease;
+        }
+        .nav-item:hover {
+            background: rgba(255, 255, 255, 0.1);
+        }
+        .nav-item.active {
+            background: rgba(255, 255, 255, 0.2);
+            border-left: 4px solid #60a5fa;
+        }
+        .data-table th, .data-table td {
+            padding: 12px 16px;
+            text-align: left;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        .data-table th {
+            background: #f8fafc;
+            font-weight: 600;
+            color: #374151;
+        }
+        .data-table tr:hover {
+            background: #f8fafc;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 10px 24px;
+            border-radius: 8px;
+            border: none;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal.active {
+            display: flex;
+        }
+        .modal-content {
+            background: white;
+            padding: 32px;
+            border-radius: 16px;
+            max-width: 600px;
+            width: 90%;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+        .input-field {
+            width: 100%;
+            padding: 10px 16px;
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+        .input-field:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 16px 24px;
+            background: #10b981;
+            color: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            transform: translateX(400px);
+            transition: transform 0.3s ease;
+            z-index: 2000;
+        }
+        .toast.show {
+            transform: translateX(0);
+        }
+        .kpi-card {
+            transition: transform 0.3s ease;
+        }
+        .kpi-card:hover {
+            transform: translateY(-4px);
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+        .sync-indicator {
+            animation: pulse 2s infinite;
+        }
+        .tab-btn {
+            padding: 8px 16px;
+            border: none;
+            background: transparent;
+            color: #6b7280;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: all 0.3s;
+        }
+        .tab-btn.active {
+            color: #667eea;
+            border-bottom-color: #667eea;
+        }
+    </style>
+</head>
+<body>
+    <div class="flex h-screen">
+        <!-- Sidebar -->
+        <aside class="w-64 bg-gray-900 text-white flex flex-col">
+            <div class="p-6">
+                <h1 class="text-xl font-bold flex items-center gap-2">
+                    <i class="fas fa-chart-pie text-blue-400"></i>
+                    预算监控系统
+                </h1>
+            </div>
+            <nav class="flex-1">
+                <a href="#overview" class="nav-item active flex items-center gap-3 px-6 py-3 cursor-pointer" onclick="switchTab('overview')">
+                    <i class="fas fa-home w-5"></i>
+                    总览
+                </a>
+                <a href="#departments" class="nav-item flex items-center gap-3 px-6 py-3 cursor-pointer" onclick="switchTab('departments')">
+                    <i class="fas fa-building w-5"></i>
+                    部门对比
+                </a>
+                <a href="#trends" class="nav-item flex items-center gap-3 px-6 py-3 cursor-pointer" onclick="switchTab('trends')">
+                    <i class="fas fa-chart-line w-5"></i>
+                    月度趋势
+                </a>
+                <a href="#data" class="nav-item flex items-center gap-3 px-6 py-3 cursor-pointer" onclick="switchTab('data')">
+                    <i class="fas fa-edit w-5"></i>
+                    数据管理
+                </a>
+            </nav>
+            <div class="p-6 border-t border-gray-800">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-blue-400 to-purple-500 flex items-center justify-center text-sm font-bold">
+                        AD
+                    </div>
+                    <div>
+                        <p class="text-sm font-medium">管理员</p>
+                        <p class="text-xs text-gray-400">admin@company.com</p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="flex-1 overflow-auto p-8">
+            <!-- Header -->
+            <header class="flex justify-between items-center mb-8">
+                <div>
+                    <h2 class="text-2xl font-bold text-white" id="page-title">全公司预算执行总览</h2>
+                    <p class="text-blue-200 mt-1">数据最后更新: <span id="last-update">2026-03-31 14:30:00</span></p>
+                </div>
+                <div class="flex gap-3">
+                    <select id="year-select" class="px-4 py-2 rounded-lg bg-white/10 text-white border border-white/20" onchange="updateYear()">
+                        <option value="2026" class="text-gray-900">2026年</option>
+                        <option value="2025" class="text-gray-900">2025年</option>
+                        <option value="2024" class="text-gray-900">2024年</option>
+                    </select>
+                    <button class="btn-primary flex items-center gap-2" onclick="syncData()">
+                        <i class="fas fa-sync-alt sync-indicator" id="sync-icon"></i>
+                        同步数据
+                    </button>
+                </div>
+            </header>
+
+            <!-- Overview Tab -->
+            <div id="overview-tab" class="tab-content">
+                <!-- KPI Cards -->
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+                    <div class="glass-card p-6 kpi-card">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-gray-500 text-sm">年度总预算</p>
+                                <h3 class="text-2xl font-bold text-gray-800 mt-1">¥<span id="total-budget">5,000</span>万</h3>
+                            </div>
+                            <div class="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center text-blue-600">
+                                <i class="fas fa-wallet text-xl"></i>
+                            </div>
+                        </div>
+                        <div class="mt-4 flex items-center text-sm">
+                            <span class="text-green-500 flex items-center gap-1">
+                                <i class="fas fa-arrow-up"></i> 8.5%
+                            </span>
+                            <span class="text-gray-400 ml-2">较上年</span>
+                        </div>
+                    </div>
+                    <div class="glass-card p-6 kpi-card">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-gray-500 text-sm">已执行金额</p>
+                                <h3 class="text-2xl font-bold text-gray-800 mt-1">¥<span id="executed-amount">3,250</span>万</h3>
+                            </div>
+                            <div class="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center text-green-600">
+                                <i class="fas fa-check-circle text-xl"></i>
+                            </div>
+                        </div>
+                        <div class="mt-4 flex items-center text-sm">
+                            <span class="text-gray-400">占年度预算 </span>
+                            <span class="text-blue-600 font-semibold ml-1" id="execution-rate-text">65%</span>
+                        </div>
+                    </div>
+                    <div class="glass-card p-6 kpi-card">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-gray-500 text-sm">剩余预算</p>
+                                <h3 class="text-2xl font-bold text-gray-800 mt-1">¥<span id="remaining-budget">1,750</span>万</h3>
+                            </div>
+                            <div class="w-12 h-12 rounded-full bg-orange-100 flex items-center justify-center text-orange-600">
+                                <i class="fas fa-piggy-bank text-xl"></i>
+                            </div>
+                        </div>
+                        <div class="mt-4 flex items-center text-sm">
+                            <span class="text-gray-400">可用 </span>
+                            <span class="text-orange-600 font-semibold ml-1">35%</span>
+                        </div>
+                    </div>
+                    <div class="glass-card p-6 kpi-card">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-gray-500 text-sm">超预算部门</p>
+                                <h3 class="text-2xl font-bold text-red-600 mt-1" id="over-budget-depts">2</h3>
+                            </div>
+                            <div class="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center text-red-600">
+                                <i class="fas fa-exclamation-triangle text-xl"></i>
+                            </div>
+                        </div>
+                        <div class="mt-4 flex items-center text-sm">
+                            <span class="text-gray-400">需要关注</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Main Charts Row -->
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+                    <!-- Overall Execution Rate -->
+                    <div class="glass-card p-6">
+                        <h3 class="text-lg font-semibold text-gray-800 mb-4">总执行率</h3>
+                        <div class="flex justify-center">
+                            <div class="relative">
+                                <svg width="200" height="200" class="progress-ring">
+                                    <circle cx="100" cy="100" r="90" fill="none" stroke="#e5e7eb" stroke-width="12"/>
+                                    <circle id="progress-circle" cx="100" cy="100" r="90" fill="none" stroke="url(#gradient)" stroke-width="12"
+                                            stroke-linecap="round" stroke-dasharray="565.48" stroke-dashoffset="197.92"/>
+                                    <defs>
+                                        <linearGradient id="gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                                            <stop offset="0%" stop-color="#667eea"/>
+                                            <stop offset="100%" stop-color="#764ba2"/>
+                                        </linearGradient>
+                                    </defs>
+                                </svg>
+                                <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                    <span class="text-4xl font-bold text-gray-800" id="main-execution-rate">65%</span>
+                                    <span class="text-sm text-gray-500">执行率</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-6 space-y-3">
+                            <div class="flex justify-between text-sm">
+                                <span class="text-gray-500">预算内</span>
+                                <span class="font-medium text-green-600">6 个部门</span>
+                            </div>
+                            <div class="flex justify-between text-sm">
+                                <span class="text-gray-500">接近上限</span>
+                                <span class="font-medium text-yellow-600">2 个部门</span>
+                            </div>
+                            <div class="flex justify-between text-sm">
+                                <span class="text-gray-500">已超支</span>
+                                <span class="font-medium text-red-600">2 个部门</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Department Distribution -->
+                    <div class="glass-card p-6 lg:col-span-2">
+                        <h3 class="text-lg font-semibold text-gray-800 mb-4">部门预算分布</h3>
+                        <div class="chart-container">
+                            <canvas id="deptPieChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Alert Section -->
+                <div class="glass-card p-6">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
+                        <i class="fas fa-bell text-yellow-500"></i>
+                        预警提醒
+                    </h3>
+                    <div class="space-y-3" id="alert-list">
+                        <div class="flex items-center gap-4 p-4 bg-red-50 rounded-lg border-l-4 border-red-500">
+                            <i class="fas fa-exclamation-circle text-red-500 text-xl"></i>
+                            <div class="flex-1">
+                                <p class="font-medium text-red-800">市场部预算已超支</p>
+                                <p class="text-sm text-red-600">当前执行率 108%，超出预算 80 万元</p>
+                            </div>
+                            <span class="text-sm text-gray-400">2小时前</span>
+                        </div>
+                        <div class="flex items-center gap-4 p-4 bg-yellow-50 rounded-lg border-l-4 border-yellow-500">
+                            <i class="fas fa-exclamation-triangle text-yellow-500 text-xl"></i>
+                            <div class="flex-1">
+                                <p class="font-medium text-yellow-800">技术部接近预算上限</p>
+                                <p class="text-sm text-yellow-600">当前执行率 92%，剩余可用 60 万元</p>
+                            </div>
+                            <span class="text-sm text-gray-400">5小时前</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Departments Tab -->
+            <div id="departments-tab" class="tab-content hidden">
+                <div class="glass-card p-6">
+                    <div class="flex justify-between items-center mb-6">
+                        <h3 class="text-lg font-semibold text-gray-800">各部门预算执行对比</h3>
+                        <div class="flex gap-2">
+                            <button class="px-4 py-2 text-sm bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition" onclick="sortDepts('rate')">按执行率排序</button>
+                            <button class="px-4 py-2 text-sm bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition" onclick="sortDepts('budget')">按预算排序</button>
+                        </div>
+                    </div>
+                    <div class="chart-container mb-6">
+                        <canvas id="deptBarChart"></canvas>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="data-table w-full">
+                            <thead>
+                                <tr>
+                                    <th>部门</th>
+                                    <th>年度预算(万元)</th>
+                                    <th>已执行(万元)</th>
+                                    <th>执行率</th>
+                                    <th>状态</th>
+                                    <th>负责人</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dept-table-body">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Trends Tab -->
+            <div id="trends-tab" class="tab-content hidden">
+                <div class="glass-card p-6 mb-6">
+                    <div class="flex justify-between items-center mb-6">
+                        <h3 class="text-lg font-semibold text-gray-800">月度预算与实际支出趋势</h3>
+                        <div class="flex gap-2">
+                            <button class="tab-btn active" onclick="switchTrendView('all')">全公司</button>
+                            <button class="tab-btn" onclick="switchTrendView('sales')">销售部</button>
+                            <button class="tab-btn" onclick="switchTrendView('tech')">技术部</button>
+                            <button class="tab-btn" onclick="switchTrendView('marketing')">市场部</button>
+                        </div>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="trendChart"></canvas>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="glass-card p-6">
+                        <h3 class="text-lg font-semibold text-gray-800 mb-4">季度执行对比</h3>
+                        <div class="chart-container">
+                            <canvas id="quarterChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="glass-card p-6">
+                        <h3 class="text-lg font-semibold text-gray-800 mb-4">累计执行趋势</h3>
+                        <div class="chart-container">
+                            <canvas id="cumulativeChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data Management Tab -->
+            <div id="data-tab" class="tab-content hidden">
+                <div class="glass-card p-6 mb-6">
+                    <div class="flex justify-between items-center mb-6">
+                        <h3 class="text-lg font-semibold text-gray-800">预算数据管理</h3>
+                        <button class="btn-primary flex items-center gap-2" onclick="openAddModal()">
+                            <i class="fas fa-plus"></i>
+                            新增部门
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">部门筛选</label>
+                            <select id="dept-filter" class="input-field" onchange="filterData()">
+                                <option value="">全部部门</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">状态筛选</label>
+                            <select id="status-filter" class="input-field" onchange="filterData()">
+                                <option value="">全部状态</option>
+                                <option value="normal">正常</option>
+                                <option value="warning">警告</option>
+                                <option value="danger">超支</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">搜索</label>
+                            <input type="text" id="search-input" class="input-field" placeholder="搜索部门或负责人..." onkeyup="filterData()">
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="data-table w-full">
+                            <thead>
+                                <tr>
+                                    <th><input type="checkbox" id="select-all" onchange="toggleSelectAll()"></th>
+                                    <th>部门</th>
+                                    <th>年度预算(万元)</th>
+                                    <th>已执行(万元)</th>
+                                    <th>执行率</th>
+                                    <th>剩余预算</th>
+                                    <th>负责人</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="data-table-body">
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="flex justify-between items-center mt-4">
+                        <p class="text-sm text-gray-500">共 <span id="total-records">10</span> 条记录</p>
+                        <div class="flex gap-2">
+                            <button class="px-4 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-50" onclick="exportData()">
+                                <i class="fas fa-download mr-1"></i> 导出
+                            </button>
+                            <button class="px-4 py-2 text-sm bg-red-50 text-red-600 border border-red-200 rounded-lg hover:bg-red-100" onclick="batchDelete()">
+                                <i class="fas fa-trash mr-1"></i> 批量删除
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Edit Modal -->
+    <div id="edit-modal" class="modal">
+        <div class="modal-content">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold text-gray-800">编辑预算数据</h3>
+                <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+            <form id="edit-form" onsubmit="saveData(event)">
+                <input type="hidden" id="edit-id">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">部门名称</label>
+                        <input type="text" id="edit-name" class="input-field" required>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">负责人</label>
+                        <input type="text" id="edit-manager" class="input-field" required>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">年度预算(万元)</label>
+                        <input type="number" id="edit-budget" class="input-field" min="0" step="0.01" required>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">已执行金额(万元)</label>
+                        <input type="number" id="edit-executed" class="input-field" min="0" step="0.01" required>
+                    </div>
+                </div>
+                <div class="mb-6">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">备注</label>
+                    <textarea id="edit-note" class="input-field" rows="3" placeholder="输入备注信息..."></textarea>
+                </div>
+                <div class="flex justify-end gap-3">
+                    <button type="button" onclick="closeModal()" class="px-6 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition">取消</button>
+                    <button type="submit" class="btn-primary">保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast">
+        <i class="fas fa-check-circle mr-2"></i>
+        <span id="toast-message">操作成功</span>
+    </div>
+
+    <script>
+        // 数据存储
+        let budgetData = [
+            { id: 1, name: '销售部', budget: 1200, executed: 720, manager: '张伟', note: '' },
+            { id: 2, name: '市场部', budget: 1000, executed: 1080, manager: '李娜', note: '' },
+            { id: 3, name: '技术部', budget: 1500, executed: 1380, manager: '王强', note: '' },
+            { id: 4, name: '人力资源部', budget: 400, executed: 280, manager: '赵敏', note: '' },
+            { id: 5, name: '财务部', budget: 300, executed: 150, manager: '刘洋', note: '' },
+            { id: 6, name: '运营部', budget: 350, executed: 245, manager: '陈东', note: '' },
+            { id: 7, name: '客服部', budget: 150, executed: 105, manager: '孙丽', note: '' },
+            { id: 8, name: '行政部', budget: 100, executed: 290, manager: '周平', note: '' },
+        ];
+
+        let filteredData = [...budgetData];
+        let currentTab = 'overview';
+        let charts = {};
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            initCharts();
+            renderDeptTable();
+            renderDataTable();
+            updateOverview();
+            updateDeptFilter();
+        });
+
+        // 切换标签页
+        function switchTab(tab) {
+            currentTab = tab;
+
+            // 更新导航状态
+            document.querySelectorAll('.nav-item').forEach(item => {
+                item.classList.remove('active');
+            });
+            event.target.closest('.nav-item').classList.add('active');
+
+            // 隐藏所有标签内容
+            document.querySelectorAll('.tab-content').forEach(content => {
+                content.classList.add('hidden');
+            });
+
+            // 显示当前标签内容
+            document.getElementById(`${tab}-tab`).classList.remove('hidden');
+
+            // 更新页面标题
+            const titles = {
+                'overview': '全公司预算执行总览',
+                'departments': '各部门预算执行对比',
+                'trends': '月度预算执行趋势分析',
+                'data': '预算数据管理'
+            };
+            document.getElementById('page-title').textContent = titles[tab];
+
+            // 重新渲染图表
+            setTimeout(() => {
+                if (tab === 'departments') {
+                    renderDeptBarChart();
+                } else if (tab === 'trends') {
+                    renderTrendChart('all');
+                    renderQuarterChart();
+                    renderCumulativeChart();
+                }
+            }, 100);
+        }
+
+        // 初始化图表
+        function initCharts() {
+            renderDeptPieChart();
+        }
+
+        // 部门饼图
+        function renderDeptPieChart() {
+            const ctx = document.getElementById('deptPieChart').getContext('2d');
+            if (charts.pie) charts.pie.destroy();
+
+            charts.pie = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: budgetData.map(d => d.name),
+                    datasets: [{
+                        data: budgetData.map(d => d.budget),
+                        backgroundColor: [
+                            '#667eea', '#764ba2', '#f093fb', '#f5576c',
+                            '#4facfe', '#00f2fe', '#43e97b', '#fa709a'
+                        ],
+                        borderWidth: 2,
+                        borderColor: '#fff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                            labels: {
+                                padding: 15,
+                                font: { size: 12 }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 部门柱状图
+        function renderDeptBarChart() {
+            const ctx = document.getElementById('deptBarChart').getContext('2d');
+            if (charts.bar) charts.bar.destroy();
+
+            const labels = budgetData.map(d => d.name);
+            const budgetData_values = budgetData.map(d => d.budget);
+            const executedData = budgetData.map(d => d.executed);
+            const rates = budgetData.map(d => (d.executed / d.budget * 100).toFixed(1));
+
+            charts.bar = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: '年度预算',
+                            data: budgetData_values,
+                            backgroundColor: 'rgba(102, 126, 234, 0.8)',
+                            borderRadius: 4
+                        },
+                        {
+                            label: '已执行',
+                            data: executedData,
+                            backgroundColor: executedData.map((v, i) => {
+                                const rate = v / budgetData_values[i];
+                                if (rate > 1) return 'rgba(239, 68, 68, 0.8)';
+                                if (rate > 0.9) return 'rgba(245, 158, 11, 0.8)';
+                                return 'rgba(16, 185, 129, 0.8)';
+                            }),
+                            borderRadius: 4
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: 'rgba(0,0,0,0.05)' }
+                        },
+                        x: {
+                            grid: { display: false }
+                        }
+                    },
+                    plugins: {
+                        legend: { position: 'top' }
+                    }
+                }
+            });
+        }
+
+        // 趋势图
+        function renderTrendView(viewType) {
+            switchTrendView(viewType);
+        }
+
+        function switchTrendView(viewType) {
+            // 更新按钮状态
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+
+            renderTrendChart(viewType);
+        }
+
+        function renderTrendChart(viewType) {
+            const ctx = document.getElementById('trendChart').getContext('2d');
+            if (charts.trend) charts.trend.destroy();
+
+            const months = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
+
+            let budgetTrend, actualTrend;
+
+            if (viewType === 'all') {
+                budgetTrend = [400, 380, 420, 400, 430, 450, 420, 410, 440, 420, 410, 430];
+                actualTrend = [380, 360, 450, 390, 420, 480, 410, 400, 460, 410, 390, 350];
+            } else if (viewType === 'sales') {
+                budgetTrend = [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100];
+                actualTrend = [95, 90, 110, 98, 105, 115, 100, 98, 112, 102, 95, 0];
+            } else if (viewType === 'tech') {
+                budgetTrend = [125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125];
+                actualTrend = [120, 115, 130, 122, 128, 135, 120, 118, 138, 124, 120, 0];
+            } else {
+                budgetTrend = [83, 83, 83, 83, 83, 83, 83, 83, 83, 83, 83, 83];
+                actualTrend = [90, 85, 95, 88, 92, 98, 85, 82, 100, 90, 85, 90];
+            }
+
+            charts.trend = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: months,
+                    datasets: [
+                        {
+                            label: '月度预算',
+                            data: budgetTrend,
+                            borderColor: '#667eea',
+                            backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                            fill: true,
+                            tension: 0.4
+                        },
+                        {
+                            label: '实际支出',
+                            data: actualTrend,
+                            borderColor: '#f5576c',
+                            backgroundColor: 'rgba(245, 87, 108, 0.1)',
+                            fill: true,
+                            tension: 0.4
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        intersect: false,
+                        mode: 'index'
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: 'rgba(0,0,0,0.05)' }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 季度图表
+        function renderQuarterChart() {
+            const ctx = document.getElementById('quarterChart').getContext('2d');
+            if (charts.quarter) charts.quarter.destroy();
+
+            charts.quarter = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: ['Q1', 'Q2', 'Q3', 'Q4'],
+                    datasets: [
+                        {
+                            label: '预算',
+                            data: [1200, 1280, 1270, 1250],
+                            backgroundColor: 'rgba(102, 126, 234, 0.8)',
+                            borderRadius: 4
+                        },
+                        {
+                            label: '实际',
+                            data: [1190, 1290, 1270, 500],
+                            backgroundColor: 'rgba(16, 185, 129, 0.8)',
+                            borderRadius: 4
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { beginAtZero: true }
+                    }
+                }
+            });
+        }
+
+        // 累计执行图表
+        function renderCumulativeChart() {
+            const ctx = document.getElementById('cumulativeChart').getContext('2d');
+            if (charts.cumulative) charts.cumulative.destroy();
+
+            const months = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
+            const budgetCumulative = [417, 833, 1250, 1667, 2083, 2500, 2917, 3333, 3750, 4167, 4583, 5000];
+            const executedCumulative = [380, 740, 1190, 1580, 2000, 2480, 2890, 3290, 3750, 4160, 4550, 4900];
+
+            charts.cumulative = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: months,
+                    datasets: [
+                        {
+                            label: '预算累计',
+                            data: budgetCumulative,
+                            borderColor: '#667eea',
+                            backgroundColor: 'transparent',
+                            borderDash: [5, 5]
+                        },
+                        {
+                            label: '执行累计',
+                            data: executedCumulative,
+                            borderColor: '#10b981',
+                            backgroundColor: 'transparent'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { beginAtZero: true }
+                    }
+                }
+            });
+        }
+
+        // 更新总览数据
+        function updateOverview() {
+            const totalBudget = budgetData.reduce((sum, d) => sum + d.budget, 0);
+            const totalExecuted = budgetData.reduce((sum, d) => sum + d.executed, 0);
+            const remaining = totalBudget - totalExecuted;
+            const rate = (totalExecuted / totalBudget * 100).toFixed(1);
+            const overBudgetCount = budgetData.filter(d => d.executed > d.budget).length;
+
+            document.getElementById('total-budget').textContent = totalBudget.toLocaleString();
+            document.getElementById('executed-amount').textContent = totalExecuted.toLocaleString();
+            document.getElementById('remaining-budget').textContent = remaining.toLocaleString();
+            document.getElementById('execution-rate-text').textContent = rate + '%';
+            document.getElementById('main-execution-rate').textContent = rate + '%';
+            document.getElementById('over-budget-depts').textContent = overBudgetCount;
+
+            // 更新进度环
+            const circle = document.getElementById('progress-circle');
+            const circumference = 565.48;
+            const offset = circumference - (rate / 100) * circumference;
+            circle.style.strokeDashoffset = offset;
+        }
+
+        // 渲染部门表格
+        function renderDeptTable() {
+            const tbody = document.getElementById('dept-table-body');
+            tbody.innerHTML = '';
+
+            budgetData.forEach(dept => {
+                const rate = (dept.executed / dept.budget * 100).toFixed(1);
+                let statusBadge;
+
+                if (rate > 100) {
+                    statusBadge = '<span class="px-3 py-1 bg-red-100 text-red-600 rounded-full text-sm font-medium">超支</span>';
+                } else if (rate > 90) {
+                    statusBadge = '<span class="px-3 py-1 bg-yellow-100 text-yellow-600 rounded-full text-sm font-medium">警告</span>';
+                } else {
+                    statusBadge = '<span class="px-3 py-1 bg-green-100 text-green-600 rounded-full text-sm font-medium">正常</span>';
+                }
+
+                const row = `
+                    <tr>
+                        <td class="font-medium">${dept.name}</td>
+                        <td>${dept.budget.toLocaleString()}</td>
+                        <td>${dept.executed.toLocaleString()}</td>
+                        <td>
+                            <div class="flex items-center gap-2">
+                                <div class="w-24 h-2 bg-gray-200 rounded-full overflow-hidden">
+                                    <div class="h-full ${rate > 100 ? 'bg-red-500' : rate > 90 ? 'bg-yellow-500' : 'bg-green-500'}"
+                                         style="width: ${Math.min(rate, 100)}%"></div>
+                                </div>
+                                <span class="text-sm ${rate > 100 ? 'text-red-600' : 'text-gray-600'}">${rate}%</span>
+                            </div>
+                        </td>
+                        <td>${statusBadge}</td>
+                        <td>${dept.manager}</td>
+                        <td>
+                            <button onclick="openEditModal(${dept.id})" class="text-blue-600 hover:text-blue-800 mr-2">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button onclick="viewDetail(${dept.id})" class="text-gray-600 hover:text-gray-800">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+                tbody.innerHTML += row;
+            });
+        }
+
+        // 渲染数据表格
+        function renderDataTable() {
+            const tbody = document.getElementById('data-table-body');
+            tbody.innerHTML = '';
+
+            filteredData.forEach(dept => {
+                const rate = (dept.executed / dept.budget * 100).toFixed(1);
+                const remaining = dept.budget - dept.executed;
+
+                const row = `
+                    <tr>
+                        <td><input type="checkbox" class="row-checkbox" value="${dept.id}"></td>
+                        <td class="font-medium">${dept.name}</td>
+                        <td>${dept.budget.toLocaleString()}</td>
+                        <td>${dept.executed.toLocaleString()}</td>
+                        <td>
+                            <span class="${rate > 100 ? 'text-red-600' : rate > 90 ? 'text-yellow-600' : 'text-green-600'} font-medium">
+                                ${rate}%
+                            </span>
+                        </td>
+                        <td class="${remaining < 0 ? 'text-red-600' : ''}">${remaining.toLocaleString()}</td>
+                        <td>${dept.manager}</td>
+                        <td>
+                            <button onclick="openEditModal(${dept.id})" class="text-blue-600 hover:text-blue-800 mr-3">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button onclick="deleteDept(${dept.id})" class="text-red-600 hover:text-red-800">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+                tbody.innerHTML += row;
+            });
+
+            document.getElementById('total-records').textContent = filteredData.length;
+        }
+
+        // 更新部门筛选器
+        function updateDeptFilter() {
+            const select = document.getElementById('dept-filter');
+            budgetData.forEach(dept => {
+                const option = document.createElement('option');
+                option.value = dept.name;
+                option.textContent = dept.name;
+                option.className = 'text-gray-900';
+                select.appendChild(option);
+            });
+        }
+
+        // 筛选数据
+        function filterData() {
+            const deptFilter = document.getElementById('dept-filter').value;
+            const statusFilter = document.getElementById('status-filter').value;
+            const searchInput = document.getElementById('search-input').value.toLowerCase();
+
+            filteredData = budgetData.filter(dept => {
+                const rate = dept.executed / dept.budget * 100;
+
+                if (deptFilter && dept.name !== deptFilter) return false;
+
+                if (statusFilter) {
+                    if (statusFilter === 'danger' && rate <= 100) return false;
+                    if (statusFilter === 'warning' && (rate <= 90 || rate > 100)) return false;
+                    if (statusFilter === 'normal' && rate > 90) return false;
+                }
+
+                if (searchInput && !dept.name.toLowerCase().includes(searchInput) &&
+                    !dept.manager.toLowerCase().includes(searchInput)) return false;
+
+                return true;
+            });
+
+            renderDataTable();
+        }
+
+        // 排序部门
+        function sortDepts(type) {
+            if (type === 'rate') {
+                budgetData.sort((a, b) => (b.executed / b.budget) - (a.executed / a.budget));
+            } else if (type === 'budget') {
+                budgetData.sort((a, b) => b.budget - a.budget);
+            }
+            renderDeptTable();
+        }
+
+        // 打开编辑弹窗
+        function openEditModal(id) {
+            const dept = budgetData.find(d => d.id === id);
+            if (!dept) return;
+
+            document.getElementById('edit-id').value = dept.id;
+            document.getElementById('edit-name').value = dept.name;
+            document.getElementById('edit-manager').value = dept.manager;
+            document.getElementById('edit-budget').value = dept.budget;
+            document.getElementById('edit-executed').value = dept.executed;
+            document.getElementById('edit-note').value = dept.note || '';
+
+            document.getElementById('edit-modal').classList.add('active');
+        }
+
+        // 打开新增弹窗
+        function openAddModal() {
+            document.getElementById('edit-id').value = '';
+            document.getElementById('edit-name').value = '';
+            document.getElementById('edit-manager').value = '';
+            document.getElementById('edit-budget').value = '';
+            document.getElementById('edit-executed').value = '';
+            document.getElementById('edit-note').value = '';
+
+            document.getElementById('edit-modal').classList.add('active');
+        }
+
+        // 关闭弹窗
+        function closeModal() {
+            document.getElementById('edit-modal').classList.remove('active');
+        }
+
+        // 保存数据
+        function saveData(event) {
+            event.preventDefault();
+
+            const id = document.getElementById('edit-id').value;
+            const name = document.getElementById('edit-name').value;
+            const manager = document.getElementById('edit-manager').value;
+            const budget = parseFloat(document.getElementById('edit-budget').value);
+            const executed = parseFloat(document.getElementById('edit-executed').value);
+            const note = document.getElementById('edit-note').value;
+
+            if (id) {
+                // 编辑
+                const index = budgetData.findIndex(d => d.id === parseInt(id));
+                if (index !== -1) {
+                    budgetData[index] = { ...budgetData[index], name, manager, budget, executed, note };
+                }
+            } else {
+                // 新增
+                const newId = Math.max(...budgetData.map(d => d.id)) + 1;
+                budgetData.push({ id: newId, name, manager, budget, executed, note });
+            }
+
+            closeModal();
+            refreshAll();
+            showToast(id ? '数据更新成功' : '部门添加成功');
+        }
+
+        // 删除部门
+        function deleteDept(id) {
+            if (!confirm('确定要删除该部门数据吗？')) return;
+
+            budgetData = budgetData.filter(d => d.id !== id);
+            filteredData = filteredData.filter(d => d.id !== id);
+            refreshAll();
+            showToast('部门已删除');
+        }
+
+        // 批量删除
+        function batchDelete() {
+            const checkboxes = document.querySelectorAll('.row-checkbox:checked');
+            if (checkboxes.length === 0) {
+                showToast('请先选择要删除的数据');
+                return;
+            }
+
+            if (!confirm(`确定要删除选中的 ${checkboxes.length} 条数据吗？`)) return;
+
+            const ids = Array.from(checkboxes).map(cb => parseInt(cb.value));
+            budgetData = budgetData.filter(d => !ids.includes(d.id));
+            filteredData = filteredData.filter(d => !ids.includes(d.id));
+
+            document.getElementById('select-all').checked = false;
+            refreshAll();
+            showToast('批量删除成功');
+        }
+
+        // 全选/取消全选
+        function toggleSelectAll() {
+            const selectAll = document.getElementById('select-all');
+            const checkboxes = document.querySelectorAll('.row-checkbox');
+            checkboxes.forEach(cb => cb.checked = selectAll.checked);
+        }
+
+        // 查看详情
+        function viewDetail(id) {
+            const dept = budgetData.find(d => d.id === id);
+            alert(`部门详情:\n名称: ${dept.name}\n负责人: ${dept.manager}\n年度预算: ${dept.budget}万元\n已执行: ${dept.executed}万元\n执行率: ${(dept.executed/dept.budget*100).toFixed(1)}%`);
+        }
+
+        // 同步数据
+        function syncData() {
+            const icon = document.getElementById('sync-icon');
+            icon.classList.add('fa-spin');
+
+            setTimeout(() => {
+                icon.classList.remove('fa-spin');
+                document.getElementById('last-update').textContent = new Date().toLocaleString('zh-CN');
+                refreshAll();
+                showToast('数据同步成功');
+            }, 1500);
+        }
+
+        // 导出数据
+        function exportData() {
+            let csv = '部门,年度预算(万元),已执行(万元),执行率,剩余预算(万元),负责人\n';
+            filteredData.forEach(dept => {
+                const rate = (dept.executed / dept.budget * 100).toFixed(1);
+                const remaining = dept.budget - dept.executed;
+                csv += `${dept.name},${dept.budget},${dept.executed},${rate}%,${remaining},${dept.manager}\n`;
+            });
+
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `预算数据_${new Date().toISOString().split('T')[0]}.csv`;
+            link.click();
+
+            showToast('数据导出成功');
+        }
+
+        // 更新年份
+        function updateYear() {
+            const year = document.getElementById('year-select').value;
+            // 模拟不同年份的数据变化
+            budgetData.forEach(dept => {
+                const factor = year === '2026' ? 1 : year === '2025' ? 0.9 : 0.8;
+                dept.budget = Math.round(dept.budget * factor / factor * factor);
+                dept.executed = Math.round(dept.executed * factor / factor * factor * 0.7);
+            });
+            refreshAll();
+            showToast(`已切换到${year}年数据`);
+        }
+
+        // 刷新所有视图
+        function refreshAll() {
+            filteredData = [...budgetData];
+            updateOverview();
+            renderDeptTable();
+            renderDataTable();
+            renderDeptPieChart();
+            if (currentTab === 'departments') {
+                renderDeptBarChart();
+            }
+        }
+
+        // 显示提示
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-message').textContent = message;
+            toast.classList.add('show');
+
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 3000);
+        }
+
+        // 点击模态框外部关闭
+        document.getElementById('edit-modal').addEventListener('click', function(e) {
+            if (e.target === this) closeModal();
+        });
+    </script>
+</body>
+</html>

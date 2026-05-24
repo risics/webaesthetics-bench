@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API Debugger</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --bg2: #161b22;
+    --bg3: #1c2128;
+    --bg4: #21262d;
+    --border: #30363d;
+    --border2: #444c56;
+    --text: #e6edf3;
+    --text2: #8b949e;
+    --text3: #6e7681;
+    --accent: #58a6ff;
+    --accent-dim: #1f3558;
+    --green: #3fb950;
+    --green-dim: #1a3128;
+    --red: #f85149;
+    --red-dim: #3d1a19;
+    --yellow: #d29922;
+    --yellow-dim: #2e2108;
+    --purple: #bc8cff;
+    --orange: #ffa657;
+    --radius: 6px;
+    --sidebar-w: 280px;
+  }
+
+  html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; background: var(--bg); color: var(--text); overflow: hidden; }
+
+  /* Layout */
+  .app { display: flex; height: 100vh; }
+  .sidebar { width: var(--sidebar-w); min-width: var(--sidebar-w); background: var(--bg2); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* Sidebar */
+  .sidebar-header { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
+  .app-logo { font-size: 15px; font-weight: 700; color: var(--accent); letter-spacing: -0.3px; }
+  .app-logo span { color: var(--text2); font-weight: 400; }
+  .btn-new { margin-left: auto; background: var(--accent); color: #fff; border: none; padding: 4px 10px; border-radius: var(--radius); cursor: pointer; font-size: 12px; font-weight: 600; white-space: nowrap; display: flex; align-items: center; gap: 4px; transition: opacity .15s; }
+  .btn-new:hover { opacity: .85; }
+
+  .sidebar-search { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .sidebar-search input { width: 100%; background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 5px 8px; border-radius: var(--radius); font-size: 12px; outline: none; }
+  .sidebar-search input:focus { border-color: var(--accent); }
+  .sidebar-search input::placeholder { color: var(--text3); }
+
+  .history-list { flex: 1; overflow-y: auto; padding: 6px 0; }
+  .history-item { padding: 7px 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; border-radius: 4px; margin: 1px 6px; transition: background .1s; position: relative; }
+  .history-item:hover { background: var(--bg4); }
+  .history-item.active { background: var(--accent-dim); }
+  .history-item .method-badge { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 3px; min-width: 40px; text-align: center; flex-shrink: 0; }
+  .history-item .req-name { font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .history-item .req-url { font-size: 10px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .history-item .del-btn { display: none; background: none; border: none; color: var(--text3); cursor: pointer; font-size: 14px; padding: 0 2px; line-height: 1; }
+  .history-item:hover .del-btn { display: block; }
+  .history-item .del-btn:hover { color: var(--red); }
+  .history-group-label { padding: 6px 14px 2px; font-size: 10px; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: .5px; }
+
+  /* Method colors */
+  .m-GET    { background: #1a3d2b; color: var(--green); }
+  .m-POST   { background: #2e2108; color: var(--yellow); }
+  .m-PUT    { background: #1f3558; color: var(--accent); }
+  .m-PATCH  { background: #2a1e38; color: var(--purple); }
+  .m-DELETE { background: #3d1a19; color: var(--red); }
+  .m-HEAD   { background: #1c2a28; color: #39d353; }
+  .m-OPTIONS{ background: #1e2333; color: #a5a5ff; }
+
+  /* Top bar */
+  .topbar { padding: 10px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; background: var(--bg2); flex-shrink: 0; }
+  .req-name-input { background: transparent; border: none; color: var(--text); font-size: 14px; font-weight: 600; outline: none; flex: 1; min-width: 0; }
+  .req-name-input::placeholder { color: var(--text3); }
+
+  /* URL Bar */
+  .url-bar { padding: 10px 16px; border-bottom: 1px solid var(--border); display: flex; gap: 8px; background: var(--bg2); flex-shrink: 0; }
+  .method-select { background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: var(--radius); font-size: 13px; font-weight: 700; cursor: pointer; outline: none; min-width: 96px; }
+  .method-select:focus { border-color: var(--accent); }
+  .url-input { flex: 1; background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: var(--radius); font-size: 13px; outline: none; font-family: 'SF Mono', 'Fira Code', monospace; }
+  .url-input:focus { border-color: var(--accent); }
+  .url-input::placeholder { color: var(--text3); font-family: inherit; }
+  .btn-send { background: var(--accent); color: #fff; border: none; padding: 6px 20px; border-radius: var(--radius); cursor: pointer; font-size: 13px; font-weight: 600; white-space: nowrap; transition: opacity .15s; display: flex; align-items: center; gap: 6px; }
+  .btn-send:hover { opacity: .85; }
+  .btn-send.loading { opacity: .6; pointer-events: none; }
+  .btn-send .spinner { width: 12px; height: 12px; border: 2px solid rgba(255,255,255,.3); border-top-color: #fff; border-radius: 50%; animation: spin .6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Tab area */
+  .request-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .pane-split { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+
+  /* Tabs */
+  .tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--bg2); flex-shrink: 0; }
+  .tab-btn { padding: 8px 14px; background: none; border: none; color: var(--text2); cursor: pointer; font-size: 12px; font-weight: 500; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .15s; display: flex; align-items: center; gap: 5px; }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab-btn .badge { background: var(--border2); color: var(--text2); font-size: 9px; padding: 1px 5px; border-radius: 8px; font-weight: 600; }
+  .tab-btn.active .badge { background: var(--accent-dim); color: var(--accent); }
+
+  .tab-content { flex: 1; overflow: hidden; display: none; flex-direction: column; }
+  .tab-content.active { display: flex; }
+
+  /* KV Editor (Params / Headers) */
+  .kv-editor { flex: 1; overflow-y: auto; padding: 8px; }
+  .kv-row { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+  .kv-row input { background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 5px 8px; border-radius: var(--radius); font-size: 12px; outline: none; font-family: 'SF Mono', 'Fira Code', monospace; }
+  .kv-row input:focus { border-color: var(--accent); }
+  .kv-row input::placeholder { color: var(--text3); }
+  .kv-row .kv-key { flex: 2; }
+  .kv-row .kv-val { flex: 3; }
+  .kv-row .kv-desc { flex: 2; }
+  .kv-check { accent-color: var(--accent); cursor: pointer; }
+  .kv-del { background: none; border: none; color: var(--text3); cursor: pointer; font-size: 16px; padding: 0 4px; line-height: 1; }
+  .kv-del:hover { color: var(--red); }
+  .kv-add-btn { margin: 4px 8px 8px; background: none; border: 1px dashed var(--border2); color: var(--text3); padding: 5px 12px; border-radius: var(--radius); cursor: pointer; font-size: 12px; display: flex; align-items: center; gap: 5px; transition: all .15s; }
+  .kv-add-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Body editor */
+  .body-editor { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .body-toolbar { padding: 6px 8px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .body-type-btn { background: none; border: 1px solid var(--border); color: var(--text2); padding: 3px 10px; border-radius: var(--radius); cursor: pointer; font-size: 11px; transition: all .15s; }
+  .body-type-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .body-type-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+  .body-textarea { flex: 1; background: var(--bg3); border: none; color: var(--text); padding: 10px; font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace; font-size: 12px; resize: none; outline: none; line-height: 1.6; }
+  .body-textarea::placeholder { color: var(--text3); }
+
+  /* Auth tab */
+  .auth-panel { flex: 1; overflow-y: auto; padding: 12px; }
+  .auth-type-select { background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: var(--radius); font-size: 12px; outline: none; min-width: 180px; margin-bottom: 12px; }
+  .auth-type-select:focus { border-color: var(--accent); }
+  .auth-fields { display: flex; flex-direction: column; gap: 8px; }
+  .auth-field { display: flex; flex-direction: column; gap: 4px; }
+  .auth-field label { font-size: 11px; color: var(--text2); font-weight: 500; }
+  .auth-field input { background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: var(--radius); font-size: 12px; outline: none; font-family: 'SF Mono', 'Fira Code', monospace; }
+  .auth-field input:focus { border-color: var(--accent); }
+  .auth-hint { font-size: 11px; color: var(--text3); margin-top: 8px; padding: 8px; background: var(--bg3); border-radius: var(--radius); border-left: 2px solid var(--accent); }
+
+  /* Splitter */
+  .split-handle { height: 4px; background: var(--border); cursor: row-resize; flex-shrink: 0; position: relative; transition: background .15s; }
+  .split-handle:hover, .split-handle.dragging { background: var(--accent); }
+  .split-handle::after { content: ''; position: absolute; left: 50%; transform: translateX(-50%); top: 50%; margin-top: -3px; width: 30px; height: 2px; background: var(--border2); border-radius: 2px; }
+
+  /* Response area */
+  .response-area { display: flex; flex-direction: column; overflow: hidden; background: var(--bg); min-height: 120px; }
+  .response-header { padding: 6px 12px; background: var(--bg2); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .response-header .label { font-size: 11px; font-weight: 600; color: var(--text2); text-transform: uppercase; letter-spacing: .4px; }
+  .status-pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px; }
+  .status-2xx { background: var(--green-dim); color: var(--green); }
+  .status-3xx { background: #1e2a3a; color: #79c0ff; }
+  .status-4xx { background: #2e2108; color: var(--yellow); }
+  .status-5xx { background: var(--red-dim); color: var(--red); }
+  .stat-item { font-size: 11px; color: var(--text2); display: flex; align-items: center; gap: 3px; }
+  .stat-item strong { color: var(--text); }
+  .resp-copy-btn { margin-left: auto; background: none; border: 1px solid var(--border); color: var(--text2); padding: 3px 10px; border-radius: var(--radius); cursor: pointer; font-size: 11px; transition: all .15s; }
+  .resp-copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  .resp-tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--bg2); flex-shrink: 0; }
+  .resp-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+  .resp-pane { flex: 1; overflow-y: auto; display: none; }
+  .resp-pane.active { display: block; }
+
+  .resp-body-wrap { padding: 0; height: 100%; }
+  pre.resp-json { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; line-height: 1.6; padding: 12px; margin: 0; white-space: pre-wrap; word-break: break-all; color: var(--text); }
+
+  /* JSON syntax highlight */
+  .json-key    { color: #79c0ff; }
+  .json-str    { color: #a5d6ff; }
+  .json-num    { color: var(--orange); }
+  .json-bool   { color: var(--purple); }
+  .json-null   { color: var(--text3); }
+  .json-punc   { color: var(--text2); }
+
+  /* Headers response table */
+  .resp-headers-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .resp-headers-table th { background: var(--bg3); color: var(--text2); padding: 6px 12px; text-align: left; font-weight: 600; font-size: 11px; border-bottom: 1px solid var(--border); position: sticky; top: 0; }
+  .resp-headers-table td { padding: 5px 12px; border-bottom: 1px solid var(--border); font-family: 'SF Mono', 'Fira Code', monospace; vertical-align: top; color: var(--text); }
+  .resp-headers-table tr:hover td { background: var(--bg4); }
+  .resp-headers-table td:first-child { color: var(--accent); min-width: 180px; }
+
+  /* Empty / placeholder states */
+  .empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text3); padding: 24px; text-align: center; }
+  .empty-state .icon { font-size: 32px; opacity: .4; }
+  .empty-state p { font-size: 12px; line-height: 1.6; max-width: 240px; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text3); }
+
+  /* Notification toast */
+  #toast { position: fixed; bottom: 20px; right: 20px; background: var(--bg4); border: 1px solid var(--border2); color: var(--text); padding: 8px 14px; border-radius: var(--radius); font-size: 12px; opacity: 0; transform: translateY(8px); transition: all .2s; pointer-events: none; z-index: 9999; }
+  #toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Resize handle height adjustments */
+  .pane-top { overflow: hidden; display: flex; flex-direction: column; }
+  .pane-bottom { overflow: hidden; display: flex; flex-direction: column; }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <span class="app-logo">API<span>forge</span></span>
+      <button class="btn-new" onclick="newRequest()">＋ New</button>
+    </div>
+    <div class="sidebar-search">
+      <input type="text" id="searchInput" placeholder="Search requests…" oninput="renderHistory()">
+    </div>
+    <div class="history-list" id="historyList"></div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+    <!-- Top bar (request name) -->
+    <div class="topbar">
+      <input class="req-name-input" id="reqName" type="text" placeholder="Untitled Request" oninput="saveCurrentMeta()">
+    </div>
+
+    <!-- URL Bar -->
+    <div class="url-bar">
+      <select class="method-select" id="methodSelect" onchange="updateMethodColor(); saveCurrentMeta()">
+        <option>GET</option>
+        <option>POST</option>
+        <option>PUT</option>
+        <option>PATCH</option>
+        <option>DELETE</option>
+        <option>HEAD</option>
+        <option>OPTIONS</option>
+      </select>
+      <input class="url-input" id="urlInput" type="text" placeholder="https://api.example.com/endpoint" oninput="syncParamsFromUrl(); saveCurrentMeta()">
+      <button class="btn-send" id="sendBtn" onclick="sendRequest()">
+        <span id="sendLabel">Send</span>
+      </button>
+    </div>
+
+    <!-- Split Panes -->
+    <div class="request-area" id="splitContainer">
+      <!-- Top pane: request config -->
+      <div class="pane-top" id="paneTop" style="height: 320px;">
+        <!-- Request Tabs -->
+        <div class="tabs" id="reqTabs">
+          <button class="tab-btn active" onclick="switchReqTab('params', this)">Params <span class="badge" id="badgeParams">0</span></button>
+          <button class="tab-btn" onclick="switchReqTab('headers', this)">Headers <span class="badge" id="badgeHeaders">0</span></button>
+          <button class="tab-btn" onclick="switchReqTab('body', this)">Body</button>
+          <button class="tab-btn" onclick="switchReqTab('auth', this)">Auth</button>
+        </div>
+
+        <!-- Params -->
+        <div class="tab-content active" id="tab-params">
+          <div class="kv-editor" id="paramsEditor"></div>
+          <button class="kv-add-btn" onclick="addKVRow('params')">＋ Add Parameter</button>
+        </div>
+
+        <!-- Headers -->
+        <div class="tab-content" id="tab-headers">
+          <div class="kv-editor" id="headersEditor"></div>
+          <button class="kv-add-btn" onclick="addKVRow('headers')">＋ Add Header</button>
+        </div>
+
+        <!-- Body -->
+        <div class="tab-content" id="tab-body">
+          <div class="body-editor">
+            <div class="body-toolbar">
+              <button class="body-type-btn active" onclick="setBodyType('json', this)">JSON</button>
+              <button class="body-type-btn" onclick="setBodyType('text', this)">Text</button>
+              <button class="body-type-btn" onclick="setBodyType('form', this)">Form</button>
+              <button class="body-type-btn" onclick="setBodyType('xml', this)">XML</button>
+              <button style="margin-left:auto;background:none;border:none;color:var(--text3);cursor:pointer;font-size:11px;" onclick="formatBody()">⬡ Format</button>
+            </div>
+            <div id="formBodyEditor" style="display:none; flex:1; overflow-y:auto;">
+              <div class="kv-editor" id="formEditor"></div>
+              <button class="kv-add-btn" onclick="addKVRow('form')">＋ Add Field</button>
+            </div>
+            <textarea class="body-textarea" id="bodyInput" placeholder='{\n  "key": "value"\n}' oninput="saveCurrentMeta()"></textarea>
+          </div>
+        </div>
+
+        <!-- Auth -->
+        <div class="tab-content" id="tab-auth">
+          <div class="auth-panel">
+            <select class="auth-type-select" id="authType" onchange="renderAuthFields(); saveCurrentMeta()">
+              <option value="none">No Auth</option>
+              <option value="bearer">Bearer Token</option>
+              <option value="basic">Basic Auth</option>
+              <option value="apikey">API Key</option>
+            </select>
+            <div class="auth-fields" id="authFields"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Splitter -->
+      <div class="split-handle" id="splitHandle"></div>
+
+      <!-- Bottom pane: response -->
+      <div class="pane-bottom" id="paneBottom" style="flex:1;">
+        <div class="response-area" style="flex:1; display:flex; flex-direction:column; overflow:hidden;">
+          <div class="response-header" id="responseHeader">
+            <span class="label">Response</span>
+            <div id="responseStats" style="display:contents;"></div>
+            <button class="resp-copy-btn" id="respCopyBtn" onclick="copyResponse()" style="display:none;">Copy</button>
+          </div>
+          <div class="resp-tabs" id="respTabs" style="display:none;">
+            <button class="tab-btn active" onclick="switchRespTab('body', this)">Body</button>
+            <button class="tab-btn" onclick="switchRespTab('headers', this)">Headers</button>
+            <button class="tab-btn" onclick="switchRespTab('raw', this)">Raw</button>
+          </div>
+          <div class="resp-content">
+            <div class="resp-pane active" id="resp-body" style="height:100%;">
+              <div id="respBodyWrap" class="resp-body-wrap" style="height:100%;"></div>
+            </div>
+            <div class="resp-pane" id="resp-headers">
+              <table class="resp-headers-table" id="respHeadersTable">
+                <thead><tr><th>Header</th><th>Value</th></tr></thead>
+                <tbody id="respHeadersTbody"></tbody>
+              </table>
+            </div>
+            <div class="resp-pane" id="resp-raw">
+              <pre class="resp-json" id="respRawPre" style="color:var(--text2);"></pre>
+            </div>
+          </div>
+          <div class="empty-state" id="emptyResponse">
+            <div class="icon">◎</div>
+            <p>Send a request to see the response here</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+let requests = [];
+let currentId = null;
+let bodyType = 'json';
+let activeReqTab = 'params';
+let activeRespTab = 'body';
+
+// KV stores: { params: [{key,val,desc,enabled}], headers: [...], form: [...] }
+let kvStores = { params: [], headers: [], form: [] };
+
+// Default requests
+const defaults = [
+  { id: uid(), name: 'Get Users', method: 'GET', url: 'https://jsonplaceholder.typicode.com/users', params: [{key:'_limit',val:'10',desc:'',enabled:true}], headers: [], body: '', bodyType: 'json', auth: {type:'none'}, form: [] },
+  { id: uid(), name: 'Create Post', method: 'POST', url: 'https://jsonplaceholder.typicode.com/posts', params: [], headers: [{key:'Content-Type',val:'application/json',desc:'',enabled:true}], body: '{\n  "title": "Hello World",\n  "body": "This is a new post",\n  "userId": 1\n}', bodyType: 'json', auth: {type:'none'}, form: [] },
+  { id: uid(), name: 'GitHub API', method: 'GET', url: 'https://api.github.com/repos/microsoft/vscode', params: [], headers: [{key:'Accept',val:'application/vnd.github.v3+json',desc:'',enabled:true}], body: '', bodyType: 'json', auth: {type:'none'}, form: [] },
+];
+
+function uid() { return Math.random().toString(36).slice(2, 10); }
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+function init() {
+  const saved = localStorage.getItem('apidebugger_requests');
+  if (saved) {
+    try { requests = JSON.parse(saved); } catch(e) { requests = [...defaults]; }
+  } else {
+    requests = [...defaults];
+  }
+  if (!requests.length) requests = [...defaults];
+  currentId = requests[0].id;
+  renderHistory();
+  loadRequest(currentId);
+  setupSplitter();
+  updateMethodColor();
+}
+
+// ─── Persistence ──────────────────────────────────────────────────────────────
+function saveToStorage() {
+  localStorage.setItem('apidebugger_requests', JSON.stringify(requests));
+}
+
+function getCurrentReq() {
+  return requests.find(r => r.id === currentId);
+}
+
+function saveCurrentMeta() {
+  const req = getCurrentReq();
+  if (!req) return;
+  req.name = document.getElementById('reqName').value || 'Untitled Request';
+  req.method = document.getElementById('methodSelect').value;
+  req.url = document.getElementById('urlInput').value;
+  req.body = document.getElementById('bodyInput').value;
+  req.bodyType = bodyType;
+  req.params = kvStores.params.slice();
+  req.headers = kvStores.headers.slice();
+  req.form = kvStores.form.slice();
+  const authType = document.getElementById('authType').value;
+  req.auth = { type: authType, ...readAuthFields(authType) };
+  updateBadges();
+  renderHistory();
+  saveToStorage();
+}
+
+// ─── History ──────────────────────────────────────────────────────────────────
+function renderHistory() {
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  const list = document.getElementById('historyList');
+  const filtered = requests.filter(r => !q || r.name.toLowerCase().includes(q) || r.url.toLowerCase().includes(q));
+  list.innerHTML = '';
+  if (!filtered.length) {
+    list.innerHTML = '<div style="padding:12px;text-align:center;color:var(--text3);font-size:12px;">No requests found</div>';
+    return;
+  }
+  filtered.forEach(r => {
+    const item = document.createElement('div');
+    item.className = 'history-item' + (r.id === currentId ? ' active' : '');
+    item.dataset.id = r.id;
+    item.innerHTML = `
+      <span class="method-badge m-${r.method}">${r.method}</span>
+      <div style="flex:1;min-width:0;">
+        <div class="req-name">${escHtml(r.name)}</div>
+        <div class="req-url">${escHtml(truncate(r.url, 40))}</div>
+      </div>
+      <button class="del-btn" onclick="deleteRequest('${r.id}', event)" title="Delete">✕</button>
+    `;
+    item.addEventListener('click', (e) => {
+      if (e.target.classList.contains('del-btn')) return;
+      loadRequest(r.id);
+    });
+    list.appendChild(item);
+  });
+}
+
+function loadRequest(id) {
+  currentId = id;
+  const req = getCurrentReq();
+  if (!req) return;
+
+  document.getElementById('reqName').value = req.name || '';
+  document.getElementById('methodSelect').value = req.method || 'GET';
+  document.getElementById('urlInput').value = req.url || '';
+  document.getElementById('bodyInput').value = req.body || '';
+
+  bodyType = req.bodyType || 'json';
+  document.querySelectorAll('.body-type-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.body-type-btn').forEach(b => {
+    if (b.textContent.toLowerCase() === bodyType) b.classList.add('active');
+  });
+  const formEditor = document.getElementById('formBodyEditor');
+  const textarea = document.getElementById('bodyInput');
+  if (bodyType === 'form') {
+    formEditor.style.display = 'flex';
+    textarea.style.display = 'none';
+  } else {
+    formEditor.style.display = 'none';
+    textarea.style.display = 'block';
+  }
+
+  kvStores.params = (req.params || []).map(r => ({...r}));
+  kvStores.headers = (req.headers || []).map(r => ({...r}));
+  kvStores.form = (req.form || []).map(r => ({...r}));
+
+  renderKVEditor('params');
+  renderKVEditor('headers');
+  renderKVEditor('form');
+
+  const authType = req.auth?.type || 'none';
+  document.getElementById('authType').value = authType;
+  renderAuthFields(req.auth);
+
+  updateMethodColor();
+  updateBadges();
+  clearResponse();
+  renderHistory();
+}
+
+function newRequest() {
+  const req = {
+    id: uid(), name: 'Untitled Request', method: 'GET', url: '', params: [], headers: [], body: '', bodyType: 'json', auth: {type:'none'}, form: []
+  };
+  requests.unshift(req);
+  saveToStorage();
+  loadRequest(req.id);
+}
+
+function deleteRequest(id, e) {
+  e.stopPropagation();
+  requests = requests.filter(r => r.id !== id);
+  if (!requests.length) {
+    const req = { id: uid(), name: 'Untitled Request', method: 'GET', url: '', params: [], headers: [], body: '', bodyType: 'json', auth: {type:'none'}, form: [] };
+    requests.push(req);
+  }
+  if (currentId === id) currentId = requests[0].id;
+  saveToStorage();
+  renderHistory();
+  loadRequest(currentId);
+}
+
+// ─── KV Editor ────────────────────────────────────────────────────────────────
+function renderKVEditor(type) {
+  const containerId = type === 'form' ? 'formEditor' : type + 'Editor';
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  container.innerHTML = '';
+  const rows = kvStores[type];
+  rows.forEach((row, i) => {
+    const div = document.createElement('div');
+    div.className = 'kv-row';
+    div.innerHTML = `
+      <input type="checkbox" class="kv-check" ${row.enabled ? 'checked' : ''} onchange="kvToggle('${type}',${i},this.checked)">
+      <input class="kv-key" type="text" placeholder="Key" value="${escAttr(row.key)}" oninput="kvUpdate('${type}',${i},'key',this.value)">
+      <input class="kv-val" type="text" placeholder="Value" value="${escAttr(row.val)}" oninput="kvUpdate('${type}',${i},'val',this.value)">
+      ${type !== 'form' ? `<input class="kv-desc" type="text" placeholder="Description" value="${escAttr(row.desc||'')}" oninput="kvUpdate('${type}',${i},'desc',this.value)">` : ''}
+      <button class="kv-del" onclick="kvDelete('${type}',${i})">✕</button>
+    `;
+    container.appendChild(div);
+  });
+}
+
+function addKVRow(type) {
+  kvStores[type].push({ key: '', val: '', desc: '', enabled: true });
+  renderKVEditor(type);
+  saveCurrentMeta();
+}
+
+function kvUpdate(type, idx, field, val) {
+  if (kvStores[type][idx]) kvStores[type][idx][field] = val;
+  if (type === 'params') syncUrlFromParams();
+  saveCurrentMeta();
+}
+
+function kvToggle(type, idx, val) {
+  if (kvStores[type][idx]) kvStores[type][idx].enabled = val;
+  if (type === 'params') syncUrlFromParams();
+  saveCurrentMeta();
+}
+
+function kvDelete(type, idx) {
+  kvStores[type].splice(idx, 1);
+  renderKVEditor(type);
+  if (type === 'params') syncUrlFromParams();
+  saveCurrentMeta();
+}
+
+// ─── URL ↔ Params sync ────────────────────────────────────────────────────────
+let _syncingUrl = false;
+function syncParamsFromUrl() {
+  if (_syncingUrl) return;
+  _syncingUrl = true;
+  const urlVal = document.getElementById('urlInput').value;
+  try {
+    const qIdx = urlVal.indexOf('?');
+    if (qIdx !== -1) {
+      const qs = urlVal.slice(qIdx + 1);
+      const newParams = [];
+      qs.split('&').forEach(pair => {
+        const [k, v=''] = pair.split('=');
+        if (k) newParams.push({ key: decodeURIComponent(k), val: decodeURIComponent(v), desc: '', enabled: true });
+      });
+      kvStores.params = newParams;
+      renderKVEditor('params');
+      updateBadges();
+    }
+  } catch(e) {}
+  _syncingUrl = false;
+}
+
+function syncUrlFromParams() {
+  if (_syncingUrl) return;
+  _syncingUrl = true;
+  const urlVal = document.getElementById('urlInput').value;
+  const base = urlVal.split('?')[0];
+  const enabled = kvStores.params.filter(p => p.enabled && p.key);
+  if (enabled.length) {
+    const qs = enabled.map(p => `${encodeURIComponent(p.key)}=${encodeURIComponent(p.val)}`).join('&');
+    document.getElementById('urlInput').value = base + '?' + qs;
+  } else {
+    document.getElementById('urlInput').value = base;
+  }
+  updateBadges();
+  _syncingUrl = false;
+}
+
+// ─── Body ─────────────────────────────────────────────────────────────────────
+function setBodyType(type, btn) {
+  bodyType = type;
+  document.querySelectorAll('.body-type-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const formEditor = document.getElementById('formBodyEditor');
+  const textarea = document.getElementById('bodyInput');
+  if (type === 'form') {
+    formEditor.style.display = 'flex';
+    formEditor.style.flexDirection = 'column';
+    textarea.style.display = 'none';
+  } else {
+    formEditor.style.display = 'none';
+    textarea.style.display = 'block';
+    if (type === 'json') textarea.placeholder = '{\n  "key": "value"\n}';
+    else if (type === 'xml') textarea.placeholder = '<?xml version="1.0"?>\n<root>\n  <item>value</item>\n</root>';
+    else textarea.placeholder = 'Plain text body…';
+  }
+  saveCurrentMeta();
+}
+
+function formatBody() {
+  const ta = document.getElementById('bodyInput');
+  if (bodyType === 'json') {
+    try {
+      ta.value = JSON.stringify(JSON.parse(ta.value), null, 2);
+      showToast('JSON formatted');
+    } catch(e) { showToast('Invalid JSON'); }
+  } else {
+    showToast('Only JSON formatting supported');
+  }
+  saveCurrentMeta();
+}
+
+// ─── Auth ─────────────────────────────────────────────────────────────────────
+function renderAuthFields(authData) {
+  const type = document.getElementById('authType').value;
+  const container = document.getElementById('authFields');
+  container.innerHTML = '';
+  if (type === 'none') {
+    container.innerHTML = '<p class="auth-hint">No authentication will be sent with this request.</p>';
+    return;
+  }
+  if (type === 'bearer') {
+    container.innerHTML = `
+      <div class="auth-field"><label>Token</label>
+        <input type="text" id="authBearer" placeholder="Bearer token…" value="${escAttr(authData?.token||'')}" oninput="saveCurrentMeta()">
+      </div>
+      <p class="auth-hint">Adds <code>Authorization: Bearer &lt;token&gt;</code> header.</p>`;
+  } else if (type === 'basic') {
+    container.innerHTML = `
+      <div class="auth-field"><label>Username</label>
+        <input type="text" id="authUser" placeholder="Username" value="${escAttr(authData?.username||'')}" oninput="saveCurrentMeta()">
+      </div>
+      <div class="auth-field"><label>Password</label>
+        <input type="password" id="authPass" placeholder="Password" value="${escAttr(authData?.password||'')}" oninput="saveCurrentMeta()">
+      </div>
+      <p class="auth-hint">Encodes credentials as Base64 and adds <code>Authorization: Basic …</code> header.</p>`;
+  } else if (type === 'apikey') {
+    container.innerHTML = `
+      <div class="auth-field"><label>Key</label>
+        <input type="text" id="authKeyName" placeholder="Header name (e.g. X-API-Key)" value="${escAttr(authData?.keyName||'X-API-Key')}" oninput="saveCurrentMeta()">
+      </div>
+      <div class="auth-field"><label>Value</label>
+        <input type="text" id="authKeyVal" placeholder="API key value" value="${escAttr(authData?.keyValue||'')}" oninput="saveCurrentMeta()">
+      </div>
+      <p class="auth-hint">Adds a custom header with your API key value.</p>`;
+  }
+}
+
+function readAuthFields(type) {
+  if (type === 'bearer') return { token: document.getElementById('authBearer')?.value || '' };
+  if (type === 'basic') return { username: document.getElementById('authUser')?.value || '', password: document.getElementById('authPass')?.value || '' };
+  if (type === 'apikey') return { keyName: document.getElementById('authKeyName')?.value || 'X-API-Key', keyValue: document.getElementById('authKeyVal')?.value || '' };
+  return {};
+}
+
+// ─── Tabs ─────────────────────────────────────────────────────────────────────
+function switchReqTab(name, btn) {
+  activeReqTab = name;
+  document.querySelectorAll('#reqTabs .tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+}
+
+function switchRespTab(name, btn) {
+  activeRespTab = name;
+  document.querySelectorAll('#respTabs .tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.resp-pane').forEach(t => t.classList.remove('active'));
+  document.getElementById('resp-' + name).classList.add('active');
+}
+
+// ─── Badges ───────────────────────────────────────────────────────────────────
+function updateBadges() {
+  const pCount = kvStores.params.filter(r => r.enabled && r.key).length;
+  const hCount = kvStores.headers.filter(r => r.enabled && r.key).length;
+  document.getElementById('badgeParams').textContent = pCount;
+  document.getElementById('badgeHeaders').textContent = hCount;
+}
+
+// ─── Method color ─────────────────────────────────────────────────────────────
+function updateMethodColor() {
+  const sel = document.getElementById('methodSelect');
+  const m = sel.value;
+  const colors = { GET: '#3fb950', POST: '#d29922', PUT: '#58a6ff', PATCH: '#bc8cff', DELETE: '#f85149', HEAD: '#39d353', OPTIONS: '#a5a5ff' };
+  sel.style.color = colors[m] || '#e6edf3';
+}
+
+// ─── Send Request ─────────────────────────────────────────────────────────────
+async function sendRequest() {
+  const url = document.getElementById('urlInput').value.trim();
+  if (!url) { showToast('Please enter a URL'); return; }
+
+  const method = document.getElementById('methodSelect').value;
+  const headers = {};
+
+  // Auth
+  const req = getCurrentReq();
+  const auth = req?.auth || {};
+  if (auth.type === 'bearer' && auth.token) headers['Authorization'] = 'Bearer ' + auth.token;
+  else if (auth.type === 'basic' && auth.username) headers['Authorization'] = 'Basic ' + btoa(auth.username + ':' + (auth.password||''));
+  else if (auth.type === 'apikey' && auth.keyName && auth.keyValue) headers[auth.keyName] = auth.keyValue;
+
+  // Custom headers
+  kvStores.headers.filter(h => h.enabled && h.key).forEach(h => { headers[h.key] = h.val; });
+
+  // Body
+  let bodyData = undefined;
+  if (!['GET','HEAD','OPTIONS'].includes(method)) {
+    if (bodyType === 'json') {
+      const raw = document.getElementById('bodyInput').value.trim();
+      if (raw) { bodyData = raw; if (!headers['Content-Type']) headers['Content-Type'] = 'application/json'; }
+    } else if (bodyType === 'form') {
+      const fd = new FormData();
+      kvStores.form.filter(f => f.enabled && f.key).forEach(f => fd.append(f.key, f.val));
+      bodyData = fd;
+    } else if (bodyType === 'xml') {
+      const raw = document.getElementById('bodyInput').value.trim();
+      if (raw) { bodyData = raw; if (!headers['Content-Type']) headers['Content-Type'] = 'application/xml'; }
+    } else {
+      bodyData = document.getElementById('bodyInput').value;
+    }
+  }
+
+  // UI loading state
+  const btn = document.getElementById('sendBtn');
+  btn.classList.add('loading');
+  btn.innerHTML = '<span class="spinner"></span><span>Sending…</span>';
+  clearResponse();
+
+  const t0 = performance.now();
+  try {
+    const res = await fetch(url, {
+      method,
+      headers,
+      body: bodyData,
+      signal: AbortSignal.timeout(30000)
+    });
+    const elapsed = Math.round(performance.now() - t0);
+    const contentType = res.headers.get('Content-Type') || '';
+    const rawText = await res.text();
+
+    // Collect response headers
+    const respHeaders = [];
+    res.headers.forEach((v, k) => respHeaders.push({ k, v }));
+
+    showResponse(res.status, res.statusText, elapsed, rawText, contentType, respHeaders, rawText.length);
+  } catch(err) {
+    const elapsed = Math.round(performance.now() - t0);
+    showError(err.message || 'Request failed', elapsed);
+  } finally {
+    btn.classList.remove('loading');
+    btn.innerHTML = '<span id="sendLabel">Send</span>';
+  }
+}
+
+// ─── Response ─────────────────────────────────────────────────────────────────
+function showResponse(status, statusText, elapsed, body, contentType, respHeaders, size) {
+  document.getElementById('emptyResponse').style.display = 'none';
+  document.getElementById('respTabs').style.display = 'flex';
+  document.getElementById('respCopyBtn').style.display = 'block';
+
+  // Status pill
+  let cls = 'status-2xx';
+  if (status >= 300 && status < 400) cls = 'status-3xx';
+  else if (status >= 400 && status < 500) cls = 'status-4xx';
+  else if (status >= 500) cls = 'status-5xx';
+
+  document.getElementById('responseStats').innerHTML = `
+    <span class="status-pill ${cls}">${status} ${escHtml(statusText)}</span>
+    <span class="stat-item">Time: <strong>${elapsed}ms</strong></span>
+    <span class="stat-item">Size: <strong>${formatSize(size)}</strong></span>
+  `;
+
+  // Body
+  const wrap = document.getElementById('respBodyWrap');
+  let isJson = false;
+  let displayBody = body;
+  if (contentType.includes('json') || isJsonLike(body)) {
+    try {
+      const parsed = JSON.parse(body);
+      displayBody = JSON.stringify(parsed, null, 2);
+      isJson = true;
+    } catch(e) {}
+  }
+  const pre = document.createElement('pre');
+  pre.className = 'resp-json';
+  pre.innerHTML = isJson ? syntaxHighlight(displayBody) : escHtml(displayBody);
+  wrap.innerHTML = '';
+  wrap.appendChild(pre);
+
+  // Raw
+  document.getElementById('respRawPre').textContent = body;
+
+  // Resp headers table
+  const tbody = document.getElementById('respHeadersTbody');
+  tbody.innerHTML = respHeaders.map(h => `<tr><td>${escHtml(h.k)}</td><td>${escHtml(h.v)}</td></tr>`).join('');
+
+  // Store for copy
+  window._lastResponse = body;
+
+  // Switch to body tab
+  document.querySelectorAll('#respTabs .tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('#respTabs .tab-btn')[0].classList.add('active');
+  document.querySelectorAll('.resp-pane').forEach(t => t.classList.remove('active'));
+  document.getElementById('resp-body').classList.add('active');
+}
+
+function showError(msg, elapsed) {
+  document.getElementById('emptyResponse').style.display = 'none';
+  document.getElementById('respTabs').style.display = 'none';
+  document.getElementById('respCopyBtn').style.display = 'none';
+  document.getElementById('responseStats').innerHTML = `
+    <span class="status-pill status-5xx">Error</span>
+    <span class="stat-item">Time: <strong>${elapsed}ms</strong></span>
+  `;
+  const wrap = document.getElementById('respBodyWrap');
+  wrap.innerHTML = `<div class="empty-state" style="padding:24px;"><div class="icon" style="color:var(--red);opacity:1;">⚠</div><p style="color:var(--red);">${escHtml(msg)}</p><p style="font-size:11px;margin-top:4px;">Check the URL, CORS settings, or network connection.</p></div>`;
+}
+
+function clearResponse() {
+  document.getElementById('emptyResponse').style.display = 'flex';
+  document.getElementById('respTabs').style.display = 'none';
+  document.getElementById('respCopyBtn').style.display = 'none';
+  document.getElementById('responseStats').innerHTML = '';
+  document.getElementById('respBodyWrap').innerHTML = '';
+  document.getElementById('respRawPre').textContent = '';
+  document.getElementById('respHeadersTbody').innerHTML = '';
+  window._lastResponse = null;
+}
+
+function copyResponse() {
+  if (window._lastResponse) {
+    navigator.clipboard.writeText(window._lastResponse).then(() => showToast('Copied to clipboard'));
+  }
+}
+
+// ─── Splitter ─────────────────────────────────────────────────────────────────
+function setupSplitter() {
+  const handle = document.getElementById('splitHandle');
+  const top = document.getElementById('paneTop');
+  const container = document.getElementById('splitContainer');
+  let dragging = false, startY = 0, startH = 0;
+
+  handle.addEventListener('mousedown', e => {
+    dragging = true; startY = e.clientY; startH = top.getBoundingClientRect().height;
+    handle.classList.add('dragging');
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const diff = e.clientY - startY;
+    const containerH = container.getBoundingClientRect().height;
+    const newH = Math.min(Math.max(startH + diff, 80), containerH - 120);
+    top.style.height = newH + 'px';
+  });
+  document.addEventListener('mouseup', () => {
+    dragging = false;
+    handle.classList.remove('dragging');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function escHtml(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function escAttr(s) {
+  return String(s||'').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function truncate(s, n) { return s && s.length > n ? s.slice(0, n) + '…' : s; }
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024*1024) return (bytes/1024).toFixed(1) + ' KB';
+  return (bytes/(1024*1024)).toFixed(1) + ' MB';
+}
+function isJsonLike(s) {
+  const t = (s||'').trim();
+  return (t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'));
+}
+
+function syntaxHighlight(json) {
+  return escHtml(json).replace(
+    /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?|[{}\[\],:])/g,
+    match => {
+      if (/^"/.test(match)) {
+        if (/:$/.test(match)) return `<span class="json-key">${match}</span>`;
+        return `<span class="json-str">${match}</span>`;
+      }
+      if (/true|false/.test(match)) return `<span class="json-bool">${match}</span>`;
+      if (/null/.test(match)) return `<span class="json-null">${match}</span>`;
+      if (/[{}\[\]]/.test(match)) return `<span class="json-punc">${match}</span>`;
+      if (/[,:]/.test(match)) return `<span class="json-punc">${match}</span>`;
+      return `<span class="json-num">${match}</span>`;
+    }
+  );
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ─── Keyboard shortcut ────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); sendRequest(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'n') { e.preventDefault(); newRequest(); }
+});
+
+// ─── Boot ─────────────────────────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>

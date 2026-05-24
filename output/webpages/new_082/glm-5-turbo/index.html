@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RSS 阅读器</title>
+<link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --sidebar-bg:#1e1e2e;--sidebar-hover:#2a2a3d;--sidebar-active:#313147;
+  --list-bg:#fafafa;--list-hover:#f0f0f5;--list-active:#e8e8f0;
+  --content-bg:#ffffff;
+  --text-primary:#1a1a2e;--text-secondary:#666680;--text-sidebar:#b0b0c8;--text-sidebar-bright:#e0e0f0;
+  --accent:#6c5ce7;--accent-light:#a29bfe;--accent-bg:rgba(108,92,231,0.08);
+  --border:#e2e2ea;--border-light:#f0f0f5;
+  --unread-dot:#6c5ce7;--star:#f9ca24;--danger:#e74c3c;
+  --shadow-sm:0 1px 3px rgba(0,0,0,0.06);--shadow-md:0 2px 8px rgba(0,0,0,0.08);
+  --radius:8px;--radius-sm:6px;
+  --sidebar-w:260px;--list-w:380px;
+}
+html,body{height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;font-size:14px;color:var(--text-primary);background:var(--content-bg);overflow:hidden}
+button{font-family:inherit;cursor:pointer;border:none;background:none;font-size:inherit}
+input,select,textarea{font-family:inherit;font-size:inherit}
+::-webkit-scrollbar{width:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#ccc;border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:#aaa}
+
+/* ===== LAYOUT ===== */
+#app{display:flex;height:100vh}
+#sidebar{width:var(--sidebar-w);min-width:var(--sidebar-w);background:var(--sidebar-bg);display:flex;flex-direction:column;color:var(--text-sidebar);overflow:hidden;transition:margin-left .3s ease;position:relative;z-index:20}
+#sidebar.collapsed{margin-left:calc(var(--sidebar-w)*-1)}
+#article-list-panel{width:var(--list-w);min-width:var(--list-w);background:var(--list-bg);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;position:relative}
+#article-content-panel{flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--content-bg);position:relative}
+
+/* ===== SIDEBAR ===== */
+.sidebar-header{padding:20px 16px 12px;display:flex;align-items:center;justify-content:space-between}
+.sidebar-header h1{font-size:18px;font-weight:700;color:var(--text-sidebar-bright);display:flex;align-items:center;gap:8px}
+.sidebar-header h1 i{color:var(--accent-light);font-size:20px}
+.sidebar-header button{color:var(--text-sidebar);font-size:16px;padding:4px 6px;border-radius:var(--radius-sm);transition:.15s}
+.sidebar-header button:hover{color:var(--text-sidebar-bright);background:var(--sidebar-hover)}
+.sidebar-search{padding:0 12px 8px}
+.sidebar-search input{width:100%;padding:8px 10px 8px 32px;background:var(--sidebar-hover);border:1px solid transparent;border-radius:var(--radius-sm);color:var(--text-sidebar-bright);outline:none;transition:.15s}
+.sidebar-search input::placeholder{color:var(--text-sidebar);opacity:.6}
+.sidebar-search input:focus{border-color:var(--accent);background:var(--sidebar-active)}
+.sidebar-search{position:relative}
+.sidebar-search i{position:absolute;left:22px;top:50%;transform:translateY(-50%);font-size:12px;color:var(--text-sidebar);pointer-events:none}
+.sidebar-nav{flex:1;overflow-y:auto;padding:4px 0}
+.nav-item{display:flex;align-items:center;padding:7px 16px;cursor:pointer;transition:.12s;gap:10px;user-select:none;position:relative}
+.nav-item:hover{background:var(--sidebar-hover)}
+.nav-item.active{background:var(--sidebar-active);color:var(--text-sidebar-bright)}
+.nav-item i.nav-icon{width:18px;text-align:center;font-size:13px;flex-shrink:0}
+.nav-item .nav-label{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.nav-item .nav-count{font-size:11px;background:var(--accent);color:#fff;padding:1px 7px;border-radius:10px;min-width:22px;text-align:center;font-weight:600;flex-shrink:0}
+.nav-item .nav-count.zero{display:none}
+.nav-group-header{display:flex;align-items:center;padding:7px 16px;gap:8px;cursor:pointer;transition:.12s;user-select:none}
+.nav-group-header:hover{background:var(--sidebar-hover)}
+.nav-group-header .group-arrow{font-size:10px;transition:transform .2s;color:var(--text-sidebar);width:12px;text-align:center}
+.nav-group-header .group-arrow.collapsed{transform:rotate(-90deg)}
+.nav-group-header .group-icon{width:18px;text-align:center;font-size:13px;color:var(--text-sidebar)}
+.nav-group-header .group-name{flex:1;font-size:13px;font-weight:600;color:var(--text-sidebar-bright);letter-spacing:.3px}
+.nav-group-header .group-count{font-size:11px;color:var(--text-sidebar)}
+.nav-group-items{overflow:hidden;transition:max-height .25s ease}
+.nav-group-items.collapsed{max-height:0!important}
+.nav-item.feed-item{padding-left:44px;font-size:13px}
+
+/* ===== ARTICLE LIST ===== */
+.list-header{padding:16px;border-bottom:1px solid var(--border);background:#fff;flex-shrink:0}
+.list-header-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.list-header-top h2{font-size:15px;font-weight:600;display:flex;align-items:center;gap:6px}
+.list-header-top h2 i{color:var(--accent);font-size:14px}
+.list-header-top .list-actions{display:flex;gap:2px}
+.list-header-top .list-actions button{padding:4px 8px;border-radius:var(--radius-sm);color:var(--text-secondary);font-size:12px;transition:.12s}
+.list-header-top .list-actions button:hover{background:var(--border-light);color:var(--text-primary)}
+.list-header-top .list-actions button.active{background:var(--accent-bg);color:var(--accent);font-weight:600}
+.list-filters{display:flex;gap:6px;flex-wrap:wrap}
+.list-filters button{padding:3px 10px;border-radius:12px;font-size:12px;color:var(--text-secondary);transition:.12s;border:1px solid transparent}
+.list-filters button:hover{background:var(--border-light)}
+.list-filters button.active{background:var(--accent-bg);color:var(--accent);border-color:rgba(108,92,231,0.2);font-weight:600}
+.list-sort{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--text-secondary);margin-top:8px}
+.list-sort select{background:none;border:1px solid var(--border);border-radius:var(--radius-sm);padding:2px 6px;color:var(--text-primary);font-size:12px;outline:none}
+.article-list{flex:1;overflow-y:auto}
+.article-list::-webkit-scrollbar{width:4px}
+.article-item{padding:14px 16px;border-bottom:1px solid var(--border-light);cursor:pointer;transition:.12s;position:relative}
+.article-item:hover{background:var(--list-hover)}
+.article-item.active{background:var(--list-active);border-left:3px solid var(--accent)}
+.article-item.unread .article-title{font-weight:700;color:var(--text-primary)}
+.article-item .article-meta{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.article-item .feed-name{font-size:11px;color:var(--accent);font-weight:500;background:var(--accent-bg);padding:1px 6px;border-radius:10px}
+.article-item .article-date{font-size:11px;color:var(--text-secondary)}
+.article-item .article-title{font-size:14px;line-height:1.5;margin-bottom:4px;color:var(--text-primary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.article-item .article-snippet{font-size:12px;color:var(--text-secondary);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-bottom:6px}
+.article-item .article-actions{display:flex;gap:6px;align-items:center}
+.article-item .article-actions .star-btn{color:#ccc;font-size:13px;padding:2px;transition:.15s}
+.article-item .article-actions .star-btn.starred{color:var(--star)}
+.article-item .article-actions .star-btn:hover{color:var(--star)}
+.article-item .unread-indicator{position:absolute;left:6px;top:50%;transform:translateY(-50%);width:6px;height:6px;border-radius:50%;background:var(--unread-dot)}
+.list-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:60px 20px;color:var(--text-secondary)}
+.list-empty i{font-size:48px;margin-bottom:16px;opacity:.3}
+.list-empty p{font-size:14px}
+
+/* ===== ARTICLE CONTENT ===== */
+.content-header{padding:16px 28px;border-bottom:1px solid var(--border);background:#fff;display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+.content-header .nav-btns{display:flex;gap:4px}
+.content-header .nav-btns button{padding:6px 10px;border-radius:var(--radius-sm);color:var(--text-secondary);transition:.12s;font-size:13px}
+.content-header .nav-btns button:hover:not(:disabled){background:var(--border-light);color:var(--text-primary)}
+.content-header .nav-btns button:disabled{opacity:.3;cursor:default}
+.content-header .meta-btns{display:flex;gap:4px}
+.content-header .meta-btns button{padding:6px 10px;border-radius:var(--radius-sm);color:var(--text-secondary);transition:.12s;font-size:14px}
+.content-header .meta-btns button:hover{background:var(--border-light)}
+.content-header .meta-btns button.active{color:var(--accent)}
+.content-toolbar{padding:8px 28px;border-bottom:1px solid var(--border-light);background:#fafafa;display:flex;align-items:center;gap:4px}
+.content-toolbar button{padding:4px 8px;border-radius:var(--radius-sm);color:var(--text-secondary);font-size:13px;transition:.12s}
+.content-toolbar button:hover{background:var(--border-light);color:var(--text-primary)}
+.content-toolbar .toolbar-sep{width:1px;height:16px;background:var(--border);margin:0 4px}
+.content-toolbar .font-size-ctrl{display:flex;align-items:center;gap:4px;margin-left:auto}
+.content-toolbar .font-size-ctrl button{width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:var(--radius-sm);font-size:12px;font-weight:700}
+.content-toolbar .font-size-ctrl span{font-size:11px;color:var(--text-secondary)}
+.article-content-wrap{flex:1;overflow-y:auto;padding:32px 28px}
+.article-content{max-width:720px;margin:0 auto}
+.article-content .ac-feed{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.article-content .ac-feed .feed-badge{font-size:12px;color:var(--accent);font-weight:500;background:var(--accent-bg);padding:3px 10px;border-radius:12px}
+.article-content .ac-title{font-size:28px;font-weight:800;line-height:1.35;margin-bottom:12px;color:var(--text-primary)}
+.article-content .ac-meta{display:flex;align-items:center;gap:16px;color:var(--text-secondary);font-size:13px;margin-bottom:28px;padding-bottom:20px;border-bottom:1px solid var(--border)}
+.article-content .ac-meta .author{display:flex;align-items:center;gap:6px}
+.article-content .ac-meta .author .avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent-light));display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:12px}
+.article-content .ac-body{font-size:15px;line-height:1.8;color:#333}
+.article-content .ac-body h2,.article-content .ac-body h3{margin:24px 0 12px;font-weight:700;color:var(--text-primary)}
+.article-content .ac-body h2{font-size:20px}
+.article-content .ac-body h3{font-size:17px}
+.article-content .ac-body p{margin-bottom:16px}
+.article-content .ac-body blockquote{border-left:3px solid var(--accent-light);padding:12px 20px;margin:16px 0;background:var(--accent-bg);border-radius:0 var(--radius) var(--radius) 0;color:var(--text-secondary)}
+.article-content .ac-body code{background:#f4f4f8;padding:2px 6px;border-radius:3px;font-size:13px;font-family:'SF Mono',Monaco,monospace}
+.article-content .ac-body pre{background:#1e1e2e;color:#e0e0f0;padding:16px 20px;border-radius:var(--radius);overflow-x:auto;margin:16px 0;font-size:13px;line-height:1.6}
+.article-content .ac-body pre code{background:none;padding:0;color:inherit}
+.article-content .ac-body ul,.article-content .ac-body ol{margin:12px 0;padding-left:24px}
+.article-content .ac-body li{margin-bottom:6px}
+.article-content .ac-body a{color:var(--accent);text-decoration:none}
+.article-content .ac-body a:hover{text-decoration:underline}
+.article-content .ac-body img{max-width:100%;border-radius:var(--radius);margin:16px 0}
+.content-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-secondary)}
+.content-empty i{font-size:64px;margin-bottom:20px;opacity:.15}
+.content-empty p{font-size:16px}
+.content-empty .subtitle{font-size:13px;margin-top:6px;opacity:.6}
+
+/* ===== MODAL ===== */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:100;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:.2s}
+.modal-overlay.show{opacity:1;pointer-events:auto}
+.modal{background:#fff;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,0.15);width:90%;max-width:500px;transform:translateY(20px);transition:.2s}
+.modal-overlay.show .modal{transform:translateY(0)}
+.modal-header{padding:20px 24px 0;display:flex;align-items:center;justify-content:space-between}
+.modal-header h3{font-size:16px;font-weight:700}
+.modal-header button{font-size:18px;color:var(--text-secondary);padding:4px}
+.modal-header button:hover{color:var(--text-primary)}
+.modal-body{padding:16px 24px 24px}
+.form-group{margin-bottom:16px}
+.form-group label{display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--text-primary)}
+.form-group input,.form-group select,.form-group textarea{width:100%;padding:8px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);outline:none;transition:.15s;background:#fff}
+.form-group input:focus,.form-group select:focus,.form-group textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(108,92,231,0.1)}
+.form-group textarea{resize:vertical;min-height:80px}
+.form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.btn{padding:8px 18px;border-radius:var(--radius-sm);font-size:13px;font-weight:600;transition:.15s}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:hover{background:#5b4bd6}
+.btn-secondary{background:var(--border-light);color:var(--text-primary)}
+.btn-secondary:hover{background:var(--border)}
+.btn-danger{background:var(--danger);color:#fff}
+.btn-danger:hover{background:#c0392b}
+
+/* ===== CONTEXT MENU ===== */
+.context-menu{position:fixed;background:#fff;border-radius:var(--radius);box-shadow:var(--shadow-md);padding:4px 0;min-width:180px;z-index:50;display:none}
+.context-menu.show{display:block}
+.context-menu button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 14px;font-size:13px;color:var(--text-primary);transition:.08s}
+.context-menu button:hover{background:var(--border-light)}
+.context-menu button i{width:16px;text-align:center;color:var(--text-secondary);font-size:13px}
+.context-menu button.danger{color:var(--danger)}
+.context-menu button.danger i{color:var(--danger)}
+.context-menu .cm-divider{height:1px;background:var(--border-light);margin:4px 0}
+
+/* ===== TOAST ===== */
+.toast-container{position:fixed;top:20px;right:20px;z-index:200;display:flex;flex-direction:column;gap:8px}
+.toast{padding:12px 20px;border-radius:var(--radius);background:#333;color:#fff;font-size:13px;box-shadow:0 4px 12px rgba(0,0,0,0.15);animation:toast-in .3s ease;display:flex;align-items:center;gap:8px}
+.toast.success{background:#27ae60}
+.toast.error{background:var(--danger)}
+.toast.info{background:var(--accent)}
+@keyframes toast-in{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes toast-out{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-10px)}}
+
+/* ===== RESPONSIVE ===== */
+@media(max-width:1200px){
+  :root{--list-w:320px}
+}
+@media(max-width:900px){
+  #sidebar{position:fixed;bottom:0;left:0;right:0;width:100%!important;height:auto;max-height:55vh;z-index:30;border-radius:16px 16px 0 0;min-width:0;flex-direction:column}
+  #sidebar.collapsed{margin-left:0;margin-bottom:calc(-55vh);bottom:0}
+  #article-list-panel{width:100%;min-width:0;flex:1}
+  #article-content-panel{position:absolute;inset:0;z-index:10;background:#fff}
+  #article-content-panel.hidden-mobile{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- SIDEBAR -->
+  <aside id="sidebar">
+    <div class="sidebar-header">
+      <h1><i class="fas fa-rss"></i> RSS 阅读器</h1>
+      <div style="display:flex;gap:2px">
+        <button onclick="openAddFeedModal()" title="添加订阅"><i class="fas fa-plus"></i></button>
+        <button onclick="openAddGroupModal()" title="新建分组"><i class="fas fa-folder-plus"></i></button>
+        <button onclick="toggleSidebar()" title="收起侧栏"><i class="fas fa-chevron-left"></i></button>
+      </div>
+    </div>
+    <div class="sidebar-search">
+      <i class="fas fa-search"></i>
+      <input type="text" placeholder="搜索订阅源..." oninput="handleSearchFeed(this.value)">
+    </div>
+    <nav class="sidebar-nav" id="sidebarNav"></nav>
+    <div style="padding:8px 12px;border-top:1px solid rgba(255,255,255,.06);font-size:11px;color:var(--text-sidebar);display:flex;justify-content:space-between">
+      <span id="statsText">0 个订阅源 · 0 篇文章</span>
+      <button onclick="markAllRead()" style="font-size:11px;color:var(--accent-light);padding:2px 6px">全部已读</button>
+    </div>
+  </aside>
+
+  <!-- ARTICLE LIST -->
+  <section id="article-list-panel">
+    <div class="list-header" id="listHeader"></div>
+    <div class="article-list" id="articleList"></div>
+  </section>
+
+  <!-- ARTICLE CONTENT -->
+  <section id="article-content-panel" class="hidden-mobile">
+    <div id="contentArea" style="height:100%;display:flex;flex-direction:column">
+      <div class="content-empty" id="contentEmpty">
+        <i class="fas fa-book-open"></i>
+        <p>选择一篇文章开始阅读</p>
+        <p class="subtitle">从左侧列表中选取感兴趣的内容</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ADD FEED MODAL -->
+<div class="modal-overlay" id="addFeedModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>添加订阅源</h3>
+      <button onclick="closeModal('addFeedModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>订阅源 URL</label>
+        <input type="url" id="feedUrl" placeholder="https://example.com/feed.xml">
+      </div>
+      <div class="form-group">
+        <label>名称（选填）</label>
+        <input type="text" id="feedName" placeholder="自动检测">
+      </div>
+      <div class="form-group">
+        <label>分组（选填）</label>
+        <select id="feedGroup"></select>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-secondary" onclick="closeModal('addFeedModal')">取消</button>
+        <button class="btn btn-primary" onclick="addFeed()">添加</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ADD GROUP MODAL -->
+<div class="modal-overlay" id="addGroupModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>新建分组</h3>
+      <button onclick="closeModal('addGroupModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>分组名称</label>
+        <input type="text" id="groupName" placeholder="例如：科技、设计...">
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-secondary" onclick="closeModal('addGroupModal')">取消</button>
+        <button class="btn btn-primary" onclick="addGroup()">创建</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- EDIT FEED MODAL -->
+<div class="modal-overlay" id="editFeedModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>编辑订阅源</h3>
+      <button onclick="closeModal('editFeedModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>名称</label>
+        <input type="text" id="editFeedName">
+      </div>
+      <div class="form-group">
+        <label>URL</label>
+        <input type="url" id="editFeedURL" readonly style="background:#f8f8fa">
+      </div>
+      <div class="form-group">
+        <label>分组</label>
+        <select id="editFeedGroup"></select>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-danger" onclick="deleteFeed()" style="margin-right:auto">删除</button>
+        <button class="btn btn-secondary" onclick="closeModal('editFeedModal')">取消</button>
+        <button class="btn btn-primary" onclick="saveFeedEdit()">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- CONTEXT MENU -->
+<div class="context-menu" id="contextMenu"></div>
+
+<!-- TOAST -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+// ===== DATA =====
+const DEFAULT_GROUPS = [
+  { id: 'g1', name: '科技', color: '#6c5ce7' },
+  { id: 'g2', name: '设计', color: '#00b894' },
+  { id: 'g3', name: '生活', color: '#fdcb6e' },
+];
+
+const DEFAULT_FEEDS = [
+  { id: 'f1', name: '阮一峰的网络日志', url: 'https://www.ruanyifeng.com/blog/atom.xml', groupId: 'g1', icon: 'R', lastUpdated: Date.now() - 3600000 },
+  { id: 'f2', name: 'TechCrunch', url: 'https://techcrunch.com/feed/', groupId: 'g1', icon: 'T', lastUpdated: Date.now() - 7200000 },
+  { id: 'f3', name: 'Hacker News', url: 'https://hnrss.org/frontpage', groupId: 'g1', icon: 'H', lastUpdated: Date.now() - 1800000 },
+  { id: 'f4', name: 'Dribbble Blog', url: 'https://dribbble.com/stories/popular.rss', groupId: 'g2', icon: 'D', lastUpdated: Date.now() - 5400000 },
+  { id: 'f5', name: 'Smashing Magazine', url: 'https://www.smashingmagazine.com/feed/', groupId: 'g2', icon: 'S', lastUpdated: Date.now() - 9000000 },
+  { id: 'f6', name: '少数派', url: 'https://sspai.com/feed', groupId: 'g3', icon: '少', lastUpdated: Date.now() - 600000 },
+  { id: 'f7', name: 'Immediately', url: 'https://immediately.dev/feed', groupId: 'g1', icon: 'I', lastUpdated: Date.now() - 10000000 },
+];
+
+const DEMO_ARTICLES = [
+  { id: 'a1', feedId: 'f1', title: 'Web 开发者 2026 年技术趋势展望', snippet: '随着 WebAssembly 的成熟和 AI 辅助开发的普及，Web 开发正在经历一场深刻的变革。本文将分析未来一年最值得关注的技术趋势。', author: '阮一峰', date: Date.now() - 1800000, read: false, starred: false,
+    content: `<h2>前言</h2><p>2026 年，Web 开发领域继续快速演进。过去几年中，我们见证了 WebAssembly 从实验性技术走向生产就绪，AI 工具链从概念验证变为开发者的日常工具。本文将深入探讨这些变化对开发者意味着什么。</p><h2>1. WebAssembly 的全面成熟</h2><p>WebAssembly 已经不再是 JavaScript 的"补充"，而是在许多场景下成为了首选。从游戏引擎到视频编辑，从科学计算到 CAD 应用，Wasm 正在重新定义"Web 能做什么"。</p><blockquote>性能不再是 Web 应用的瓶颈。WebAssembly 让我们能够将接近原生的能力带到浏览器中。——Mozilla 工程团队</blockquote><p>特别是 Component Model 的标准化，使得不同语言编写的 Wasm 模块可以无缝互操作，大大降低了混合语言开发的门槛。</p><h2>2. AI 辅助开发的普及</h2><p>从代码补全到自动化测试，从架构设计到性能优化，AI 工具已经渗透到开发流程的每个环节。 objectif</p><ul><li>智能代码审查：AI 能够理解代码意图，提出有深度的改进建议</li><li>自动化文档生成：基于代码结构和类型信息，自动生成高质量的API文档</li><li>智能调试：通过分析代码执行轨迹，快速定位问题根源</li></ul><h2>3. Edge Computing 与分布式架构</h2><p>边缘计算不再是概念，而是成为了标准部署模式。Cloudflare Workers、Deno Deploy 等平台让开发者能够轻松将计算推送到全球数百个节点。</p><h2>总结</h2><p>2026 年对 Web 开发来说，是充满机遇与挑战的一年。保持学习、拥抱变化，将是每个开发者的必修课。</p>`},
+  { id: 'a2', feedId: 'f1', title: '为什么我选择从 Webpack 迁移到 Vite', snippet: '经过深思熟虑后，我决定将项目构建工具从 Webpack 迁移到 Vite。这篇文章详细记录了迁移过程中的挑战和收获。', author: '阮一峰', date: Date.now() - 86400000, read: false, starred: true,
+    content: `<h2>背景</h2><p>在维护了三年的 Webpack 构建配置后，我终于决定做出改变。以下是我的决策过程。</p><h2>Webpack 的问题</h2><p>虽然 Webpack 功能强大，但随着项目规模增长，配置文件变得越来越复杂。我们的 webpack.config.js 已经超过了 500 行，每次升级依赖都可能引入破坏性变更。</p><h2>Vite 的优势</h2><ol><li><strong>极快的开发服务器启动</strong>：基于原生 ESM，无需打包即可启动</li><li><strong>即时的热模块替换</strong>：修改代码后几乎瞬间反映在浏览器中</li><li><strong>简洁的配置</strong>：默认配置覆盖了 90% 的场景</li></ol><h2>迁移步骤</h2><p>整个迁移过程比预想的顺利。主要的挑战在于一些 Webpack 特有的插件需要找到 Vite 的替代方案。好在 Vite 的生态已经非常成熟。</p><blockquote>最好的工具是不需要配置的工具。Vite 的设计哲学正是如此。</blockquote><h2>结论</h2><p>迁移后，我们的开发体验有了质的飞跃。构建时间从 45 秒降到了 8 秒，HMR 速度几乎无感知。强烈建议团队考虑这一迁移。</p>`},
+  { id: 'a3', feedId: 'f2', title: 'OpenAI 发布全新多模态推理模型，能力再次飞跃', snippet: 'OpenAI 今日发布了最新的多模态推理模型，在数学推理、代码生成和多模态理解方面取得了显著进步，标志着 AI 能力又迈上了新台阶。', author: 'Sarah Chen', date: Date.now() - 3600000, read: false, starred: false,
+    content: `<p>OpenAI 今日正式发布了其最新一代多模态推理模型。新模型在多个基准测试中刷新了记录，展现出更强的推理能力和更准确的答案生成。</p><h2>核心改进</h2><p>新模型在以下几个方面取得了重大突破：</p><ul><li><strong>数学推理</strong>：在数学竞赛级别的题目上，准确率提升了 40%</li><li><strong>代码生成</strong>：能够处理更复杂的编程任务，代码质量接近资深工程师水平</li><li><strong>多模态理解</strong>：对图像、音频和视频的理解更加深入</li></ul><h2>行业影响</h2><p>分析师认为，这一发布将进一步加速 AI 在企业级应用的落地。多家公司已经表示将在产品中集成该模型。</p><blockquote>"这不仅仅是性能的提升，更是 AI 能力范式的转变。" —— 某知名 AI 研究员</blockquote><h2>定价与可用性</h2><p>新模型已通过 API 向开发者开放，同时面向企业客户推出了定制化服务。定价相比上一版本保持不变。</p>`},
+  { id: 'a4', feedId: 'f2', title: '硅谷创业公司融资寒冬持续，种子轮平均金额下降 30%', snippet: '统计数据显示，2026 年第一季度硅谷创业公司种子轮融资平均金额较去年同期下降了 30%，资本市场仍趋于保守。', author: 'Mike Rivera', date: Date.now() - 172800000, read: true, starred: false,
+    content: `<p>根据 PitchBook 最新发布的数据，2026 年第一季度硅谷地区创业公司的种子轮融资平均金额为 240 万美元，较去年同期的 340 万美元下降了近 30%。</p><h2>数据详情</h2><p>融资数量的下降更为明显。Q1 完成种子轮融资的项目仅有 312 个，较去年同期减少了 45%。这创下了自 2019 年以来的最低记录。</p><h2>行业分析</h2><p>多位投资人表示，当前市场环境下，他们更加看重项目的盈利能力和可持续性。过去那种"先增长再盈利"的模式已不再被市场认可。</p><blockquote>"现在的投资人需要一个令人信服的盈利路径，而不仅仅是一个吸引人的故事。" —— Sequoia Capital 合伙人</blockquote><h2>受影响最大的领域</h2><ol><li>AI 应用层：纯套壳 AI 项目的融资极度困难</li><li>Web3/加密货币：持续的监管不确定性让投资人保持观望</li><li>消费级社交：用户增长见顶，商业模式受到质疑</li></ol>`},
+  { id: 'a5', feedId: 'f3', title: 'Show HN: 我在周末开发了一个用 Rust 编写的终端文件管理器', snippet: '分享了用 Rust 编写的现代化终端文件管理器，支持标签页、分屏、自定义快捷键，性能极佳。', author: 'dev_user42', date: Date.now() - 7200000, read: false, starred: true,
+    content: `<p>大家好，我在过去两个周末开发了一个用 Rust 编写的终端文件管理器。<strong>manfred</strong>（Modern And Neat File Explorer in Rust Desktop）旨在提供一个快速、美观且功能丰富的文件管理体验。</p><h2>主要特性</h2><ul><li><strong>标签页</strong>：类似 VS Code 的多标签页系统</li><li><strong>分屏视图</strong>：水平或垂直分屏，最多支持 4 个面板</li><li><strong>模糊搜索</strong>：快速跳转到任意文件</li><li><strong>预览面板</strong>：支持文本、Markdown、图片预览</li><li><strong>自定义快捷键</strong>：完全可配置的键绑定</li></ul><h2>技术栈</h2><pre><code>[dependencies]
+ratatui = "0.28"
+crossterm = "0.28"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+</code></pre><h2>性能基准</h2><p>在包含 100,000 个文件的目录中，渲染延迟仅为 8ms，内存占用稳定在 12MB。相比同类工具（如 ranger、lf），性能提升显著。</p><blockquote>代码已在 GitHub 开源，欢迎 Star 和 PR！</blockquote>`},
+  { id: 'a6', feedId: 'f3', title: 'Linus Torvalds 谈 Linux 内核开发的下一个十年', snippet: '在 Linux 基金会年度大会上，Linus 谈到了 Linux 内核社区面临的挑战，以及对未来十年的展望。', author: 'kernel_news', date: Date.now() - 259200000, read: false, starred: false,
+    content: `<p>在近日举行的 Linux 基金会年度大会上，Linus Torvalds 发表了主题演讲，回顾了 Linux 内核三十多年的发展历程，并对未来提出了展望。</p><h2>关于 Rust 的引入</h2><p>Linus 对将 Rust 引入内核持积极但谨慎的态度："我支持更安全的语言，但我们不能为了赶时髦而牺牲稳定性。"</p><h2>社区治理</h2><p>谈及社区治理，Linus 强调了维护者倦怠的问题。"我们需要更好地培养新一代的维护者。当前的模式过于依赖少数核心贡献者。"</p><h2>未来优先事项</h2><ol><li>继续推进 Rust 在驱动程序中的使用</li><li>改进内核的实时性支持</li><li>加强对 RISC-V 架构的支持</li><li>简化贡献流程，降低参与门槛</li></ol><blockquote>"内核开发不是短跑，而是一场没有终点的马拉松。" —— Linus Torvalds</blockquote>`},
+  { id: 'a7', feedId: 'f4', title: '2026 年 UI 设计趋势：从 3D 立体到情感化交互', snippet: '探索 2026 年最热门的 UI 设计趋势，包括空间计算界面、动态排版和情感化微交互等前沿方向。', author: 'Emily Park', date: Date.now() - 14400000, read: false, starred: false,
+    content: `<h2>趋势一：空间计算驱动的界面设计</h2><p>随着 Apple Vision Pro 和 Meta Quest 系列的普及，空间计算不再只是概念。设计师需要思考如何让界面在三维空间中自然呈现。</p><h2>趋势二：动态排版</h2><p>静态的字体排版正在被动态、响应式的排版所取代。文字不再是固定不变的内容容器，而是可以随上下文变化的信息载体。</p><h2>趋势三：情感化微交互</h2><p>好的微交互能让产品"活"起来。从按钮的弹性反馈到空状态的趣味动画，情感化设计正在成为产品的差异化竞争力。</p><blockquote>"设计不是为了装饰，而是为了让用户感到被理解和关怀。" —— the Dieter Rams of our generation</blockquote><h2>趋势四：可持续设计</h2><p>减少不必要的动画和过度的视觉效果，关注深色模式的能源效率，使用系统字体减少带宽消耗——可持续设计正在成为行业共识。</p>`},
+  { id: 'a8', feedId: 'f5', title: '构建无障碍的 Web 表单：实用指南与最佳实践', snippet: '一份详尽的 Web 表单无障碍设计指南，涵盖键盘导航、屏幕阅读器支持、错误处理和视觉设计的方方面面。', author: 'Laura Contreras', date: Date.now() - 43200000, read: true, starred: false,
+    content: `<p>Web 表单是用户与产品交互的核心触点。一个设计不当的表单不仅会降低用户体验，更可能将残障用户拒之门外。本文将介绍构建无障碍表单的最佳实践。</p><h2>1. 正确使用标签和关联</h2><p>每个表单控件都应该有明确的文本标签。使用 <code>&lt;label&gt;</code> 元素并通过 <code>for</code> 属性与对应的输入字段关联。</p><h2>2. 键盘导航</h2><p>确保所有表单控件都可以通过键盘 Tab 键顺序访问，并提供清晰的焦点指示器。</p><h2>3. 错误处理</h2><ul><li>在提交时验证所有字段</li><li>使用 <code>aria-describedby</code> 关联错误消息</li><li>将焦点移动到第一个出错的字段</li></ul><h2>4. 多选表单</h2><p>对于多选场景，确保每个选项都有足够大的点击区域，并且当前选中的状态对屏幕阅读器是可见的。</p><pre><code>&lt;fieldset&gt;
+  &lt;legend&gt;通知偏好&lt;/legend&gt;
+  &lt;label&gt;
+    &lt;input type="checkbox" name="notify" value="email"&gt;
+    邮件通知
+  &lt;/label&gt;
+&lt;/fieldset&gt;</code></pre><blockquote>无障碍不是一个可选的功能，而是每个产品的基本责任。</blockquote>`},
+  { id: 'a9', feedId: 'f6', title: '效率工具推荐：2026 年我的百宝箱', snippet: '分享了我日常使用的效率工具和设置，包括终端工具、编辑器插件、写作工具和任务管理等，希望对你有帮助。', author: 'PIPi', date: Date.now() - 5400000, read: false, starred: false,
+    content: `<p>作为一个追求效率的数字工作者，我在过去几年中积累了一套完善的工具体系。今天来分享一下我的"百宝箱"。</p><h2>终端工具链</h2><ul><li><strong>Warp / Alacritty</strong>：现代化终端模拟器</li><li><strong>Starship</strong>：美观且信息丰富的命令行提示符</li><li><strong>Zoxide</strong>：智能 cd 替代品</li><li><strong>Fd / Ripgrep</strong>：现代文件搜索和内容搜索</li></ul><h2>编辑器</h2><p>我使用 VS Code + Neovim 的组合。VS Code 处理大型项目和 GUI 场景，Neovim 用于快速编辑和远程开发。</p><h2>写作工具</h2><p><strong>Obsidian</strong> 是我的知识管理中枢。通过 Markdown 链接将笔记、想法和项目文档组织成一个 interconnected 的知识图谱。</p><h2>任务管理</h2><p>我使用 <strong>Todoist</strong> 管理日常任务，配合 <strong>Notion</strong> 管理项目计划。两个工具各司其职，互不干扰。</p><blockquote>工具不在于多，而在于每个工具都能恰到好处地解决问题。</blockquote>`},
+  { id: 'a10', feedId: 'f6', title: '远程办公三年后的反思：自由与自律的平衡', snippet: '从 2023 年开始全职远程办公，三年下来有太多感受想分享。这篇文章讨论了远程办公的利弊和个人应对策略。', author: '王小明', date: Date.now() - 345600000, read: false, starred: true,
+    content: `<p>距离我第一次全职远程办公已经过了整整三年。这三年里有惊喜也有困惑，今天想跟大家分享一下我的真实体验。</p><h2>最大的收获</h2><p>远程办公给我最大的礼物是<strong>时间的掌控感</strong>。没有了通勤的时间浪费，我每天多出了接近 2 小时。这些时间我用来看书、锻炼和陪伴家人。</p><h2>最大的挑战</h2><p>说实话，最困难的部分是<strong>工作和生活的边界</strong>。当家就是办公室，你永远都在"工作"——至少心理上是这样。我在前几个月经常工作到深夜。</p><h2>我的应对策略</h2><ol><li>建立固定的工作时间：9:30-18:30，雷打不动</li><li>创造一个专属的工作空间：即使是一个小角落</li><li>使用番茄工作法：25分钟专注 + 5分钟休息</li><li>定期到咖啡馆或共享空间工作：换换环境</li></ol><blockquote>远程办公不是自由职业的同义词。它需要比坐班更强的自律能力。</blockquote><h2>总结</h2><p>远程办公是一把双刃剑。它给了我前所未有的自由，也考验着我的时间和精力管理能力。找到属于自己的节奏，是关键。</p>`},
+  { id: 'a11', feedId: 'f7', title: 'Understanding JavaScript Engine Internals: V8 Edition', snippet: 'A deep dive into V8 JavaScript engine internals, covering hidden classes, inline caches, and the optimizing compiler pipeline.', author: 'Alex Russell', date: Date.now() - 10800000, read: false, starred: false,
+    content: `<p>Understanding how JavaScript engines work internally can help you write faster code. In this deep dive, we'll explore V8's key optimization mechanisms.</p><h2>Hidden Classes</h2><p>V8 uses hidden classes to optimize property access. When you create objects with the same shape, they share hidden classes, enabling inline caching.</p><pre><code>// Good: consistent object shapes
+function Point(x, y) {
+  this.x = x;  // offset 0
+  this.y = y;  // offset 1
+}
+
+// Bad: inconsistent shapes
+function bad(id) {
+  const obj = {};
+  if (id === 1) obj.name = 'foo';
+  else obj.value = 42;
+  return obj;
+}</code></pre><h2>Inline Caches</h2><p>When V8 accesses a property for the first time, it creates an inline cache entry that stores the property's offset in the hidden class. Subsequent accesses skip the lookup.</p><h2>Optimizing Compiler (Turbofan)</h2><p>V8's Turbofan compiler performs speculative optimizations based on type feedback. If the speculation is invalidated (type changes), it falls back to the interpreter.</p><blockquote>Write code that is predictable — not just to other humans, but to the engine itself.</blockquote>`},
+  { id: 'a12', feedId: 'f3', title: 'PostgreSQL 18 重磅发布，查询性能提升 40%', snippet: 'PostgreSQL 18 正式发布，带来了全新的查询优化器、改进的并行查询支持和增强的 JSON 处理能力。', author: 'pg_news', date: Date.now() - 43200000, read: true, starred: false,
+    content: `<p>PostgreSQL 全球开发组今天正式发布了 PostgreSQL 18，这是这个世界上最先进的开源数据库的最新重大版本。</p><h2>查询优化器重写</h2><p>最引人注目的变化是查询优化器的全面重写。新的优化器能够更好地处理复杂 JOIN 操作和子查询，在标准基准测试中性能提升了 40%。</p><h2>并行查询改进</h2><ul><li>支持更多并行安全操作</li><li>改进的并行顺序扫描</li><li>更智能的工作进程分配策略</li></ul><h2>JSON 增强</h2><p>JSON/JSONB 类型获得了更多操作函数和索引支持，使其更适合作为文档存储使用。</p><blockquote>PostgreSQL 18 证明了开源数据库可以在企业级场景中与任何商业数据库竞争。</blockquote>`},
+];
+
+// ===== STATE =====
+let state = {
+  groups: [],
+  feeds: [],
+  articles: [],
+  currentView: 'all',       // 'all', 'starred', 'group:xxx', 'feed:xxx'
+  currentArticleId: null,
+  listFilter: 'all',        // 'all', 'unread', 'starred'
+  listSort: 'newest',       // 'newest', 'oldest'
+  searchQuery: '',
+  feedSearchQuery: '',
+  sidebarSearchQuery: '',
+  fontSize: 15,
+  expandedGroups: {},
+  editingFeedId: null,
+};
+
+// ===== INIT =====
+function init() {
+  loadData();
+  renderSidebar();
+  renderArticleList();
+  updateStats();
+}
+
+function loadData() {
+  const saved = localStorage.getItem('rss_reader_data');
+  if (saved) {
+    const d = JSON.parse(saved);
+    state.groups = d.groups || DEFAULT_GROUPS;
+    state.feeds = d.feeds || DEFAULT_FEEDS;
+    state.articles = d.articles || DEMO_ARTICLES;
+  } else {
+    state.groups = JSON.parse(JSON.stringify(DEFAULT_GROUPS));
+    state.feeds = JSON.parse(JSON.stringify(DEFAULT_FEEDS));
+    state.articles = JSON.parse(JSON.stringify(DEMO_ARTICLES));
+  }
+}
+
+function saveData() {
+  localStorage.setItem('rss_reader_data', JSON.stringify({
+    groups: state.groups,
+    feeds: state.feeds,
+    articles: state.articles,
+  }));
+}
+
+// ===== HELPERS =====
+function getFeed(id) { return state.feeds.find(f => f.id === id) }
+function getGroup(id) { return state.groups.find(g => g.id === id) }
+function getArticle(id) { return state.articles.find(a => a.id === id) }
+
+function getArticlesForFeed(feedId) {
+  return state.articles.filter(a => a.feedId === feedId);
+}
+
+function getFeedsForGroup(groupId) {
+  return state.feeds.filter(f => f.groupId === groupId);
+}
+
+function unreadCount(feedId) {
+  if (feedId === 'all') return state.articles.filter(a => !a.read).length;
+  if (feedId === 'starred') return state.articles.filter(a => a.starred).length;
+  if (feedId.startsWith('group:')) {
+    const gId = feedId.slice(6);
+    const fIds = getFeedsForGroup(gId).map(f => f.id);
+    return state.articles.filter(a => fIds.includes(a.feedId) && !a.read).length;
+  }
+  return state.articles.filter(a => a.feedId === feedId && !a.read).length;
+}
+
+function getVisibleArticles() {
+  let articles = [];
+  const view = state.currentView;
+
+  if (view === 'all') {
+    articles = [...state.articles];
+  } else if (view === 'starred') {
+    articles = state.articles.filter(a => a.starred);
+  } else if (view.startsWith('group:')) {
+    const gId = view.slice(6);
+    const fIds = getFeedsForGroup(gId).map(f => f.id);
+    articles = state.articles.filter(a => fIds.includes(a.feedId));
+  } else if (view.startsWith('feed:')) {
+    const fId = view.slice(5);
+    articles = state.articles.filter(a => a.feedId === fId);
+  }
+
+  // Apply filter
+  if (state.listFilter === 'unread') articles = articles.filter(a => !a.read);
+  else if (state.listFilter === 'starred') articles = articles.filter(a => a.starred);
+
+  // Search
+  if (state.searchQuery.trim()) {
+    const q = state.searchQuery.toLowerCase().trim();
+    articles = articles.filter(a =>
+      a.title.toLowerCase().includes(q) ||
+      a.snippet.toLowerCase().includes(q) ||
+      a.author.toLowerCase().includes(q)
+    );
+  }
+
+  // Sort
+  articles.sort((a, b) => state.listSort === 'newest' ? b.date - a.date : a.date - b.date);
+
+  return articles;
+}
+
+function formatDate(ts) {
+  const now = Date.now();
+  const diff = now - ts;
+  const mins = Math.floor(diff / 60000);
+  const hours = Math.floor(diff / 3600000);
+  const days = Math.floor(diff / 86400000);
+  if (mins < 1) return '刚刚';
+  if (mins < 60) return `${mins} 分钟前`;
+  if (hours < 24) return `${hours} 小时前`;
+  if (days < 7) return `${days} 天前`;
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function getViewTitle() {
+  const v = state.currentView;
+  if (v === 'all') return '全部文章';
+  if (v === 'starred') return '收藏文章';
+  if (v.startsWith('group:')) {
+    const g = getGroup(v.slice(6));
+    return g ? g.name : '未知分组';
+  }
+  if (v.startsWith('feed:')) {
+    const f = getFeed(v.slice(5));
+    return f ? f.name : '未知订阅';
+  }
+  return '文章';
+}
+
+function getFeedColor(feedId) {
+  const feed = getFeed(feedId);
+  if (!feed) return '#999';
+  const group = getGroup(feed.groupId);
+  return group ? group.color : '#999';
+}
+
+// ===== RENDER: SIDEBAR =====
+function renderSidebar() {
+  const nav = document.getElementById('sidebarNav');
+  let html = '';
+
+  // All articles
+  html += `
+    <div class="nav-item ${state.currentView==='all'?'active':''}" onclick="switchView('all')" oncontextmenu="event.preventDefault()">
+      <i class="fas fa-inbox nav-icon"></i>
+      <span class="nav-label">全部文章</span>
+      <span class="nav-count ${unreadCount('all')===0?'zero':''}">${unreadCount('all')}</span>
+    </div>`;
+
+  // Starred
+  html += `
+    <div class="nav-item ${state.currentView==='starred'?'active':''}" onclick="switchView('starred')" oncontextmenu="event.preventDefault()">
+      <i class="fas fa-star nav-icon" style="color:var(--star)"></i>
+      <span class="nav-label">收藏文章</span>
+      <span class="nav-count ${state.articles.filter(a=>a.starred).length===0?'zero':''}">${state.articles.filter(a=>a.starred).length}</span>
+    </div>`;
+
+  // Separator
+  html += '<div style="height:1px;background:rgba(255,255,255,.06);margin:8px 16px"></div>';
+
+  // Groups & Feeds
+  const filteredGroups = state.groups.filter(g => {
+    if (!state.sidebarSearchQuery) return true;
+    const q = state.sidebarSearchQuery.toLowerCase();
+    const groupMatch = g.name.toLowerCase().includes(q);
+    const feeds = getFeedsForGroup(g.id);
+    const feedMatch = feeds.some(f => f.name.toLowerCase().includes(q));
+    return groupMatch || feedMatch;
+  });
+
+  filteredGroups.forEach(group => {
+    const feeds = getFeedsForGroup(group.id).filter(f => {
+      if (!state.sidebarSearchQuery) return true;
+      return f.name.toLowerCase().includes(state.sidebarSearchQuery.toLowerCase());
+    });
+    if (feeds.length === 0 && !state.sidebarSearchQuery) return; // Show empty groups
+    const isExpanded = state.expandedGroups[group.id] !== false;
+    const groupUnread = unreadCount('group:' + group.id);
+    const isActive = state.currentView === 'group:' + group.id;
+
+    html += `
+      <div class="nav-group-header" onclick="toggleGroup('${group.id}')" oncontextmenu="event.preventDefault();showGroupContextMenu(event,'${group.id}')">
+        <i class="fas fa-chevron-down group-arrow ${isExpanded ? '' : 'collapsed'}"></i>
+        <i class="fas fa-folder nav-icon" style="color:${group.color}"></i>
+        <span class="group-name">${escHtml(group.name)}</span>
+        <span class="group-count">${groupUnread}</span>
+      </div>
+      <div class="nav-group-items ${isExpanded ? '' : 'collapsed'}" style="max-height:${isExpanded ? feeds.length * 36 + 10 : 0}px">`;
+
+    if (isActive || (state.currentView.startsWith('feed:') && feeds.some(f => state.currentView === 'feed:'+f.id))) {
+      // ensure group is expanded
+    }
+
+    feeds.forEach(feed => {
+      const fu = unreadCount(feed.id);
+      const fActive = state.currentView === 'feed:' + feed.id;
+      html += `
+        <div class="nav-item feed-item ${fActive?'active':''}" onclick="switchView('feed:${feed.id}')" oncontextmenu="event.preventDefault();showFeedContextMenu(event,'${feed.id}')">
+          <span class="nav-label">${escHtml(feed.name)}</span>
+          <span class="nav-count ${fu===0?'zero':''}">${fu}</span>
+        </div>`;
+    });
+
+    html += '</div>';
+  });
+
+  // Ungrouped feeds
+  const ungrouped = state.feeds.filter(f => !f.groupId || !getGroup(f.groupId));
+  if (ungrouped.length > 0) {
+    html += `
+      <div class="nav-group-header" oncontextmenu="event.preventDefault()">
+        <i class="fas fa-chevron-down group-arrow"></i>
+        <i class="fas fa-folder nav-icon" style="color:#999"></i>
+        <span class="group-name">未分组</span>
+        <span class="group-count">${ungrouped.reduce((s,f)=>s+unreadCount(f.id),0)}</span>
+      </div>`;
+
+    ungrouped.forEach(feed => {
+      const fu = unreadCount(feed.id);
+      const fActive = state.currentView === 'feed:' + feed.id;
+      html += `
+        <div class="nav-item feed-item ${fActive?'active':''}" onclick="switchView('feed:${feed.id}')" oncontextmenu="event.preventDefault();showFeedContextMenu(event,'${feed.id}')">
+          <span class="nav-label">${escHtml(feed.name)}</span>
+          <span class="nav-count ${fu===0?'zero':''}">${fu}</span>
+        </div>`;
+    });
+  }
+
+  nav.innerHTML = html;
+}
+
+// ===== RENDER: ARTICLE LIST =====
+function renderArticleList() {
+  const headerEl = document.getElementById('listHeader');
+  const listEl = document.getElementById('articleList');
+  const articles = getVisibleArticles();
+  const title = getViewTitle();
+
+  headerEl.innerHTML = `
+    <div class="list-header-top">
+      <h2><i class="fas fa-${state.currentView==='starred'?'star':state.currentView==='all'?'inbox':'rss'}"></i> ${escHtml(title)}</h2>
+      <div class="list-actions">
+        <button class="${state.listFilter==='all'?'active':''}" onclick="setFilter('all')">全部</button>
+        <button class="${state.listFilter==='unread'?'active':''}" onclick="setFilter('unread')">未读</button>
+        <button class="${state.listFilter==='starred'?'active':''}" onclick="setFilter('starred')">收藏</button>
+      </div>
+    </div>
+    <div class="list-sort">
+      <span>排序：</span>
+      <select onchange="setSort(this.value)">
+        <option value="newest" ${state.listSort==='newest'?'selected':''}>最新优先</option>
+        <option value="oldest" ${state.listSort==='oldest'?'selected':''}>最早优先</option>
+      </select>
+      <span style="margin-left:12px">${articles.length} 篇文章</span>
+    </div>
+  `;
+
+  if (articles.length === 0) {
+    listEl.innerHTML = `
+      <div class="list-empty">
+        <i class="fas fa-inbox"></i>
+        <p>暂无${state.listFilter==='unread'?'未读':''}文章</p>
+      </div>`;
+    return;
+  }
+
+  listEl.innerHTML = articles.map(a => {
+    const feed = getFeed(a.feedId);
+    const feedColor = getFeedColor(a.feedId);
+    const isActive = state.currentArticleId === a.id;
+    return `
+      <div class="article-item ${a.read?'':'unread'} ${isActive?'active':''}" onclick="selectArticle('${a.id}')">
+        ${a.read ? '' : '<div class="unread-indicator"></div>'}
+        <div class="article-meta">
+          <span class="feed-name" style="color:${feedColor};background:${feedColor}14">${feed ? escHtml(feed.name) : '未知'}</span>
+          <span class="article-date">${formatDate(a.date)}</span>
+        </div>
+        <div class="article-title">${escHtml(a.title)}</div>
+        <div class="article-snippet">${escHtml(a.snippet)}</div>
+        <div class="article-actions">
+          <button class="star-btn ${a.starred?'starred':''}" onclick="event.stopPropagation();toggleStar('${a.id}')" title="收藏">
+            <i class="fa${a.starred?'s':'r'} fa-star"></i>
+          </button>
+          ${a.read
+            ? `<button style="font-size:11px;color:var(--text-secondary)" onclick="event.stopPropagation();toggleRead('${a.id}')" title="标为未读"><i class="fas fa-eye-slash"></i></button>`
+            : `<button style="font-size:11px;color:var(--accent)" onclick="event.stopPropagation();toggleRead('${a.id}')" title="标为已读"><i class="fas fa-check"></i></button>`
+          }
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// ===== RENDER: ARTICLE CONTENT =====
+function renderArticleContent(articleId) {
+  const article = getArticle(articleId);
+  const panel = document.getElementById('article-content-panel');
+  const area = document.getElementById('contentArea');
+
+  if (!article) {
+    area.innerHTML = `
+      <div class="content-empty">
+        <i class="fas fa-book-open"></i>
+        <p>选择一篇文章开始阅读</p>
+        <p class="subtitle">从左侧列表中选取感兴趣的内容</p>
+      </div>`;
+    return;
+  }
+
+  // Mark as read
+  if (!article.read) {
+    article.read = true;
+    saveData();
+    renderSidebar();
+    renderArticleList();
+    updateStats();
+  }
+
+  const feed = getFeed(article.feedId);
+  const feedColor = getFeedColor(article.feedId);
+  const idx = getVisibleArticles().findIndex(a => a.id === articleId);
+  const arts = getVisibleArticles();
+  const hasPrev = idx > 0;
+  const hasNext = idx < arts.length - 1;
+
+  area.innerHTML = `
+    <div class="content-header">
+      <div class="nav-btns">
+        <button onclick="showListOnly()" title="返回列表"><i class="fas fa-arrow-left"></i></button>
+        <button onclick="navigateArticle(-1)" ${hasPrev?'':'disabled'} title="上一篇"><i class="fas fa-chevron-up"></i></button>
+        <button onclick="navigateArticle(1)" ${hasNext?'':'disabled'} title="下一篇"><i class="fas fa-chevron-down"></i></button>
+      </div>
+      <div class="meta-btns">
+        <button class="${article.starred?'active':''}" onclick="toggleStar('${article.id}');renderArticleContent('${article.id}')" title="收藏" style="${article.starred?'color:var(--star)':''}">
+          <i class="fa${article.starred?'s':'r'} fa-star"></i>
+        </button>
+        <button onclick="toggleRead('${article.id}')" title="${article.read?'标为未读':'标为已读'}">
+          <i class="fas fa-${article.read?'eye-slash':'check'}"></i>
+        </button>
+        <button onclick="openOriginal()" title="原文链接"><i class="fas fa-external-link-alt"></i></button>
+      </div>
+    </div>
+    <div class="content-toolbar">
+      <button onclick="changeFontSize(-1)" title="缩小字体"><i class="fas fa-minus"></i></button>
+      <button onclick="changeFontSize(1)" title="放大字体"><i class="fas fa-plus"></i></button>
+      <div class="toolbar-sep"></div>
+      <button onclick="toggleContentTheme()"><i class="fas fa-adjust"></i></button>
+      <div class="font-size-ctrl">
+        <span>${state.fontSize}px</span>
+      </div>
+    </div>
+    <div class="article-content-wrap" id="articleContentWrap">
+      <div class="article-content">
+        <div class="ac-feed">
+          <span class="feed-badge" style="color:${feedColor};background:${feedColor}14">${feed ? escHtml(feed.name) : '未知'}</span>
+        </div>
+        <h1 class="ac-title">${escHtml(article.title)}</h1>
+        <div class="ac-meta">
+          <div class="author">
+            <div class="avatar">${article.author.charAt(0).toUpperCase()}</div>
+            <span>${escHtml(article.author)}</span>
+          </div>
+          <span><i class="far fa-clock"></i> ${formatDate(article.date)}</span>
+        </div>
+        <div class="ac-body" style="font-size:${state.fontSize}px">${article.content}</div>
+      </div>
+    </div>
+  `;
+
+  // Mobile: show content
+  if (window.innerWidth <= 900) {
+    panel.classList.remove('hidden-mobile');
+    area.querySelector('.article-content-wrap').scrollTop = 0;
+  }
+}
+
+function showListOnly() {
+  const panel = document.getElementById('article-content-panel');
+  panel.classList.add('hidden-mobile');
+  state.currentArticleId = null;
+  renderArticleList();
+}
+
+// ===== ACTIONS =====
+function switchView(view) {
+  state.currentView = view;
+  state.currentArticleId = null;
+  state.listFilter = 'all';
+  renderSidebar();
+  renderArticleList();
+  if (window.innerWidth <= 900) {
+    document.getElementById('article-content-panel').classList.add('hidden-mobile');
+  }
+}
+
+function selectArticle(id) {
+  state.currentArticleId = id;
+  renderArticleList();
+  renderArticleContent(id);
+}
+
+function navigateArticle(dir) {
+  const arts = getVisibleArticles();
+  const idx = arts.findIndex(a => a.id === state.currentArticleId);
+  const newIdx = idx + dir;
+  if (newIdx >= 0 && newIdx < arts.length) {
+    selectArticle(arts[newIdx].id);
+  }
+}
+
+function toggleStar(id) {
+  const a = getArticle(id);
+  if (a) { a.starred = !a.starred; saveData(); renderArticleList(); renderSidebar(); }
+}
+
+function toggleRead(id) {
+  const a = getArticle(id);
+  if (a) { a.read = !a.read; saveData(); renderSidebar(); renderArticleList(); updateStats(); }
+}
+
+function markAllRead() {
+  state.articles.forEach(a => a.read = true);
+  saveData();
+  renderSidebar(); renderArticleList(); updateStats();
+  showToast('已将所有文章标为已读', 'success');
+}
+
+function setFilter(f) {
+  state.listFilter = f;
+  renderArticleList();
+}
+
+function setSort(s) {
+  state.listSort = s;
+  renderArticleList();
+}
+
+function changeFontSize(delta) {
+  state.fontSize = Math.max(12, Math.min(22, state.fontSize + delta));
+  const body = document.querySelector('.ac-body');
+  if (body) body.style.fontSize = state.fontSize + 'px';
+  const label = document.querySelector('.font-size-ctrl span');
+  if (label) label.textContent = state.fontSize + 'px';
+}
+
+let contentDark = false;
+function toggleContentTheme() {
+  contentDark = !contentDark;
+  const wrap = document.getElementById('articleContentWrap');
+  if (wrap) {
+    if (contentDark) {
+      wrap.style.background = '#1e1e2e';
+      wrap.querySelector('.ac-body').style.color = '#d0d0e0';
+      wrap.querySelector('.ac-title').style.color = '#e0e0f0';
+    } else {
+      wrap.style.background = '';
+      wrap.querySelector('.ac-body').style.color = '';
+      wrap.querySelector('.ac-title').style.color = '';
+    }
+  }
+}
+
+function toggleGroup(groupId) {
+  state.expandedGroups[groupId] = !state.expandedGroups[groupId];
+  renderSidebar();
+}
+
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('collapsed');
+}
+
+function handleSearchFeed(q) {
+  state.sidebarSearchQuery = q;
+  renderSidebar();
+}
+
+function openOriginal() {
+  showToast('查看原文链接', 'info');
+}
+
+// ===== MODALS =====
+function openAddFeedModal() {
+  document.getElementById('feedUrl').value = '';
+  document.getElementById('feedName').value = '';
+  populateGroupSelect('feedGroup');
+  openModal('addFeedModal');
+}
+
+function addFeed() {
+  const url = document.getElementById('feedUrl').value.trim();
+  const name = document.getElementById('feedName').value.trim();
+  const groupId = document.getElementById('feedGroup').value;
+  if (!url) { showToast('请输入订阅源 URL', 'error'); return; }
+  const id = 'f' + Date.now();
+  state.feeds.push({
+    id, name: name || new URL(url.startsWith('http') ? url : 'https://' + url).hostname,
+    url, groupId: groupId || '', icon: (name || 'F').charAt(0).toUpperCase(),
+    lastUpdated: Date.now()
+  });
+  saveData(); closeModal('addFeedModal');
+  renderSidebar(); updateStats();
+  showToast('订阅源添加成功', 'success');
+}
+
+function openAddGroupModal() {
+  document.getElementById('groupName').value = '';
+  openModal('addGroupModal');
+}
+
+function addGroup() {
+  const name = document.getElementById('groupName').value.trim();
+  if (!name) { showToast('请输入分组名称', 'error'); return; }
+  const colors = ['#6c5ce7','#00b894','#fdcb6e','#e17055','#0984e3','#e84393','#00cec9','#d63031'];
+  state.groups.push({
+    id: 'g' + Date.now(), name,
+    color: colors[state.groups.length % colors.length]
+  });
+  saveData(); closeModal('addGroupModal');
+  renderSidebar();
+  showToast('分组创建成功', 'success');
+}
+
+function openEditFeedModal(feedId) {
+  state.editingFeedId = feedId;
+  const feed = getFeed(feedId);
+  if (!feed) return;
+  document.getElementById('editFeedName').value = feed.name;
+  document.getElementById('editFeedURL').value = feed.url;
+  populateGroupSelect('editFeedGroup', feed.groupId);
+  openModal('editFeedModal');
+}
+
+function saveFeedEdit() {
+  const feed = getFeed(state.editingFeedId);
+  if (!feed) return;
+  feed.name = document.getElementById('editFeedName').value.trim() || feed.name;
+  feed.groupId = document.getElementById('editFeedGroup').value;
+  saveData(); closeModal('editFeedModal');
+  renderSidebar(); renderArticleList();
+  showToast('订阅源已更新', 'success');
+}
+
+function deleteFeed() {
+  const feed = getFeed(state.editingFeedId);
+  if (!feed) return;
+  if (!confirm(`确定要删除订阅源「${feed.name}」吗？相关的文章也会被删除。`)) return;
+  state.feeds = state.feeds.filter(f => f.id !== state.editingFeedId);
+  state.articles = state.articles.filter(a => a.feedId !== state.editingFeedId);
+  if (state.currentView === 'feed:' + state.editingFeedId) state.currentView = 'all';
+  if (state.currentArticleId) {
+    if (!state.articles.find(a => a.id === state.currentArticleId)) state.currentArticleId = null;
+  }
+  saveData(); closeModal('editFeedModal');
+  renderSidebar(); renderArticleList(); updateStats();
+  renderArticleContent(state.currentArticleId);
+  showToast('订阅源已删除', 'success');
+}
+
+function deleteGroup(groupId) {
+  const group = getGroup(groupId);
+  if (!group) return;
+  if (!confirm(`确定要删除分组「${group.name}」吗？订阅源不会被删除，但会变为未分组。`)) return;
+  state.groups = state.groups.filter(g => g.id !== groupId);
+  state.feeds.forEach(f => { if (f.groupId === groupId) f.groupId = ''; });
+  if (state.currentView === 'group:' + groupId) state.currentView = 'all';
+  saveData(); renderSidebar(); renderArticleList();
+  showToast('分组已删除', 'success');
+}
+
+function populateGroupSelect(selectId, selectedVal) {
+  const sel = document.getElementById(selectId);
+  sel.innerHTML = '<option value="">-- 无分组 --</option>';
+  state.groups.forEach(g => {
+    sel.innerHTML += `<option value="${g.id}" ${g.id===selectedVal?'selected':''}>${escHtml(g.name)}</option>`;
+  });
+}
+
+function openModal(id) { document.getElementById(id).classList.add('show') }
+function closeModal(id) { document.getElementById(id).classList.remove('show') }
+
+// ===== CONTEXT MENU =====
+function showFeedContextMenu(e, feedId) {
+  const menu = document.getElementById('contextMenu');
+  menu.innerHTML = `
+    <button onclick="openEditFeedModal('${feedId}');hideContextMenu()"><i class="fas fa-edit"></i> 编辑订阅源</button>
+    <button onclick="markFeedRead('${feedId}');hideContextMenu()"><i class="fas fa-check-double"></i> 全部标为已读</button>
+    <div class="cm-divider"></div>
+    <button class="danger" onclick="state.editingFeedId='${feedId}';deleteFeedFromContext();hideContextMenu()"><i class="fas fa-trash"></i> 删除订阅源</button>
+  `;
+  showContext(menu, e);
+}
+
+function showGroupContextMenu(e, groupId) {
+  const menu = document.getElementById('contextMenu');
+  menu.innerHTML = `
+    <button onclick="switchView('group:${groupId}');hideContextMenu()"><i class="fas fa-eye"></i> 查看分组</button>
+    <button onclick="markGroupRead('${groupId}');hideContextMenu()"><i class="fas fa-check-double"></i> 全部标为已读</button>
+    <div class="cm-divider"></div>
+    <button class="danger" onclick="deleteGroup('${groupId}');hideContextMenu()"><i class="fas fa-trash"></i> 删除分组</button>
+  `;
+  showContext(menu, e);
+}
+
+function showContext(menu, e) {
+  menu.classList.add('show');
+  const x = Math.min(e.clientX, window.innerWidth - 200);
+  const y = Math.min(e.clientY, window.innerHeight - 200);
+  menu.style.left = x + 'px';
+  menu.style.top = y + 'px';
+}
+
+function hideContextMenu() {
+  document.getElementById('contextMenu').classList.remove('show');
+}
+
+document.addEventListener('click', () => hideContextMenu());
+document.addEventListener('contextmenu', (e) => {
+  if (!e.target.closest('.nav-item') && !e.target.closest('.nav-group-header')) {
+    hideContextMenu();
+  }
+});
+
+function markFeedRead(feedId) {
+  state.articles.forEach(a => { if (a.feedId === feedId) a.read = true; });
+  saveData(); renderSidebar(); renderArticleList(); updateStats();
+  showToast('已将所有文章标为已读', 'success');
+}
+
+function markGroupRead(groupId) {
+  const fIds = getFeedsForGroup(groupId).map(f => f.id);
+  state.articles.forEach(a => { if (fIds.includes(a.feedId)) a.read = true; });
+  saveData(); renderSidebar(); renderArticleList(); updateStats();
+  showToast('已将分组内所有文章标为已读', 'success');
+}
+
+function deleteFeedFromContext() {
+  const feed = getFeed(state.editingFeedId);
+  if (!feed) return;
+  if (!confirm(`确定要删除订阅源「${feed.name}」吗？`)) return;
+  state.feeds = state.feeds.filter(f => f.id !== state.editingFeedId);
+  state.articles = state.articles.filter(a => a.feedId !== state.editingFeedId);
+  if (state.currentView === 'feed:' + state.editingFeedId) state.currentView = 'all';
+  saveData(); renderSidebar(); renderArticleList(); updateStats();
+  showToast('订阅源已删除', 'success');
+}
+
+// ===== TOAST =====
+function showToast(msg, type = 'info') {
+  const container = document.getElementById('toastContainer');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.innerHTML = `<i class="fas fa-${type==='success'?'check-circle':type==='error'?'exclamation-circle':'info-circle'}"></i> ${escHtml(msg)}`;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.animation = 'toast-out .3s ease forwards';
+    setTimeout(() => toast.remove(), 300);
+  }, 2500);
+}
+
+// ===== STATS =====
+function updateStats() {
+  document.getElementById('statsText').textContent =
+    `${state.feeds.length} 个订阅源 · ${state.articles.length} 篇文章`;
+}
+
+// ===== UTILS =====
+function escHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str || '';
+  return div.innerHTML;
+}
+
+// ===== KEYBOARD SHORTCUTS =====
+document.addEventListener('keydown', (e) => {
+  // J/K for article navigation
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+
+  if (e.key === 'j' || e.key === 'J') {
+    e.preventDefault();
+    navigateArticle(1);
+  } else if (e.key === 'k' || e.key === 'K') {
+    e.preventDefault();
+    navigateArticle(-1);
+  } else if (e.key === 's' && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    if (state.currentArticleId) toggleStar(state.currentArticleId);
+    renderArticleContent(state.currentArticleId);
+  } else if (e.key === 'r' && !e.ctrlKey && !e.metaKey) {
+    if (state.currentArticleId) { toggleRead(state.currentArticleId); renderArticleContent(state.currentArticleId); }
+  } else if (e.key === 'Escape') {
+    hideContextMenu();
+    document.querySelectorAll('.modal-overlay.show').forEach(m => m.classList.remove('show'));
+  }
+});
+
+// ===== INIT =====
+init();
+</script>
+</body>
+</html>

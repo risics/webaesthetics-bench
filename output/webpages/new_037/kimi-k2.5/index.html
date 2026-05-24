@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>物流运输管理系统 - 路线追踪</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+        * {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        /* Map Container */
+        #map {
+            height: 100%;
+            width: 100%;
+            z-index: 1;
+        }
+
+        /* Glassmorphism Effects */
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .glass-panel-light {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(0, 0, 0, 0.1);
+        }
+
+        /* Custom Marker Styles */
+        .custom-marker {
+            background: transparent;
+            border: none;
+        }
+
+        .marker-pin {
+            width: 40px;
+            height: 40px;
+            border-radius: 50% 50% 50% 0;
+            position: absolute;
+            transform: rotate(-45deg);
+            left: 50%;
+            top: 50%;
+            margin: -20px 0 0 -20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+
+        .marker-pin i {
+            transform: rotate(45deg);
+            color: white;
+            font-size: 16px;
+        }
+
+        .marker-pin.start {
+            background: linear-gradient(135deg, #10b981, #059669);
+        }
+
+        .marker-pin.end {
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+        }
+
+        .marker-pin.waypoint {
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+        }
+
+        .marker-pin.vehicle {
+            background: linear-gradient(135deg, #3b82f6, #2563eb);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); }
+            50% { box-shadow: 0 0 0 15px rgba(59, 130, 246, 0); }
+        }
+
+        /* Vehicle Marker */
+        .vehicle-marker {
+            width: 32px;
+            height: 32px;
+            background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+            border-radius: 50%;
+            border: 3px solid white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+            animation: vehiclePulse 2s infinite;
+        }
+
+        @keyframes vehiclePulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+        }
+
+        /* Status Indicators */
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .status-in-transit {
+            background: rgba(59, 130, 246, 0.2);
+            color: #60a5fa;
+            border: 1px solid rgba(59, 130, 246, 0.3);
+        }
+
+        .status-delivered {
+            background: rgba(16, 185, 129, 0.2);
+            color: #34d399;
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+
+        .status-delayed {
+            background: rgba(239, 68, 68, 0.2);
+            color: #f87171;
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        .status-pending {
+            background: rgba(245, 158, 11, 0.2);
+            color: #fbbf24;
+            border: 1px solid rgba(245, 158, 11, 0.3);
+        }
+
+        /* Waypoint Card Animation */
+        .waypoint-card {
+            transition: all 0.3s ease;
+        }
+        .waypoint-card:hover {
+            transform: translateX(4px);
+        }
+
+        /* Route Line Animation */
+        .route-line {
+            stroke-dasharray: 10;
+            animation: dash 30s linear infinite;
+        }
+
+        @keyframes dash {
+            to {
+                stroke-dashoffset: -1000;
+            }
+        }
+
+        /* Loading Animation */
+        .loading-spinner {
+            border: 3px solid rgba(255,255,255,0.1);
+            border-top-color: #3b82f6;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Search Input Focus */
+        .search-input:focus {
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
+        }
+
+        /* Timeline Styles */
+        .timeline-line {
+            position: absolute;
+            left: 15px;
+            top: 30px;
+            bottom: 0;
+            width: 2px;
+            background: linear-gradient(to bottom, #3b82f6, #1e293b);
+        }
+
+        .timeline-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            position: relative;
+            z-index: 1;
+        }
+
+        .timeline-dot.completed {
+            background: #10b981;
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.3);
+        }
+
+        .timeline-dot.current {
+            background: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
+            animation: pulse 2s infinite;
+        }
+
+        .timeline-dot.pending {
+            background: #475569;
+        }
+
+        /* Popup Styles */
+        .custom-popup .leaflet-popup-content-wrapper {
+            background: rgba(15, 23, 42, 0.95);
+            color: white;
+            border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .custom-popup .leaflet-popup-tip {
+            background: rgba(15, 23, 42, 0.95);
+        }
+
+        /* Toast Notification */
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 12px 20px;
+            background: rgba(15, 23, 42, 0.95);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 8px;
+            color: white;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transform: translateX(400px);
+            transition: transform 0.3s ease;
+            z-index: 9999;
+        }
+        .toast.show {
+            transform: translateX(0);
+        }
+
+        /* Stats Card */
+        .stat-card {
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.1), rgba(59, 130, 246, 0.05));
+            border: 1px solid rgba(59, 130, 246, 0.2);
+        }
+
+        /* Heatmap overlay */
+        .heatmap-legend {
+            background: rgba(15, 23, 42, 0.9);
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .heatmap-gradient {
+            width: 200px;
+            height: 12px;
+            background: linear-gradient(to right,
+                rgba(59, 130, 246, 0.1),
+                rgba(59, 130, 246, 0.4),
+                rgba(245, 158, 11, 0.6),
+                rgba(239, 68, 68, 0.8),
+                rgba(239, 68, 68, 1)
+            );
+            border-radius: 6px;
+            margin-top: 8px;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-white overflow-hidden">
+    <!-- Main Container -->
+    <div class="flex h-screen">
+
+        <!-- Sidebar -->
+        <aside class="w-96 glass-panel flex flex-col z-20 shadow-2xl">
+            <!-- Header -->
+            <div class="p-5 border-b border-slate-700">
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center">
+                        <i class="fas fa-truck-fast text-white text-lg"></i>
+                    </div>
+                    <div>
+                        <h1 class="font-bold text-lg text-white">物流追踪系统</h1>
+                        <p class="text-xs text-slate-400">实时路线监控</p>
+                    </div>
+                </div>
+
+                <!-- Search -->
+                <div class="relative">
+                    <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                    <input type="text"
+                           id="searchInput"
+                           placeholder="搜索运单号、司机或车牌..."
+                           class="search-input w-full bg-slate-800/50 border border-slate-600 rounded-lg pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-400 transition-all">
+                </div>
+            </div>
+
+            <!-- Stats Row -->
+            <div class="grid grid-cols-3 gap-2 p-4 border-b border-slate-700">
+                <div class="stat-card rounded-lg p-3 text-center">
+                    <div class="text-xl font-bold text-blue-400" id="activeCount">0</div>
+                    <div class="text-xs text-slate-400">运输中</div>
+                </div>
+                <div class="stat-card rounded-lg p-3 text-center" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(16, 185, 129, 0.05)); border-color: rgba(16, 185, 129, 0.2);">
+                    <div class="text-xl font-bold text-emerald-400" id="deliveredCount">0</div>
+                    <div class="text-xs text-slate-400">已送达</div>
+                </div>
+                <div class="stat-card rounded-lg p-3 text-center" style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.1), rgba(245, 158, 11, 0.05)); border-color: rgba(245, 158, 11, 0.2);">
+                    <div class="text-xl font-bold text-amber-400" id="delayedCount">0</div>
+                    <div class="text-xs text-slate-400">延误</div>
+                </div>
+            </div>
+
+            <!-- Filter Tabs -->
+            <div class="flex border-b border-slate-700">
+                <button class="filter-tab flex-1 py-3 text-sm font-medium text-blue-400 border-b-2 border-blue-400 transition-all" data-filter="all">
+                    全部
+                </button>
+                <button class="filter-tab flex-1 py-3 text-sm font-medium text-slate-400 hover:text-white transition-all" data-filter="in-transit">
+                    运输中
+                </button>
+                <button class="filter-tab flex-1 py-3 text-sm font-medium text-slate-400 hover:text-white transition-all" data-filter="delivered">
+                    已完成
+                </button>
+            </div>
+
+            <!-- Waybill List -->
+            <div class="flex-1 overflow-y-auto p-3 space-y-3" id="waybillList">
+                <!-- Waybill items will be inserted here -->
+            </div>
+
+            <!-- Legend -->
+            <div class="p-4 border-t border-slate-700 bg-slate-800/30">
+                <h3 class="text-xs font-semibold text-slate-400 mb-3 uppercase tracking-wider">图例说明</h3>
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full bg-emerald-500"></div>
+                        <span class="text-slate-300">起点仓库</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full bg-amber-500"></div>
+                        <span class="text-slate-300">中转节点</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full bg-red-500"></div>
+                        <span class="text-slate-300">目的地</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full bg-blue-500 animate-pulse"></div>
+                        <span class="text-slate-300">车辆位置</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Map Container -->
+        <main class="flex-1 relative">
+            <!-- Map -->
+            <div id="map"></div>
+
+            <!-- Map Controls -->
+            <div class="absolute top-4 right-4 z-20 flex flex-col gap-2">
+                <!-- View Toggle -->
+                <div class="glass-panel rounded-lg p-1.5 flex gap-1">
+                    <button class="view-btn px-3 py-1.5 rounded text-xs font-medium bg-blue-500 text-white transition-all" data-view="standard">
+                        <i class="fas fa-map mr-1"></i>标准
+                    </button>
+                    <button class="view-btn px-3 py-1.5 rounded text-xs font-medium text-slate-300 hover:text-white transition-all" data-view="satellite">
+                        <i class="fas fa-satellite mr-1"></i>卫星
+                    </button>
+                    <button class="view-btn px-3 py-1.5 rounded text-xs font-medium text-slate-300 hover:text-white transition-all" data-view="terrain">
+                        <i class="fas fa-mountain mr-1"></i>地形
+                    </button>
+                </div>
+
+                <!-- Layer Controls -->
+                <div class="glass-panel rounded-lg p-2 space-y-2">
+                    <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-blue-400 transition-colors">
+                        <input type="checkbox" id="showTraffic" class="rounded border-slate-500 bg-slate-700 text-blue-500 focus:ring-blue-500">
+                        <span>实时路况</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-blue-400 transition-colors">
+                        <input type="checkbox" id="showHeatmap" class="rounded border-slate-500 bg-slate-700 text-blue-500 focus:ring-blue-500">
+                        <span>热力图</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-blue-400 transition-colors">
+                        <input type="checkbox" id="clusterMarkers" checked class="rounded border-slate-500 bg-slate-700 text-blue-500 focus:ring-blue-500">
+                        <span>聚合标记</span>
+                    </label>
+                </div>
+
+                <!-- Map Actions -->
+                <div class="glass-panel rounded-lg p-1.5">
+                    <button id="fitBounds" class="w-full px-3 py-1.5 rounded text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-700 transition-all">
+                        <i class="fas fa-expand-arrows-alt mr-1"></i>适配视图
+                    </button>
+                </div>
+            </div>
+
+            <!-- Route Info Panel (Floating) -->
+            <div id="routeInfoPanel" class="absolute bottom-4 left-4 right-4 z-20 hidden">
+                <div class="glass-panel rounded-xl p-4 max-w-4xl mx-auto">
+                    <div class="flex items-start justify-between">
+                        <div class="flex gap-4">
+                            <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center flex-shrink-0">
+                                <i class="fas fa-route text-white text-xl"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-lg" id="routeTitle">路线详情</h3>
+                                <p class="text-sm text-slate-400" id="routeSubtitle">选择一条路线查看详情</p>
+                            </div>
+                        </div>
+                        <button id="closeRouteInfo" class="text-slate-400 hover:text-white transition-colors">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+
+                    <!-- Timeline -->
+                    <div class="mt-4 relative">
+                        <div class="timeline-line"></div>
+                        <div class="space-y-4" id="routeTimeline">
+                            <!-- Timeline items will be inserted here -->
+                        </div>
+                    </div>
+
+                    <!-- Route Stats -->
+                    <div class="grid grid-cols-4 gap-4 mt-4 pt-4 border-t border-slate-700">
+                        <div>
+                            <div class="text-xs text-slate-400">总里程</div>
+                            <div class="text-lg font-semibold" id="routeDistance">-</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-slate-400">预计时间</div>
+                            <div class="text-lg font-semibold" id="routeDuration">-</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-slate-400">当前速度</div>
+                            <div class="text-lg font-semibold" id="routeSpeed">-</div>
+                        </div>
+                        <div>
+                            <div class="text-xs text-slate-400">货物状态</div>
+                            <div class="text-lg font-semibold" id="routeCargoStatus">-</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Loading Overlay -->
+            <div id="loadingOverlay" class="absolute inset-0 bg-slate-900/80 z-50 flex items-center justify-center">
+                <div class="text-center">
+                    <div class="loading-spinner mx-auto mb-4"></div>
+                    <p class="text-slate-400">加载地图数据中...</p>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast">
+        <i class="fas fa-info-circle text-blue-400"></i>
+        <span id="toastMessage">通知消息</span>
+    </div>
+
+    <script>
+        // ============================================
+        // 物流运输管理系统 - 路线追踪地图
+        // ============================================
+
+        // 全局变量
+        let map;
+        let waybills = [];
+        let currentFilter = 'all';
+        let selectedWaybill = null;
+        let markers = [];
+        let polylines = [];
+        let vehicleMarkers = [];
+        let updateInterval;
+        let trafficLayer = null;
+        let heatmapLayer = null;
+
+        // 模拟数据生成
+        function generateMockData() {
+            const cities = [
+                { name: '北京', lat: 39.9042, lng: 116.4074 },
+                { name: '上海', lat: 31.2304, lng: 121.4737 },
+                { name: '广州', lat: 23.1291, lng: 113.2644 },
+                { name: '深圳', lat: 22.5431, lng: 114.0579 },
+                { name: '杭州', lat: 30.2741, lng: 120.1551 },
+                { name: '南京', lat: 32.0603, lng: 118.7969 },
+                { name: '武汉', lat: 30.5928, lng: 114.3055 },
+                { name: '成都', lat: 30.5728, lng: 104.0668 },
+                { name: '西安', lat: 34.3416, lng: 108.9398 },
+                { name: '重庆', lat: 29.5630, lng: 106.5516 }
+            ];
+
+            const drivers = ['张师傅', '李师傅', '王师傅', '刘师傅', '陈师傅', '杨师傅', '赵师傅', '黄师傅'];
+            const vehicles = ['京A·12345', '沪B·67890', '粤C·11111', '浙D·22222', '苏E·33333', '鄂F·44444', '川G·55555', '陕H·66666'];
+            const statuses = ['in-transit', 'delivered', 'delayed', 'in-transit', 'in-transit'];
+
+            const data = [];
+
+            for (let i = 0; i < 15; i++) {
+                const start = cities[Math.floor(Math.random() * cities.length)];
+                let end = cities[Math.floor(Math.random() * cities.length)];
+                while (end.name === start.name) {
+                    end = cities[Math.floor(Math.random() * cities.length)];
+                }
+
+                // 生成中间节点
+                const waypoints = [];
+                const waypointCount = Math.floor(Math.random() * 3) + 1;
+                for (let j = 0; j < waypointCount; j++) {
+                    const wp = cities[Math.floor(Math.random() * cities.length)];
+                    if (wp.name !== start.name && wp.name !== end.name) {
+                        waypoints.push({
+                            name: wp.name,
+                            lat: wp.lat + (Math.random() - 0.5) * 2,
+                            lng: wp.lng + (Math.random() - 0.5) * 2,
+                            time: new Date(Date.now() - Math.random() * 86400000 * 3).toLocaleString('zh-CN')
+                        });
+                    }
+                }
+
+                const status = statuses[Math.floor(Math.random() * statuses.length)];
+                const progress = status === 'delivered' ? 100 : Math.floor(Math.random() * 80) + 10;
+
+                data.push({
+                    id: `WB${20240000 + i}`,
+                    driver: drivers[Math.floor(Math.random() * drivers.length)],
+                    vehicle: vehicles[Math.floor(Math.random() * vehicles.length)],
+                    start: start,
+                    end: end,
+                    waypoints: waypoints,
+                    status: status,
+                    progress: progress,
+                    cargo: ['电子产品', '服装', '食品', '家具', '医疗器械'][Math.floor(Math.random() * 5)],
+                    weight: Math.floor(Math.random() * 1000) + 500 + 'kg',
+                    startTime: new Date(Date.now() - Math.random() * 86400000 * 5).toLocaleString('zh-CN'),
+                    eta: new Date(Date.now() + Math.random() * 86400000 * 2).toLocaleString('zh-CN'),
+                    currentLocation: {
+                        lat: start.lat + (end.lat - start.lat) * (progress / 100),
+                        lng: start.lng + (end.lng - start.lng) * (progress / 100)
+                    },
+                    speed: Math.floor(Math.random() * 40) + 60
+                });
+            }
+
+            return data;
+        }
+
+        // 初始化地图
+        function initMap() {
+            // 创建地图实例
+            map = L.map('map', {
+                center: [35.8617, 104.1954],
+                zoom: 5,
+                zoomControl: false,
+                attributionControl: false
+            });
+
+            // 添加缩放控件到右下角
+            L.control.zoom({
+                position: 'bottomright'
+            }).addTo(map);
+
+            // 添加标准图层
+            window.standardLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+
+            // 卫星图层
+            window.satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 19,
+                attribution: '© Esri'
+            });
+
+            // 地形图层
+            window.terrainLayer = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+                maxZoom: 17,
+                attribution: '© OpenTopoMap'
+            });
+
+            // 加载数据
+            waybills = generateMockData();
+            updateStats();
+            renderWaybillList();
+
+            // 隐藏加载遮罩
+            setTimeout(() => {
+                document.getElementById('loadingOverlay').style.display = 'none';
+                showToast('地图加载完成');
+            }, 1000);
+
+            // 开始实时更新
+            startRealtimeUpdate();
+        }
+
+        // 更新统计数据
+        function updateStats() {
+            const active = waybills.filter(w => w.status === 'in-transit').length;
+            const delivered = waybills.filter(w => w.status === 'delivered').length;
+            const delayed = waybills.filter(w => w.status === 'delayed').length;
+
+            document.getElementById('activeCount').textContent = active;
+            document.getElementById('deliveredCount').textContent = delivered;
+            document.getElementById('delayedCount').textContent = delayed;
+        }
+
+        // 渲染运单列表
+        function renderWaybillList() {
+            const list = document.getElementById('waybillList');
+            list.innerHTML = '';
+
+            const filtered = waybills.filter(w => {
+                if (currentFilter === 'all') return true;
+                return w.status === currentFilter;
+            });
+
+            filtered.forEach(waybill => {
+                const item = createWaybillCard(waybill);
+                list.appendChild(item);
+            });
+        }
+
+        // 创建运单卡片
+        function createWaybillCard(waybill) {
+            const div = document.createElement('div');
+            div.className = `waybill-card bg-slate-800/50 rounded-lg p-4 cursor-pointer border border-slate-700 hover:border-slate-500 transition-all ${selectedWaybill?.id === waybill.id ? 'ring-2 ring-blue-500' : ''}`;
+
+            const statusClass = {
+                'in-transit': 'status-in-transit',
+                'delivered': 'status-delivered',
+                'delayed': 'status-delayed',
+                'pending': 'status-pending'
+            }[waybill.status];
+
+            const statusText = {
+                'in-transit': '运输中',
+                'delivered': '已送达',
+                'delayed': '延误',
+                'pending': '待发货'
+            }[waybill.status];
+
+            div.innerHTML = `
+                <div class="flex justify-between items-start mb-3">
+                    <div>
+                        <div class="font-semibold text-white">${waybill.id}</div>
+                        <div class="text-xs text-slate-400 mt-1">${waybill.cargo} · ${waybill.weight}</div>
+                    </div>
+                    <span class="status-badge ${statusClass}">
+                        <i class="fas fa-circle text-[8px]"></i>
+                        ${statusText}
+                    </span>
+                </div>
+                <div class="space-y-2">
+                    <div class="flex items-center gap-2 text-sm">
+                        <i class="fas fa-circle text-emerald-500 text-xs"></i>
+                        <span class="text-slate-300">${waybill.start.name}</span>
+                    </div>
+                    <div class="flex items-center gap-2 text-sm">
+                        <i class="fas fa-circle text-red-500 text-xs"></i>
+                        <span class="text-slate-300">${waybill.end.name}</span>
+                    </div>
+                </div>
+                <div class="mt-3 pt-3 border-t border-slate-700 flex justify-between items-center text-xs">
+                    <div class="flex items-center gap-2 text-slate-400">
+                        <i class="fas fa-user"></i>
+                        <span>${waybill.driver}</span>
+                    </div>
+                    <div class="flex items-center gap-2 text-slate-400">
+                        <i class="fas fa-truck"></i>
+                        <span>${waybill.vehicle}</span>
+                    </div>
+                </div>
+                <div class="mt-2">
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-400">运输进度</span>
+                        <span class="text-blue-400">${waybill.progress}%</span>
+                    </div>
+                    <div class="h-1.5 bg-slate-700 rounded-full overflow-hidden">
+                        <div class="h-full bg-gradient-to-r from-blue-500 to-blue-400 rounded-full transition-all duration-500" style="width: ${waybill.progress}%"></div>
+                    </div>
+                </div>
+            `;
+
+            div.addEventListener('click', () => selectWaybill(waybill));
+
+            return div;
+        }
+
+        // 选择运单
+        function selectWaybill(waybill) {
+            selectedWaybill = waybill;
+            renderWaybillList();
+
+            // 清除之前的标记和路线
+            clearMap();
+
+            // 绘制路线
+            drawRoute(waybill);
+
+            // 显示路线详情
+            showRouteInfo(waybill);
+
+            // 调整地图视图
+            const bounds = L.latLngBounds([
+                [waybill.start.lat, waybill.start.lng],
+                [waybill.end.lat, waybill.end.lng]
+            ]);
+
+            waybill.waypoints.forEach(wp => {
+                bounds.extend([wp.lat, wp.lng]);
+            });
+
+            map.fitBounds(bounds, { padding: [50, 50] });
+
+            showToast(`已选择运单: ${waybill.id}`);
+        }
+
+        // 绘制路线
+        function drawRoute(waybill) {
+            const points = [
+                [waybill.start.lat, waybill.start.lng],
+                ...waybill.waypoints.map(wp => [wp.lat, wp.lng]),
+                [waybill.end.lat, waybill.end.lng]
+            ];
+
+            // 绘制路线
+            const color = waybill.status === 'delayed' ? '#ef4444' :
+                         waybill.status === 'delivered' ? '#10b981' : '#3b82f6';
+
+            const polyline = L.polyline(points, {
+                color: color,
+                weight: 4,
+                opacity: 0.8,
+                dashArray: waybill.status === 'in-transit' ? '10, 10' : null,
+                className: waybill.status === 'in-transit' ? 'route-line' : ''
+            }).addTo(map);
+
+            polylines.push(polyline);
+
+            // 添加起点标记
+            const startMarker = createMarker(waybill.start, 'start', '起点');
+            markers.push(startMarker);
+
+            // 添加终点标记
+            const endMarker = createMarker(waybill.end, 'end', '终点');
+            markers.push(endMarker);
+
+            // 添加中转节点标记
+            waybill.waypoints.forEach((wp, index) => {
+                const wpMarker = createMarker(wp, 'waypoint', `中转点 ${index + 1}`);
+                markers.push(wpMarker);
+            });
+
+            // 添加车辆标记
+            if (waybill.status === 'in-transit') {
+                const vehicleMarker = createVehicleMarker(waybill.currentLocation, waybill);
+                vehicleMarkers.push(vehicleMarker);
+            }
+        }
+
+        // 创建标记
+        function createMarker(location, type, label) {
+            const iconHtml = `
+                <div class="marker-pin ${type}">
+                    <i class="fas ${type === 'start' ? 'fa-warehouse' : type === 'end' ? 'fa-flag-checkered' : 'fa-map-marker-alt'}"></i>
+                </div>
+            `;
+
+            const icon = L.divIcon({
+                className: 'custom-marker',
+                html: iconHtml,
+                iconSize: [40, 40],
+                iconAnchor: [20, 40]
+            });
+
+            const marker = L.marker([location.lat, location.lng], { icon }).addTo(map);
+
+            const popupContent = `
+                <div class="p-2">
+                    <div class="font-semibold mb-1">${location.name}</div>
+                    <div class="text-xs text-slate-400">${label}</div>
+                    ${location.time ? `<div class="text-xs text-slate-500 mt-1">${location.time}</div>` : ''}
+                </div>
+            `;
+
+            marker.bindPopup(popupContent, {
+                className: 'custom-popup',
+                closeButton: false
+            });
+
+            return marker;
+        }
+
+        // 创建车辆标记
+        function createVehicleMarker(location, waybill) {
+            const iconHtml = `
+                <div class="vehicle-marker">
+                    <i class="fas fa-truck text-white text-xs"></i>
+                </div>
+            `;
+
+            const icon = L.divIcon({
+                className: 'custom-marker',
+                html: iconHtml,
+                iconSize: [32, 32],
+                iconAnchor: [16, 16]
+            });
+
+            const marker = L.marker([location.lat, location.lng], { icon }).addTo(map);
+
+            const popupContent = `
+                <div class="p-2">
+                    <div class="font-semibold mb-1">${waybill.driver}</div>
+                    <div class="text-xs text-slate-400">${waybill.vehicle}</div>
+                    <div class="text-xs text-blue-400 mt-1">速度: ${waybill.speed} km/h</div>
+                </div>
+            `;
+
+            marker.bindPopup(popupContent, {
+                className: 'custom-popup',
+                closeButton: false
+            });
+
+            return marker;
+        }
+
+        // 清除地图
+        function clearMap() {
+            markers.forEach(m => map.removeLayer(m));
+            polylines.forEach(p => map.removeLayer(p));
+            vehicleMarkers.forEach(v => map.removeLayer(v));
+            markers = [];
+            polylines = [];
+            vehicleMarkers = [];
+        }
+
+        // 显示路线信息
+        function showRouteInfo(waybill) {
+            const panel = document.getElementById('routeInfoPanel');
+            panel.classList.remove('hidden');
+
+            document.getElementById('routeTitle').textContent = `${waybill.id} - 路线详情`;
+            document.getElementById('routeSubtitle').textContent = `${waybill.start.name} → ${waybill.end.name}`;
+
+            // 计算距离
+            const distance = calculateDistance(waybill);
+            document.getElementById('routeDistance').textContent = `${distance.toFixed(0)} km`;
+
+            // 预计时间
+            const hours = Math.ceil(distance / waybill.speed);
+            document.getElementById('routeDuration').textContent = `${hours} 小时`;
+
+            // 当前速度
+            document.getElementById('routeSpeed').textContent = `${waybill.speed} km/h`;
+
+            // 货物状态
+            document.getElementById('routeCargoStatus').textContent = '正常';
+
+            // 渲染时间线
+            renderTimeline(waybill);
+        }
+
+        // 渲染时间线
+        function renderTimeline(waybill) {
+            const timeline = document.getElementById('routeTimeline');
+            timeline.innerHTML = '';
+
+            // 起点
+            const startItem = createTimelineItem(
+                waybill.start.name,
+                waybill.startTime,
+                'completed',
+                '起点仓库',
+                waybill.cargo + '已装车'
+            );
+            timeline.appendChild(startItem);
+
+            // 中转点
+            waybill.waypoints.forEach((wp, index) => {
+                const status = waybill.progress > ((index + 1) / (waybill.waypoints.length + 2)) * 100 ? 'completed' : 'pending';
+                const item = createTimelineItem(
+                    wp.name,
+                    wp.time,
+                    status,
+                    `中转站 ${index + 1}`,
+                    '货物中转中'
+                );
+                timeline.appendChild(item);
+            });
+
+            // 终点
+            const endStatus = waybill.status === 'delivered' ? 'completed' :
+                             waybill.status === 'in-transit' ? 'current' : 'pending';
+            const endItem = createTimelineItem(
+                waybill.end.name,
+                waybill.eta,
+                endStatus,
+                '目的地',
+                waybill.status === 'delivered' ? '已签收' : '预计送达'
+            );
+            timeline.appendChild(endItem);
+        }
+
+        // 创建时间线项
+        function createTimelineItem(title, time, status, subtitle, description) {
+            const div = document.createElement('div');
+            div.className = 'flex gap-4 relative';
+
+            div.innerHTML = `
+                <div class="timeline-dot ${status} flex-shrink-0 mt-1"></div>
+                <div class="flex-1 pb-4">
+                    <div class="font-medium text-white">${title}</div>
+                    <div class="text-xs text-slate-400">${subtitle}</div>
+                    <div class="text-xs text-slate-500 mt-1">${time}</div>
+                    <div class="text-xs text-slate-400 mt-1">${description}</div>
+                </div>
+            `;
+
+            return div;
+        }
+
+        // 计算距离
+        function calculateDistance(waybill) {
+            const R = 6371; // 地球半径 km
+            const d2r = Math.PI / 180;
+
+            const dLat = (waybill.end.lat - waybill.start.lat) * d2r;
+            const dLon = (waybill.end.lng - waybill.start.lng) * d2r;
+
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                    Math.cos(waybill.start.lat * d2r) * Math.cos(waybill.end.lat * d2r) *
+                    Math.sin(dLon/2) * Math.sin(dLon/2);
+
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+
+            return R * c;
+        }
+
+        // 开始实时更新
+        function startRealtimeUpdate() {
+            updateInterval = setInterval(() => {
+                waybills.forEach(waybill => {
+                    if (waybill.status === 'in-transit') {
+                        // 模拟进度更新
+                        waybill.progress = Math.min(waybill.progress + Math.random() * 2, 100);
+
+                        // 更新当前位置
+                        waybill.currentLocation = {
+                            lat: waybill.start.lat + (waybill.end.lat - waybill.start.lat) * (waybill.progress / 100),
+                            lng: waybill.start.lng + (waybill.end.lng - waybill.start.lng) * (waybill.progress / 100)
+                        };
+
+                        // 随机速度变化
+                        waybill.speed = Math.floor(Math.random() * 40) + 60;
+
+                        // 检查是否到达
+                        if (waybill.progress >= 100 && Math.random() > 0.7) {
+                            waybill.status = 'delivered';
+                            showToast(`运单 ${waybill.id} 已送达!`);
+                        }
+                    }
+                });
+
+                // 更新UI
+                updateStats();
+                if (selectedWaybill) {
+                    const updated = waybills.find(w => w.id === selectedWaybill.id);
+                    if (updated) {
+                        selectWaybill(updated);
+                    }
+                } else {
+                    renderWaybillList();
+                }
+            }, 5000);
+        }
+
+        // 显示Toast通知
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMessage').textContent = message;
+            toast.classList.add('show');
+
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 3000);
+        }
+
+        // 事件监听器
+        document.addEventListener('DOMContentLoaded', () => {
+            initMap();
+
+            // 搜索功能
+            document.getElementById('searchInput').addEventListener('input', (e) => {
+                const query = e.target.value.toLowerCase();
+                const items = document.querySelectorAll('.waybill-card');
+
+                items.forEach((item, index) => {
+                    const waybill = waybills[index];
+                    const match = waybill.id.toLowerCase().includes(query) ||
+                                waybill.driver.includes(query) ||
+                                waybill.vehicle.toLowerCase().includes(query);
+                    item.style.display = match ? 'block' : 'none';
+                });
+            });
+
+            // 筛选标签
+            document.querySelectorAll('.filter-tab').forEach(tab => {
+                tab.addEventListener('click', () => {
+                    document.querySelectorAll('.filter-tab').forEach(t => {
+                        t.classList.remove('text-blue-400', 'border-b-2', 'border-blue-400');
+                        t.classList.add('text-slate-400');
+                    });
+                    tab.classList.remove('text-slate-400');
+                    tab.classList.add('text-blue-400', 'border-b-2', 'border-blue-400');
+
+                    currentFilter = tab.dataset.filter;
+                    renderWaybillList();
+                });
+            });
+
+            // 视图切换
+            document.querySelectorAll('.view-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.view-btn').forEach(b => {
+                        b.classList.remove('bg-blue-500', 'text-white');
+                        b.classList.add('text-slate-300');
+                    });
+                    btn.classList.remove('text-slate-300');
+                    btn.classList.add('bg-blue-500', 'text-white');
+
+                    const view = btn.dataset.view;
+
+                    // 移除所有图层
+                    map.removeLayer(window.standardLayer);
+                    map.removeLayer(window.satelliteLayer);
+                    map.removeLayer(window.terrainLayer);
+
+                    // 添加选中的图层
+                    if (view === 'standard') {
+                        map.addLayer(window.standardLayer);
+                    } else if (view === 'satellite') {
+                        map.addLayer(window.satelliteLayer);
+                    } else if (view === 'terrain') {
+                        map.addLayer(window.terrainLayer);
+                    }
+                });
+            });
+
+            // 关闭路线详情
+            document.getElementById('closeRouteInfo').addEventListener('click', () => {
+                document.getElementById('routeInfoPanel').classList.add('hidden');
+                selectedWaybill = null;
+                clearMap();
+                renderWaybillList();
+            });
+
+            // 适配视图
+            document.getElementById('fitBounds').addEventListener('click', () => {
+                if (selectedWaybill) {
+                    const bounds = L.latLngBounds([
+                        [selectedWaybill.start.lat, selectedWaybill.start.lng],
+                        [selectedWaybill.end.lat, selectedWaybill.end.lng]
+                    ]);
+                    map.fitBounds(bounds, { padding: [50, 50] });
+                } else {
+                    map.setView([35.8617, 104.1954], 5);
+                }
+            });
+
+            // 路况图层切换
+            document.getElementById('showTraffic').addEventListener('change', (e) => {
+                if (e.target.checked) {
+                    showToast('实时路况已开启');
+                } else {
+                    showToast('实时路况已关闭');
+                }
+            });
+
+            // 热力图切换
+            document.getElementById('showHeatmap').addEventListener('change', (e) => {
+                if (e.target.checked) {
+                    showToast('热力图已开启');
+                } else {
+                    showToast('热力图已关闭');
+                }
+            });
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Batch Image Compressor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <style>
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .animate-pulse-slow {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        .drop-zone.dragover {
+            border-color: #3b82f6;
+            background-color: rgba(59, 130, 246, 0.1);
+        }
+        .comparison-slider {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 4px;
+            background: white;
+            cursor: ew-resize;
+            z-index: 10;
+        }
+        .comparison-slider::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 24px;
+            height: 24px;
+            background: white;
+            border-radius: 50%;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #1f2937;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #4b5563;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #6b7280;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+        }
+        input[type="range"]::-webkit-slider-track {
+            height: 8px;
+            background: #374151;
+            border-radius: 4px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            background: #3b82f6;
+            border-radius: 50%;
+            cursor: pointer;
+            margin-top: -6px;
+        }
+        input[type="range"]::-moz-range-track {
+            height: 8px;
+            background: #374151;
+            border-radius: 4px;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            background: #3b82f6;
+            border-radius: 50%;
+            cursor: pointer;
+            border: none;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-7xl">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold bg-gradient-to-r from-blue-400 to-purple-500 bg-clip-text text-transparent mb-2">
+                Batch Image Compressor
+            </h1>
+            <p class="text-gray-400">Upload, compress, compare, and download your images in bulk</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            <!-- Left Panel: Upload & Settings -->
+            <div class="lg:col-span-1 space-y-6">
+                <!-- Upload Zone -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                        </svg>
+                        Upload Images
+                    </h2>
+                    <div id="dropZone" class="drop-zone border-2 border-dashed border-gray-600 rounded-lg p-8 text-center cursor-pointer hover:border-blue-500 transition-colors">
+                        <svg class="w-12 h-12 mx-auto text-gray-500 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                        </svg>
+                        <p class="text-gray-400 mb-2">Drag & drop images here</p>
+                        <p class="text-gray-500 text-sm">or click to browse</p>
+                        <input type="file" id="fileInput" multiple accept="image/*" class="hidden">
+                    </div>
+                    <div id="fileList" class="mt-4 max-h-40 overflow-y-auto custom-scrollbar"></div>
+                </div>
+
+                <!-- Compression Settings -->
+                <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                        </svg>
+                        Settings
+                    </h2>
+
+                    <!-- Output Format -->
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium text-gray-300 mb-2">Output Format</label>
+                        <select id="outputFormat" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            <option value="jpeg">JPEG</option>
+                            <option value="png">PNG</option>
+                            <option value="webp" selected>WebP (Recommended)</option>
+                        </select>
+                    </div>
+
+                    <!-- Quality Slider -->
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium text-gray-300 mb-2">
+                            Quality: <span id="qualityValue" class="text-blue-400">80%</span>
+                        </label>
+                        <input type="range" id="quality" min="1" max="100" value="80" class="w-full">
+                        <div class="flex justify-between text-xs text-gray-500 mt-1">
+                            <span>Smaller file</span>
+                            <span>Better quality</span>
+                        </div>
+                    </div>
+
+                    <!-- Max Dimensions -->
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium text-gray-300 mb-2">Max Dimensions</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <input type="number" id="maxWidth" placeholder="Width" value="1920" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <input type="number" id="maxHeight" placeholder="Height" value="1080" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Resize Mode -->
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium text-gray-300 mb-2">Resize Mode</label>
+                        <select id="resizeMode" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500">
+                            <option value="fit">Fit (Maintain Aspect Ratio)</option>
+                            <option value="fill">Fill & Crop</option>
+                            <option value="none">No Resize</option>
+                        </select>
+                    </div>
+
+                    <!-- Compress Button -->
+                    <button id="compressBtn" disabled class="w-full bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 disabled:from-gray-600 disabled:to-gray-600 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-lg transition-all flex items-center justify-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path>
+                        </svg>
+                        Compress All
+                    </button>
+                </div>
+
+                <!-- Download Section -->
+                <div id="downloadSection" class="bg-gray-800 rounded-xl p-6 border border-gray-700 hidden">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                        </svg>
+                        Download
+                    </h2>
+                    <div id="statsSummary" class="mb-4 p-4 bg-gray-700/50 rounded-lg">
+                        <!-- Stats will be inserted here -->
+                    </div>
+                    <button id="downloadBtn" class="w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-4 rounded-lg transition-colors flex items-center justify-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                        </svg>
+                        Download ZIP
+                    </button>
+                </div>
+            </div>
+
+            <!-- Right Panel: Results & Comparison -->
+            <div class="lg:col-span-3">
+                <!-- Progress Bar -->
+                <div id="progressContainer" class="bg-gray-800 rounded-xl p-4 border border-gray-700 mb-6 hidden">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-sm font-medium">Compressing...</span>
+                        <span id="progressText" class="text-sm text-blue-400">0%</span>
+                    </div>
+                    <div class="w-full bg-gray-700 rounded-full h-3">
+                        <div id="progressBar" class="bg-gradient-to-r from-blue-500 to-purple-600 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
+                    </div>
+                </div>
+
+                <!-- Results Grid -->
+                <div id="resultsContainer" class="bg-gray-800 rounded-xl p-6 border border-gray-700 min-h-[500px]">
+                    <div id="emptyState" class="flex flex-col items-center justify-center h-full py-20">
+                        <svg class="w-24 h-24 text-gray-700 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                        </svg>
+                        <p class="text-gray-500 text-lg">Upload images to get started</p>
+                        <p class="text-gray-600 text-sm mt-2">Supported formats: JPEG, PNG, WebP, GIF, BMP</p>
+                    </div>
+
+                    <div id="resultsGrid" class="hidden grid grid-cols-1 md:grid-cols-2 gap-6"></div>
+                </div>
+
+                <!-- Comparison Modal -->
+                <div id="comparisonModal" class="fixed inset-0 bg-black/80 z-50 hidden items-center justify-center p-4">
+                    <div class="bg-gray-800 rounded-xl max-w-5xl w-full max-h-[90vh] overflow-hidden">
+                        <div class="flex items-center justify-between p-4 border-b border-gray-700">
+                            <h3 id="modalTitle" class="text-lg font-semibold">Before & After Comparison</h3>
+                            <button id="closeModal" class="text-gray-400 hover:text-white transition-colors">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                                </svg>
+                            </button>
+                        </div>
+                        <div class="p-4">
+                            <div id="comparisonContainer" class="relative w-full h-96 bg-gray-900 rounded-lg overflow-hidden">
+                                <!-- Comparison view will be rendered here -->
+                            </div>
+                            <div class="flex items-center justify-center gap-4 mt-4">
+                                <div class="flex items-center gap-2">
+                                    <div class="w-4 h-4 bg-red-500 rounded"></div>
+                                    <span class="text-sm text-gray-400">Original</span>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <div class="w-4 h-4 bg-green-500 rounded"></div>
+                                    <span class="text-sm text-gray-400">Compressed</span>
+                                </div>
+                            </div>
+                            <div id="modalStats" class="grid grid-cols-3 gap-4 mt-4"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // State Management
+        const state = {
+            files: [],
+            compressedFiles: [],
+            currentComparison: null
+        };
+
+        // DOM Elements
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const fileList = document.getElementById('fileList');
+        const compressBtn = document.getElementById('compressBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const downloadSection = document.getElementById('downloadSection');
+        const progressContainer = document.getElementById('progressContainer');
+        const progressBar = document.getElementById('progressBar');
+        const progressText = document.getElementById('progressText');
+        const emptyState = document.getElementById('emptyState');
+        const resultsGrid = document.getElementById('resultsGrid');
+        const qualitySlider = document.getElementById('quality');
+        const qualityValue = document.getElementById('qualityValue');
+        const comparisonModal = document.getElementById('comparisonModal');
+        const closeModal = document.getElementById('closeModal');
+        const statsSummary = document.getElementById('statsSummary');
+
+        // Event Listeners
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', handleDragOver);
+        dropZone.addEventListener('dragleave', handleDragLeave);
+        dropZone.addEventListener('drop', handleDrop);
+        fileInput.addEventListener('change', handleFileSelect);
+        compressBtn.addEventListener('click', compressAllImages);
+        downloadBtn.addEventListener('click', downloadAll);
+        qualitySlider.addEventListener('input', updateQualityDisplay);
+        closeModal.addEventListener('click', closeComparisonModal);
+        comparisonModal.addEventListener('click', (e) => {
+            if (e.target === comparisonModal) closeComparisonModal();
+        });
+
+        // Drag and Drop Handlers
+        function handleDragOver(e) {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        }
+
+        function handleDragLeave(e) {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
+            addFiles(files);
+        }
+
+        function handleFileSelect(e) {
+            const files = Array.from(e.target.files);
+            addFiles(files);
+        }
+
+        // File Management
+        function addFiles(files) {
+            files.forEach(file => {
+                if (!state.files.some(f => f.name === file.name && f.size === file.size)) {
+                    state.files.push(file);
+                }
+            });
+            updateFileList();
+            updateUI();
+        }
+
+        function removeFile(index) {
+            state.files.splice(index, 1);
+            state.compressedFiles.splice(index, 1);
+            updateFileList();
+            updateUI();
+        }
+
+        function updateFileList() {
+            fileList.innerHTML = state.files.map((file, index) => `
+                <div class="flex items-center justify-between bg-gray-700 rounded-lg px-3 py-2 mb-2">
+                    <div class="flex items-center gap-2 truncate">
+                        <svg class="w-4 h-4 text-blue-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                        </svg>
+                        <span class="text-sm truncate">${file.name}</span>
+                    </div>
+                    <button onclick="removeFile(${index})" class="text-gray-400 hover:text-red-400 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function updateUI() {
+            compressBtn.disabled = state.files.length === 0;
+        }
+
+        function updateQualityDisplay() {
+            qualityValue.textContent = `${qualitySlider.value}%`;
+        }
+
+        // Image Compression
+        async function compressAllImages() {
+            const format = document.getElementById('outputFormat').value;
+            const quality = parseInt(qualitySlider.value) / 100;
+            const maxWidth = parseInt(document.getElementById('maxWidth').value) || 1920;
+            const maxHeight = parseInt(document.getElementById('maxHeight').value) || 1080;
+            const resizeMode = document.getElementById('resizeMode').value;
+
+            state.compressedFiles = [];
+            progressContainer.classList.remove('hidden');
+            emptyState.classList.add('hidden');
+            resultsGrid.classList.remove('hidden');
+            resultsGrid.innerHTML = '';
+
+            for (let i = 0; i < state.files.length; i++) {
+                const file = state.files[i];
+                const progress = Math.round(((i + 1) / state.files.length) * 100);
+                progressBar.style.width = `${progress}%`;
+                progressText.textContent = `${progress}% (${i + 1}/${state.files.length})`;
+
+                try {
+                    const compressed = await compressImage(file, { format, quality, maxWidth, maxHeight, resizeMode });
+                    state.compressedFiles.push(compressed);
+                    renderResultCard(file, compressed, i);
+                } catch (error) {
+                    console.error(`Error compressing ${file.name}:`, error);
+                    state.compressedFiles.push(null);
+                }
+            }
+
+            progressContainer.classList.add('hidden');
+            downloadSection.classList.remove('hidden');
+            updateStatsSummary();
+        }
+
+        function compressImage(file, options) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                const reader = new FileReader();
+
+                reader.onload = (e) => {
+                    img.src = e.target.result;
+                };
+
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    let width = img.width;
+                    let height = img.height;
+
+                    // Calculate new dimensions
+                    if (options.resizeMode !== 'none') {
+                        const ratio = Math.min(options.maxWidth / width, options.maxHeight / height);
+                        if (ratio < 1) {
+                            width = Math.round(width * ratio);
+                            height = Math.round(height * ratio);
+                        }
+                    }
+
+                    canvas.width = width;
+                    canvas.height = height;
+
+                    const ctx = canvas.getContext('2d');
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = 'high';
+                    ctx.drawImage(img, 0, 0, width, height);
+
+                    const mimeType = `image/${options.format}`;
+                    const quality = options.format === 'png' ? undefined : options.quality;
+
+                    canvas.toBlob((blob) => {
+                        resolve({
+                            originalFile: file,
+                            compressedBlob: blob,
+                            originalSize: file.size,
+                            compressedSize: blob.size,
+                            originalDimensions: { width: img.width, height: img.height },
+                            compressedDimensions: { width, height },
+                            dataUrl: URL.createObjectURL(blob),
+                            originalDataUrl: e.target.result,
+                            format: options.format
+                        });
+                    }, mimeType, quality);
+                };
+
+                img.onerror = reject;
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // Render Results
+        function renderResultCard(original, compressed, index) {
+            if (!compressed) return;
+
+            const savings = ((1 - compressed.compressedSize / compressed.originalSize) * 100).toFixed(1);
+            const isSmaller = compressed.compressedSize < compressed.originalSize;
+
+            const card = document.createElement('div');
+            card.className = 'bg-gray-700 rounded-lg overflow-hidden';
+            card.innerHTML = `
+                <div class="relative h-48 bg-gray-900 cursor-pointer" onclick="openComparison(${index})">
+                    <img src="${compressed.dataUrl}" alt="${original.name}" class="w-full h-full object-contain">
+                    <div class="absolute top-2 right-2 bg-black/60 rounded px-2 py-1 text-xs">
+                        Click to compare
+                    </div>
+                </div>
+                <div class="p-4">
+                    <p class="font-medium truncate mb-3">${original.name}</p>
+                    <div class="grid grid-cols-2 gap-4 text-sm">
+                        <div>
+                            <p class="text-gray-400">Original</p>
+                            <p class="font-medium">${formatSize(compressed.originalSize)}</p>
+                            <p class="text-gray-500 text-xs">${compressed.originalDimensions.width} x ${compressed.originalDimensions.height}</p>
+                        </div>
+                        <div>
+                            <p class="text-gray-400">Compressed</p>
+                            <p class="font-medium">${formatSize(compressed.compressedSize)}</p>
+                            <p class="text-gray-500 text-xs">${compressed.compressedDimensions.width} x ${compressed.compressedDimensions.height}</p>
+                        </div>
+                    </div>
+                    <div class="mt-3 flex items-center justify-between">
+                        <span class="text-sm ${isSmaller ? 'text-green-400' : 'text-yellow-400'}">
+                            ${isSmaller ? '-' : '+'}${Math.abs(savings)}% size
+                        </span>
+                        <button onclick="downloadSingle(${index})" class="text-blue-400 hover:text-blue-300 text-sm flex items-center gap-1">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                            </svg>
+                            Download
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            resultsGrid.appendChild(card);
+        }
+
+        function updateStatsSummary() {
+            const validCompressed = state.compressedFiles.filter(f => f !== null);
+            if (validCompressed.length === 0) return;
+
+            const totalOriginal = validCompressed.reduce((sum, f) => sum + f.originalSize, 0);
+            const totalCompressed = validCompressed.reduce((sum, f) => sum + f.compressedSize, 0);
+            const totalSaved = totalOriginal - totalCompressed;
+            const savingsPercent = ((totalSaved / totalOriginal) * 100).toFixed(1);
+
+            statsSummary.innerHTML = `
+                <div class="grid grid-cols-3 gap-4 text-center">
+                    <div>
+                        <p class="text-gray-400 text-xs">Files</p>
+                        <p class="font-bold text-lg">${validCompressed.length}</p>
+                    </div>
+                    <div>
+                        <p class="text-gray-400 text-xs">Saved</p>
+                        <p class="font-bold text-lg text-green-400">${formatSize(totalSaved)}</p>
+                    </div>
+                    <div>
+                        <p class="text-gray-400 text-xs">Reduction</p>
+                        <p class="font-bold text-lg text-green-400">${savingsPercent}%</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Comparison Modal
+        function openComparison(index) {
+            const compressed = state.compressedFiles[index];
+            if (!compressed) return;
+
+            state.currentComparison = compressed;
+            comparisonModal.classList.remove('hidden');
+            comparisonModal.classList.add('flex');
+
+            document.getElementById('modalTitle').textContent = compressed.originalFile.name;
+
+            const container = document.getElementById('comparisonContainer');
+            container.innerHTML = `
+                <div class="relative w-full h-full">
+                    <img src="${compressed.originalDataUrl}" class="absolute inset-0 w-full h-full object-contain" style="clip-path: inset(0 50% 0 0);">
+                    <img src="${compressed.dataUrl}" class="absolute inset-0 w-full h-full object-contain" style="clip-path: inset(0 0 0 50%);">
+                    <div id="comparisonSlider" class="comparison-slider" style="left: 50%;"></div>
+                </div>
+            `;
+
+            // Stats
+            const modalStats = document.getElementById('modalStats');
+            const savings = ((1 - compressed.compressedSize / compressed.originalSize) * 100).toFixed(1);
+            modalStats.innerHTML = `
+                <div class="bg-gray-700 rounded-lg p-3 text-center">
+                    <p class="text-gray-400 text-xs mb-1">Original Size</p>
+                    <p class="font-bold">${formatSize(compressed.originalSize)}</p>
+                </div>
+                <div class="bg-gray-700 rounded-lg p-3 text-center">
+                    <p class="text-gray-400 text-xs mb-1">Compressed Size</p>
+                    <p class="font-bold">${formatSize(compressed.compressedSize)}</p>
+                </div>
+                <div class="bg-gray-700 rounded-lg p-3 text-center">
+                    <p class="text-gray-400 text-xs mb-1">Savings</p>
+                    <p class="font-bold text-green-400">${savings}%</p>
+                </div>
+            `;
+
+            // Slider interaction
+            const slider = document.getElementById('comparisonSlider');
+            const containerRect = container.getBoundingClientRect();
+            let isDragging = false;
+
+            slider.addEventListener('mousedown', () => isDragging = true);
+            document.addEventListener('mouseup', () => isDragging = false);
+            document.addEventListener('mousemove', (e) => {
+                if (!isDragging) return;
+                const rect = container.getBoundingClientRect();
+                let x = e.clientX - rect.left;
+                x = Math.max(0, Math.min(x, rect.width));
+                const percent = (x / rect.width) * 100;
+
+                slider.style.left = `${percent}%`;
+                const imgs = container.querySelectorAll('img');
+                imgs[0].style.clipPath = `inset(0 ${100 - percent}% 0 0)`;
+                imgs[1].style.clipPath = `inset(0 0 0 ${percent}%)`;
+            });
+        }
+
+        function closeComparisonModal() {
+            comparisonModal.classList.add('hidden');
+            comparisonModal.classList.remove('flex');
+            state.currentComparison = null;
+        }
+
+        // Download Functions
+        async function downloadAll() {
+            const zip = new JSZip();
+            const format = document.getElementById('outputFormat').value;
+
+            state.compressedFiles.forEach((compressed, index) => {
+                if (compressed) {
+                    const originalName = compressed.originalFile.name.replace(/\.[^/.]+$/, '');
+                    const fileName = `${originalName}.${format}`;
+                    zip.file(fileName, compressed.compressedBlob);
+                }
+            });
+
+            const content = await zip.generateAsync({ type: 'blob' });
+            saveAs(content, `compressed-images-${Date.now()}.zip`);
+        }
+
+        function downloadSingle(index) {
+            const compressed = state.compressedFiles[index];
+            if (!compressed) return;
+
+            const originalName = compressed.originalFile.name.replace(/\.[^/.]+$/, '');
+            const fileName = `${originalName}.${compressed.format}`;
+            saveAs(compressed.compressedBlob, fileName);
+        }
+
+        // Utility Functions
+        function formatSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+    </script>
+</body>
+</html>

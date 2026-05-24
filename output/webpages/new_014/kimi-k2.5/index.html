@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>工单管理系统 - 状态流转看板</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Noto Sans SC', sans-serif;
+        }
+
+        body {
+            background-color: #f1f5f9;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Kanban Column */
+        .kanban-column {
+            min-height: calc(100vh - 280px);
+            transition: all 0.3s ease;
+        }
+
+        .kanban-column.drag-over {
+            background-color: #e0f2fe;
+            border: 2px dashed #3b82f6;
+        }
+
+        /* Ticket Card */
+        .ticket-card {
+            transition: all 0.2s ease;
+            cursor: grab;
+        }
+
+        .ticket-card:active {
+            cursor: grabbing;
+        }
+
+        .ticket-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+        }
+
+        .ticket-card.dragging {
+            opacity: 0.5;
+            transform: rotate(3deg);
+        }
+
+        /* Priority Colors */
+        .priority-high { background-color: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+        .priority-medium { background-color: #fffbeb; color: #d97706; border: 1px solid #fde68a; }
+        .priority-low { background-color: #f0fdf4; color: #16a34a; border: 1px solid #bbf7d0; }
+        .priority-urgent { background-color: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+
+        /* Type Tags */
+        .type-bug { background-color: #fef2f2; color: #dc2626; }
+        .type-feature { background-color: #eff6ff; color: #2563eb; }
+        .type-task { background-color: #f5f3ff; color: #7c3aed; }
+        .type-improvement { background-color: #f0fdf4; color: #16a34a; }
+
+        /* Modal */
+        .modal-overlay {
+            background-color: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(4px);
+        }
+
+        /* Status Colors */
+        .status-todo { background-color: #f1f5f9; color: #64748b; }
+        .status-in-progress { background-color: #eff6ff; color: #2563eb; }
+        .status-review { background-color: #fef3c7; color: #d97706; }
+        .status-done { background-color: #f0fdf4; color: #16a34a; }
+
+        /* Animations */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .animate-fade-in {
+            animation: fadeIn 0.3s ease-out forwards;
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateX(-20px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        .animate-slide-in {
+            animation: slideIn 0.3s ease-out forwards;
+        }
+
+        /* Toast */
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 12px 24px;
+            border-radius: 8px;
+            color: white;
+            font-weight: 500;
+            z-index: 9999;
+            animation: slideIn 0.3s ease-out;
+        }
+
+        .toast-success { background-color: #10b981; }
+        .toast-error { background-color: #ef4444; }
+
+        /* Avatar */
+        .avatar {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: 600;
+            color: white;
+        }
+
+        /* Count Badge */
+        .count-badge {
+            background-color: #e2e8f0;
+            color: #475569;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+    <!-- Header -->
+    <header class="bg-white shadow-sm sticky top-0 z-40">
+        <div class="max-w-[1920px] mx-auto px-6 py-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-4">
+                    <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center">
+                        <i class="fas fa-tasks text-white"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold text-slate-800">工单管理系统</h1>
+                        <p class="text-sm text-slate-500">状态流转看板</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-4">
+                    <button onclick="openCreateModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition-colors flex items-center gap-2">
+                        <i class="fas fa-plus"></i>
+                        <span>新建工单</span>
+                    </button>
+
+                    <div class="flex items-center gap-2 bg-slate-100 rounded-lg p-1">
+                        <button class="p-2 rounded bg-white shadow-sm text-slate-700">
+                            <i class="fas fa-columns"></i>
+                        </button>
+                        <button class="p-2 rounded text-slate-500 hover:text-slate-700">
+                            <i class="fas fa-list"></i>
+                        </button>
+                    </div>
+
+                    <div class="w-10 h-10 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-semibold">
+                        A
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Filter Bar -->
+    <div class="bg-white border-b border-slate-200 px-6 py-4">
+        <div class="max-w-[1920px] mx-auto">
+            <div class="flex flex-wrap items-center gap-4">
+                <!-- Search -->
+                <div class="relative flex-1 min-w-[280px] max-w-md">
+                    <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                    <input type="text" id="searchInput" placeholder="搜索工单标题、编号或描述..."
+                        class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+                        oninput="filterTickets()">
+                </div>
+
+                <!-- Priority Filter -->
+                <div class="relative">
+                    <select id="priorityFilter" onchange="filterTickets()"
+                        class="appearance-none bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 pr-10 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer min-w-[140px]">
+                        <option value="">所有优先级</option>
+                        <option value="urgent">紧急</option>
+                        <option value="high">高</option>
+                        <option value="medium">中</option>
+                        <option value="low">低</option>
+                    </select>
+                    <i class="fas fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
+                </div>
+
+                <!-- Type Filter -->
+                <div class="relative">
+                    <select id="typeFilter" onchange="filterTickets()"
+                        class="appearance-none bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 pr-10 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer min-w-[140px]">
+                        <option value="">所有类型</option>
+                        <option value="bug">缺陷</option>
+                        <option value="feature">功能</option>
+                        <option value="task">任务</option>
+                        <option value="improvement">优化</option>
+                    </select>
+                    <i class="fas fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
+                </div>
+
+                <!-- Assignee Filter -->
+                <div class="relative">
+                    <select id="assigneeFilter" onchange="filterTickets()"
+                        class="appearance-none bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 pr-10 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer min-w-[140px]">
+                        <option value="">所有经办人</option>
+                        <option value="张三">张三</option>
+                        <option value="李四">李四</option>
+                        <option value="王五">王五</option>
+                        <option value="赵六">赵六</option>
+                        <option value="钱七">钱七</option>
+                    </select>
+                    <i class="fas fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
+                </div>
+
+                <!-- Reset Button -->
+                <button onclick="resetFilters()" class="text-slate-500 hover:text-slate-700 px-3 py-2.5 flex items-center gap-2 transition-colors">
+                    <i class="fas fa-rotate-left"></i>
+                    <span>重置</span>
+                </button>
+
+                <!-- Stats -->
+                <div class="ml-auto flex items-center gap-6 text-sm">
+                    <div class="flex items-center gap-2">
+                        <span class="w-3 h-3 rounded-full bg-slate-400"></span>
+                        <span class="text-slate-600">总计: <strong id="totalCount" class="text-slate-900">0</strong></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Kanban Board -->
+    <div class="p-6 overflow-x-auto">
+        <div class="max-w-[1920px] mx-auto">
+            <div class="flex gap-6 min-w-[1200px]">
+                <!-- To Do Column -->
+                <div class="flex-1 min-w-[280px]">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-2">
+                            <div class="w-3 h-3 rounded-full bg-slate-400"></div>
+                            <h3 class="font-semibold text-slate-700">待处理</h3>
+                            <span class="count-badge" id="count-todo">0</span>
+                        </div>
+                        <button onclick="openCreateModal('todo')" class="text-slate-400 hover:text-blue-600 transition-colors">
+                            <i class="fas fa-plus"></i>
+                        </button>
+                    </div>
+                    <div class="kanban-column bg-slate-100 rounded-xl p-3 space-y-3"
+                         id="column-todo"
+                         ondragover="handleDragOver(event)"
+                         ondragleave="handleDragLeave(event)"
+                         ondrop="handleDrop(event, 'todo')">
+                        <!-- Tickets will be rendered here -->
+                    </div>
+                </div>
+
+                <!-- In Progress Column -->
+                <div class="flex-1 min-w-[280px]">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-2">
+                            <div class="w-3 h-3 rounded-full bg-blue-500"></div>
+                            <h3 class="font-semibold text-slate-700">处理中</h3>
+                            <span class="count-badge" id="count-in-progress">0</span>
+                        </div>
+                    </div>
+                    <div class="kanban-column bg-slate-100 rounded-xl p-3 space-y-3"
+                         id="column-in-progress"
+                         ondragover="handleDragOver(event)"
+                         ondragleave="handleDragLeave(event)"
+                         ondrop="handleDrop(event, 'in-progress')">
+                        <!-- Tickets will be rendered here -->
+                    </div>
+                </div>
+
+                <!-- Review Column -->
+                <div class="flex-1 min-w-[280px]">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-2">
+                            <div class="w-3 h-3 rounded-full bg-amber-500"></div>
+                            <h3 class="font-semibold text-slate-700">待验证</h3>
+                            <span class="count-badge" id="count-review">0</span>
+                        </div>
+                    </div>
+                    <div class="kanban-column bg-slate-100 rounded-xl p-3 space-y-3"
+                         id="column-review"
+                         ondragover="handleDragOver(event)"
+                         ondragleave="handleDragLeave(event)"
+                         ondrop="handleDrop(event, 'review')">
+                        <!-- Tickets will be rendered here -->
+                    </div>
+                </div>
+
+                <!-- Done Column -->
+                <div class="flex-1 min-w-[280px]">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-2">
+                            <div class="w-3 h-3 rounded-full bg-green-500"></div>
+                            <h3 class="font-semibold text-slate-700">已完成</h3>
+                            <span class="count-badge" id="count-done">0</span>
+                        </div>
+                    </div>
+                    <div class="kanban-column bg-slate-100 rounded-xl p-3 space-y-3"
+                         id="column-done"
+                         ondragover="handleDragOver(event)"
+                         ondragleave="handleDragLeave(event)"
+                         ondrop="handleDrop(event, 'done')">
+                        <!-- Tickets will be rendered here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ticket Detail Modal -->
+    <div id="detailModal" class="fixed inset-0 z-50 hidden">
+        <div class="modal-overlay absolute inset-0" onclick="closeDetailModal()"></div>
+        <div class="absolute inset-0 flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden animate-fade-in">
+                <!-- Modal Header -->
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                    <div class="flex items-center gap-3">
+                        <span id="modalTicketId" class="text-slate-500 font-mono text-sm"></span>
+                        <span id="modalStatus" class="px-2 py-1 rounded-full text-xs font-medium"></span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button onclick="editCurrentTicket()" class="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
+                            <i class="fas fa-pen"></i>
+                        </button>
+                        <button onclick="closeDetailModal()" class="p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors">
+                            <i class="fas fa-times text-lg"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Modal Body -->
+                <div class="p-6 overflow-y-auto max-h-[calc(90vh-140px)]">
+                    <h2 id="modalTitle" class="text-2xl font-bold text-slate-800 mb-4"></h2>
+
+                    <div class="flex flex-wrap gap-2 mb-6">
+                        <span id="modalPriority" class="px-3 py-1 rounded-full text-xs font-medium"></span>
+                        <span id="modalType" class="px-3 py-1 rounded-full text-xs font-medium"></span>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-6 mb-6">
+                        <div>
+                            <label class="text-xs font-medium text-slate-500 uppercase tracking-wide">经办人</label>
+                            <div class="flex items-center gap-2 mt-1">
+                                <div id="modalAssigneeAvatar" class="avatar"></div>
+                                <span id="modalAssignee" class="text-slate-700 font-medium"></span>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="text-xs font-medium text-slate-500 uppercase tracking-wide">报告人</label>
+                            <div class="flex items-center gap-2 mt-1">
+                                <div id="modalReporterAvatar" class="avatar"></div>
+                                <span id="modalReporter" class="text-slate-700 font-medium"></span>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="text-xs font-medium text-slate-500 uppercase tracking-wide">创建时间</label>
+                            <p id="modalCreatedAt" class="text-slate-700 mt-1"></p>
+                        </div>
+                        <div>
+                            <label class="text-xs font-medium text-slate-500 uppercase tracking-wide">更新时间</label>
+                            <p id="modalUpdatedAt" class="text-slate-700 mt-1"></p>
+                        </div>
+                    </div>
+
+                    <div class="mb-6">
+                        <label class="text-xs font-medium text-slate-500 uppercase tracking-wide">描述</label>
+                        <div id="modalDescription" class="mt-2 text-slate-700 leading-relaxed bg-slate-50 p-4 rounded-lg"></div>
+                    </div>
+
+                    <!-- Comments Section -->
+                    <div>
+                        <label class="text-xs font-medium text-slate-500 uppercase tracking-wide mb-3 block">评论</label>
+                        <div id="modalComments" class="space-y-3">
+                            <!-- Comments will be rendered here -->
+                        </div>
+                        <div class="mt-4 flex gap-2">
+                            <input type="text" id="commentInput" placeholder="添加评论..."
+                                class="flex-1 px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <button onclick="addComment()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
+                                发送
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Modal Footer -->
+                <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-between">
+                    <button onclick="deleteCurrentTicket()" class="text-red-500 hover:text-red-700 font-medium flex items-center gap-2">
+                        <i class="fas fa-trash"></i>
+                        删除工单
+                    </button>
+                    <div class="flex gap-2" id="modalActions">
+                        <!-- Action buttons will be rendered here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create/Edit Ticket Modal -->
+    <div id="createModal" class="fixed inset-0 z-50 hidden">
+        <div class="modal-overlay absolute inset-0" onclick="closeCreateModal()"></div>
+        <div class="absolute inset-0 flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg animate-fade-in">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                    <h3 id="createModalTitle" class="text-lg font-bold text-slate-800">新建工单</h3>
+                    <button onclick="closeCreateModal()" class="p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+
+                <form id="ticketForm" onsubmit="saveTicket(event)" class="p-6 space-y-4">
+                    <input type="hidden" id="editTicketId">
+
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1">标题 <span class="text-red-500">*</span></label>
+                        <input type="text" id="formTitle" required
+                            class="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            placeholder="输入工单标题">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">类型 <span class="text-red-500">*</span></label>
+                            <select id="formType" required
+                                class="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <option value="bug">缺陷</option>
+                                <option value="feature">功能</option>
+                                <option value="task">任务</option>
+                                <option value="improvement">优化</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">优先级 <span class="text-red-500">*</span></label>
+                            <select id="formPriority" required
+                                class="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <option value="low">低</option>
+                                <option value="medium">中</option>
+                                <option value="high">高</option>
+                                <option value="urgent">紧急</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1">经办人 <span class="text-red-500">*</span></label>
+                        <select id="formAssignee" required
+                            class="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="张三">张三</option>
+                            <option value="李四">李四</option>
+                            <option value="王五">王五</option>
+                            <option value="赵六">赵六</option>
+                            <option value="钱七">钱七</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1">描述</label>
+                        <textarea id="formDescription" rows="4"
+                            class="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                            placeholder="输入工单描述..."></textarea>
+                    </div>
+
+                    <div class="flex justify-end gap-3 pt-4">
+                        <button type="button" onclick="closeCreateModal()"
+                            class="px-4 py-2 text-slate-600 hover:text-slate-800 font-medium transition-colors">
+                            取消
+                        </button>
+                        <button type="submit"
+                            class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors">
+                            保存
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initial data
+        const initialTickets = [
+            { id: 'TICKET-001', title: '用户登录页面无法访问', status: 'todo', priority: 'urgent', type: 'bug', assignee: '张三', reporter: '李四', description: '生产环境的用户登录页面出现500错误，需要紧急修复。', createdAt: '2024-01-15 09:30', updatedAt: '2024-01-15 10:00', comments: [{ author: '李四', content: '客户反馈这个问题很严重', time: '2024-01-15 09:35' }] },
+            { id: 'TICKET-002', title: '添加深色模式支持', status: 'todo', priority: 'medium', type: 'feature', assignee: '王五', reporter: '赵六', description: '为整个应用添加深色模式切换功能，提升用户体验。', createdAt: '2024-01-14 14:20', updatedAt: '2024-01-14 14:20', comments: [] },
+            { id: 'TICKET-003', title: '优化数据库查询性能', status: 'in-progress', priority: 'high', type: 'improvement', assignee: '李四', reporter: '张三', description: '订单查询接口响应时间过长，需要优化SQL查询语句。', createdAt: '2024-01-13 11:00', updatedAt: '2024-01-15 08:30', comments: [{ author: '李四', content: '已添加索引，性能提升50%', time: '2024-01-15 08:30' }] },
+            { id: 'TICKET-004', title: '修复移动端适配问题', status: 'in-progress', priority: 'medium', type: 'bug', assignee: '赵六', reporter: '钱七', description: '在iPhone 14上页面布局出现异常，需要修复响应式样式。', createdAt: '2024-01-14 16:45', updatedAt: '2024-01-14 16:45', comments: [] },
+            { id: 'TICKET-005', title: '新增数据导出功能', status: 'review', priority: 'high', type: 'feature', assignee: '钱七', reporter: '张三', description: '支持将报表数据导出为Excel和PDF格式。', createdAt: '2024-01-12 10:00', updatedAt: '2024-01-15 11:00', comments: [{ author: '钱七', content: '开发完成，待测试', time: '2024-01-15 11:00' }] },
+            { id: 'TICKET-006', title: '更新用户文档', status: 'review', priority: 'low', type: 'task', assignee: '王五', reporter: '李四', description: '根据最新版本更新用户操作手册。', createdAt: '2024-01-11 09:00', updatedAt: '2024-01-14 17:00', comments: [] },
+            { id: 'TICKET-007', title: '修复支付接口异常', status: 'done', priority: 'urgent', type: 'bug', assignee: '张三', reporter: '赵六', description: '微信支付回调处理逻辑存在bug，导致订单状态更新失败。', createdAt: '2024-01-10 08:00', updatedAt: '2024-01-12 15:00', comments: [{ author: '张三', content: '已修复并验证', time: '2024-01-12 15:00' }] },
+            { id: 'TICKET-008', title: '集成消息推送服务', status: 'done', priority: 'high', type: 'feature', assignee: '李四', reporter: '钱七', description: '集成极光推送，实现订单状态变更通知。', createdAt: '2024-01-09 13:00', updatedAt: '2024-01-11 16:00', comments: [{ author: '李四', content: '已完成集成测试', time: '2024-01-11 16:00' }] },
+            { id: 'TICKET-009', title: '优化图片加载速度', status: 'todo', priority: 'low', type: 'improvement', assignee: '赵六', reporter: '王五', description: '使用懒加载和CDN加速图片加载。', createdAt: '2024-01-15 13:00', updatedAt: '2024-01-15 13:00', comments: [] },
+            { id: 'TICKET-010', title: '修复购物车数量显示错误', status: 'in-progress', priority: 'medium', type: 'bug', assignee: '钱七', reporter: '张三', description: '购物车图标上的数量与实际不符。', createdAt: '2024-01-14 10:30', updatedAt: '2024-01-14 10:30', comments: [] },
+            { id: 'TICKET-011', title: '添加多语言支持', status: 'todo', priority: 'medium', type: 'feature', assignee: '王五', reporter: '李四', description: '支持中英文切换，为国际化做准备。', createdAt: '2024-01-13 15:00', updatedAt: '2024-01-13 15:00', comments: [] },
+            { id: 'TICKET-012', title: '安全漏洞修复', status: 'review', priority: 'urgent', type: 'bug', assignee: '张三', reporter: '赵六', description: '修复SQL注入漏洞，加强输入验证。', createdAt: '2024-01-12 09:00', updatedAt: '2024-01-15 14:00', comments: [{ author: '张三', content: '已修复，等待安全审核', time: '2024-01-15 14:00' }] }
+        ];
+
+        // State
+        let tickets = [...initialTickets];
+        let currentTicket = null;
+        let draggedTicket = null;
+        let nextId = 13;
+
+        // Priority config
+        const priorityConfig = {
+            urgent: { label: '紧急', class: 'priority-urgent' },
+            high: { label: '高', class: 'priority-high' },
+            medium: { label: '中', class: 'priority-medium' },
+            low: { label: '低', class: 'priority-low' }
+        };
+
+        // Type config
+        const typeConfig = {
+            bug: { label: '缺陷', class: 'type-bug' },
+            feature: { label: '功能', class: 'type-feature' },
+            task: { label: '任务', class: 'type-task' },
+            improvement: { label: '优化', class: 'type-improvement' }
+        };
+
+        // Status config
+        const statusConfig = {
+            todo: { label: '待处理', class: 'status-todo' },
+            'in-progress': { label: '处理中', class: 'status-in-progress' },
+            review: { label: '待验证', class: 'status-review' },
+            done: { label: '已完成', class: 'status-done' }
+        };
+
+        // Avatar colors
+        const avatarColors = {
+            '张三': 'bg-red-500',
+            '李四': 'bg-blue-500',
+            '王五': 'bg-green-500',
+            '赵六': 'bg-purple-500',
+            '钱七': 'bg-orange-500'
+        };
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            renderBoard();
+        });
+
+        // Get avatar initials
+        function getInitials(name) {
+            return name.charAt(0);
+        }
+
+        // Filter tickets
+        function filterTickets() {
+            renderBoard();
+        }
+
+        // Get filtered tickets
+        function getFilteredTickets() {
+            const search = document.getElementById('searchInput').value.toLowerCase();
+            const priority = document.getElementById('priorityFilter').value;
+            const type = document.getElementById('typeFilter').value;
+            const assignee = document.getElementById('assigneeFilter').value;
+
+            return tickets.filter(ticket => {
+                const matchSearch = !search ||
+                    ticket.title.toLowerCase().includes(search) ||
+                    ticket.id.toLowerCase().includes(search) ||
+                    ticket.description.toLowerCase().includes(search);
+                const matchPriority = !priority || ticket.priority === priority;
+                const matchType = !type || ticket.type === type;
+                const matchAssignee = !assignee || ticket.assignee === assignee;
+
+                return matchSearch && matchPriority && matchType && matchAssignee;
+            });
+        }
+
+        // Reset filters
+        function resetFilters() {
+            document.getElementById('searchInput').value = '';
+            document.getElementById('priorityFilter').value = '';
+            document.getElementById('typeFilter').value = '';
+            document.getElementById('assigneeFilter').value = '';
+            renderBoard();
+        }
+
+        // Render board
+        function renderBoard() {
+            const filtered = getFilteredTickets();
+            const columns = {
+                todo: document.getElementById('column-todo'),
+                'in-progress': document.getElementById('column-in-progress'),
+                review: document.getElementById('column-review'),
+                done: document.getElementById('column-done')
+            };
+
+            const counts = {
+                todo: 0,
+                'in-progress': 0,
+                review: 0,
+                done: 0
+            };
+
+            // Clear columns
+            Object.values(columns).forEach(col => col.innerHTML = '');
+
+            // Render tickets
+            filtered.forEach(ticket => {
+                counts[ticket.status]++;
+                const card = createTicketCard(ticket);
+                columns[ticket.status].appendChild(card);
+            });
+
+            // Update counts
+            Object.keys(counts).forEach(status => {
+                document.getElementById(`count-${status}`).textContent = counts[status];
+            });
+
+            document.getElementById('totalCount').textContent = filtered.length;
+        }
+
+        // Create ticket card
+        function createTicketCard(ticket) {
+            const div = document.createElement('div');
+            div.className = 'ticket-card bg-white rounded-lg p-4 shadow-sm border border-slate-200 animate-slide-in';
+            div.draggable = true;
+            div.dataset.ticketId = ticket.id;
+
+            div.innerHTML = `
+                <div class="flex items-start justify-between mb-2">
+                    <span class="text-xs font-mono text-slate-400">${ticket.id}</span>
+                    <span class="${priorityConfig[ticket.priority].class} px-2 py-0.5 rounded text-xs font-medium">
+                        ${priorityConfig[ticket.priority].label}
+                    </span>
+                </div>
+                <h4 class="font-semibold text-slate-800 mb-2 line-clamp-2 hover:text-blue-600 transition-colors">${ticket.title}</h4>
+                <div class="flex items-center gap-2 mb-3">
+                    <span class="${typeConfig[ticket.type].class} px-2 py-0.5 rounded text-xs font-medium">
+                        ${typeConfig[ticket.type].label}
+                    </span>
+                </div>
+                <div class="flex items-center justify-between">
+                    <div class="avatar ${avatarColors[ticket.assignee] || 'bg-slate-500'}" title="经办人: ${ticket.assignee}">
+                        ${getInitials(ticket.assignee)}
+                    </div>
+                    <div class="flex items-center gap-2 text-slate-400 text-xs">
+                        ${ticket.comments.length > 0 ? `<i class="fas fa-comment"></i> ${ticket.comments.length}` : ''}
+                        <i class="fas fa-clock ml-1"></i>
+                        <span>${formatDate(ticket.createdAt)}</span>
+                    </div>
+                </div>
+            `;
+
+            div.addEventListener('dragstart', (e) => handleDragStart(e, ticket));
+            div.addEventListener('dragend', handleDragEnd);
+            div.addEventListener('click', () => openDetailModal(ticket));
+
+            return div;
+        }
+
+        // Format date
+        function formatDate(dateStr) {
+            const date = new Date(dateStr);
+            const now = new Date();
+            const diff = now - date;
+            const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+
+            if (days === 0) return '今天';
+            if (days === 1) return '昨天';
+            if (days < 7) return `${days}天前`;
+            return date.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' });
+        }
+
+        // Drag handlers
+        function handleDragStart(e, ticket) {
+            draggedTicket = ticket;
+            e.target.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+        }
+
+        function handleDragEnd(e) {
+            e.target.classList.remove('dragging');
+            draggedTicket = null;
+            document.querySelectorAll('.kanban-column').forEach(col => {
+                col.classList.remove('drag-over');
+            });
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            e.currentTarget.classList.add('drag-over');
+        }
+
+        function handleDragLeave(e) {
+            e.currentTarget.classList.remove('drag-over');
+        }
+
+        function handleDrop(e, newStatus) {
+            e.preventDefault();
+            e.currentTarget.classList.remove('drag-over');
+
+            if (draggedTicket && draggedTicket.status !== newStatus) {
+                const ticket = tickets.find(t => t.id === draggedTicket.id);
+                if (ticket) {
+                    const oldStatus = ticket.status;
+                    ticket.status = newStatus;
+                    ticket.updatedAt = new Date().toLocaleString('zh-CN', {
+                        year: 'numeric', month: '2-digit', day: '2-digit',
+                        hour: '2-digit', minute: '2-digit'
+                    }).replace(/\//g, '-');
+
+                    renderBoard();
+                    showToast(`工单已移动到"${statusConfig[newStatus].label}"`, 'success');
+                }
+            }
+        }
+
+        // Open detail modal
+        function openDetailModal(ticket) {
+            currentTicket = ticket;
+
+            document.getElementById('modalTicketId').textContent = ticket.id;
+            document.getElementById('modalTitle').textContent = ticket.title;
+            document.getElementById('modalDescription').textContent = ticket.description || '暂无描述';
+            document.getElementById('modalAssignee').textContent = ticket.assignee;
+            document.getElementById('modalReporter').textContent = ticket.reporter;
+            document.getElementById('modalCreatedAt').textContent = ticket.createdAt;
+            document.getElementById('modalUpdatedAt').textContent = ticket.updatedAt;
+
+            // Priority
+            const priorityEl = document.getElementById('modalPriority');
+            priorityEl.className = `px-3 py-1 rounded-full text-xs font-medium ${priorityConfig[ticket.priority].class}`;
+            priorityEl.textContent = priorityConfig[ticket.priority].label;
+
+            // Type
+            const typeEl = document.getElementById('modalType');
+            typeEl.className = `px-3 py-1 rounded-full text-xs font-medium ${typeConfig[ticket.type].class}`;
+            typeEl.textContent = typeConfig[ticket.type].label;
+
+            // Status
+            const statusEl = document.getElementById('modalStatus');
+            statusEl.className = `px-2 py-1 rounded-full text-xs font-medium ${statusConfig[ticket.status].class}`;
+            statusEl.textContent = statusConfig[ticket.status].label;
+
+            // Avatars
+            const assigneeAvatar = document.getElementById('modalAssigneeAvatar');
+            assigneeAvatar.className = `avatar ${avatarColors[ticket.assignee] || 'bg-slate-500'}`;
+            assigneeAvatar.textContent = getInitials(ticket.assignee);
+
+            const reporterAvatar = document.getElementById('modalReporterAvatar');
+            reporterAvatar.className = `avatar ${avatarColors[ticket.reporter] || 'bg-slate-500'}`;
+            reporterAvatar.textContent = getInitials(ticket.reporter);
+
+            // Comments
+            renderComments(ticket);
+
+            // Action buttons
+            renderActionButtons(ticket);
+
+            document.getElementById('detailModal').classList.remove('hidden');
+        }
+
+        // Render comments
+        function renderComments(ticket) {
+            const container = document.getElementById('modalComments');
+            container.innerHTML = '';
+
+            if (ticket.comments.length === 0) {
+                container.innerHTML = '<p class="text-slate-400 text-sm">暂无评论</p>';
+                return;
+            }
+
+            ticket.comments.forEach(comment => {
+                const div = document.createElement('div');
+                div.className = 'flex gap-3 p-3 bg-slate-50 rounded-lg';
+                div.innerHTML = `
+                    <div class="avatar ${avatarColors[comment.author] || 'bg-slate-500'} flex-shrink-0">
+                        ${getInitials(comment.author)}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="font-medium text-slate-700">${comment.author}</span>
+                            <span class="text-xs text-slate-400">${comment.time}</span>
+                        </div>
+                        <p class="text-slate-600 text-sm">${comment.content}</p>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        // Render action buttons
+        function renderActionButtons(ticket) {
+            const container = document.getElementById('modalActions');
+            container.innerHTML = '';
+
+            const transitions = {
+                todo: [{ status: 'in-progress', label: '开始处理', icon: 'fa-play' }],
+                'in-progress': [
+                    { status: 'todo', label: '退回', icon: 'fa-rotate-left' },
+                    { status: 'review', label: '提交验证', icon: 'fa-check' }
+                ],
+                review: [
+                    { status: 'in-progress', label: '退回处理', icon: 'fa-rotate-left' },
+                    { status: 'done', label: '完成', icon: 'fa-check-double' }
+                ],
+                done: [{ status: 'review', label: '重新验证', icon: 'fa-rotate-left' }]
+            };
+
+            transitions[ticket.status].forEach(transition => {
+                const btn = document.createElement('button');
+                btn.className = 'px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors flex items-center gap-2';
+                btn.innerHTML = `<i class="fas ${transition.icon}"></i>${transition.label}`;
+                btn.onclick = () => {
+                    ticket.status = transition.status;
+                    ticket.updatedAt = new Date().toLocaleString('zh-CN', {
+                        year: 'numeric', month: '2-digit', day: '2-digit',
+                        hour: '2-digit', minute: '2-digit'
+                    }).replace(/\//g, '-');
+                    renderBoard();
+                    openDetailModal(ticket);
+                    showToast(`工单状态已更新为"${statusConfig[transition.status].label}"`, 'success');
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        // Close detail modal
+        function closeDetailModal() {
+            document.getElementById('detailModal').classList.add('hidden');
+            currentTicket = null;
+        }
+
+        // Add comment
+        function addComment() {
+            const input = document.getElementById('commentInput');
+            const content = input.value.trim();
+
+            if (!content || !currentTicket) return;
+
+            currentTicket.comments.push({
+                author: '我',
+                content: content,
+                time: new Date().toLocaleString('zh-CN', {
+                    year: 'numeric', month: '2-digit', day: '2-digit',
+                    hour: '2-digit', minute: '2-digit'
+                }).replace(/\//g, '-')
+            });
+
+            input.value = '';
+            renderComments(currentTicket);
+            renderBoard();
+            showToast('评论已添加', 'success');
+        }
+
+        // Open create modal
+        function openCreateModal(defaultStatus = 'todo') {
+            document.getElementById('createModalTitle').textContent = '新建工单';
+            document.getElementById('ticketForm').reset();
+            document.getElementById('editTicketId').value = '';
+            document.getElementById('createModal').classList.remove('hidden');
+        }
+
+        // Close create modal
+        function closeCreateModal() {
+            document.getElementById('createModal').classList.add('hidden');
+        }
+
+        // Edit current ticket
+        function editCurrentTicket() {
+            if (!currentTicket) return;
+
+            document.getElementById('createModalTitle').textContent = '编辑工单';
+            document.getElementById('editTicketId').value = currentTicket.id;
+            document.getElementById('formTitle').value = currentTicket.title;
+            document.getElementById('formType').value = currentTicket.type;
+            document.getElementById('formPriority').value = currentTicket.priority;
+            document.getElementById('formAssignee').value = currentTicket.assignee;
+            document.getElementById('formDescription').value = currentTicket.description;
+
+            closeDetailModal();
+            document.getElementById('createModal').classList.remove('hidden');
+        }
+
+        // Save ticket
+        function saveTicket(e) {
+            e.preventDefault();
+
+            const editId = document.getElementById('editTicketId').value;
+            const title = document.getElementById('formTitle').value;
+            const type = document.getElementById('formType').value;
+            const priority = document.getElementById('formPriority').value;
+            const assignee = document.getElementById('formAssignee').value;
+            const description = document.getElementById('formDescription').value;
+
+            const now = new Date().toLocaleString('zh-CN', {
+                year: 'numeric', month: '2-digit', day: '2-digit',
+                hour: '2-digit', minute: '2-digit'
+            }).replace(/\//g, '-');
+
+            if (editId) {
+                // Update existing ticket
+                const ticket = tickets.find(t => t.id === editId);
+                if (ticket) {
+                    ticket.title = title;
+                    ticket.type = type;
+                    ticket.priority = priority;
+                    ticket.assignee = assignee;
+                    ticket.description = description;
+                    ticket.updatedAt = now;
+                    showToast('工单已更新', 'success');
+                }
+            } else {
+                // Create new ticket
+                const newTicket = {
+                    id: `TICKET-${String(nextId).padStart(3, '0')}`,
+                    title,
+                    status: 'todo',
+                    type,
+                    priority,
+                    assignee,
+                    reporter: '我',
+                    description,
+                    createdAt: now,
+                    updatedAt: now,
+                    comments: []
+                };
+                tickets.push(newTicket);
+                nextId++;
+                showToast('工单已创建', 'success');
+            }
+
+            renderBoard();
+            closeCreateModal();
+        }
+
+        // Delete current ticket
+        function deleteCurrentTicket() {
+            if (!currentTicket) return;
+
+            if (confirm(`确定要删除工单 ${currentTicket.id} 吗？`)) {
+                tickets = tickets.filter(t => t.id !== currentTicket.id);
+                renderBoard();
+                closeDetailModal();
+                showToast('工单已删除', 'success');
+            }
+        }
+
+        // Show toast
+        function showToast(message, type = 'success') {
+            const toast = document.createElement('div');
+            toast.className = `toast toast-${type}`;
+            toast.innerHTML = `<i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-circle'}"></i> ${message}`;
+            document.body.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateX(100%)';
+                toast.style.transition = 'all 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // Close modals on escape
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeDetailModal();
+                closeCreateModal();
+            }
+        });
+    </script>
+</body>
+</html>

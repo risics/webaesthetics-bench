@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>商品销售管理 - 销售排名仪表盘</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://cdn.bootcdn.net/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --primary: #1a1a2e;
+            --secondary: #16213e;
+            --accent: #e94560;
+            --accent-light: #ff6b6b;
+            --success: #00d9a5;
+            --warning: #ffc107;
+            --bg: #0f0f23;
+            --card-bg: #1a1a2e;
+            --text-primary: #ffffff;
+            --text-secondary: #a0a0b0;
+            --border: rgba(255,255,255,0.08);
+        }
+
+        body {
+            font-family: 'Noto Sans SC', sans-serif;
+            background: var(--bg);
+            color: var(--text-primary);
+            min-height: 100vh;
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1440px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+
+        /* Header */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+            padding-bottom: 24px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .header h1 {
+            font-size: 28px;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent), var(--accent-light));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .header-time {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        /* Filter Bar */
+        .filter-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            padding: 20px;
+            background: var(--card-bg);
+            border-radius: 12px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.3);
+        }
+
+        .filter-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .filter-group label {
+            font-size: 12px;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        .filter-group select,
+        .filter-group input {
+            padding: 10px 14px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--secondary);
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 14px;
+            min-width: 160px;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        .filter-group select:focus,
+        .filter-group input:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(233,69,96,0.2);
+        }
+
+        .filter-group input[type="text"] {
+            min-width: 240px;
+        }
+
+        .search-wrapper {
+            position: relative;
+        }
+
+        .search-wrapper::before {
+            content: "🔍";
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 14px;
+            pointer-events: none;
+        }
+
+        .search-wrapper input {
+            padding-left: 36px;
+        }
+
+        .filter-buttons {
+            display: flex;
+            align-items: flex-end;
+            gap: 12px;
+            margin-left: auto;
+        }
+
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-secondary {
+            background: var(--secondary);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255,255,255,0.1);
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent), var(--accent-light));
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 16px rgba(233,69,96,0.4);
+        }
+
+        /* Summary Cards */
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 24px;
+            margin-bottom: 24px;
+        }
+
+        .summary-card {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.3);
+            transition: transform 0.3s, box-shadow 0.3s;
+        }
+
+        .summary-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+        }
+
+        .summary-card .label {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+        }
+
+        .summary-card .value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 32px;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .summary-card .change {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 8px;
+            font-size: 13px;
+        }
+
+        .change.positive {
+            color: var(--success);
+        }
+
+        .change.negative {
+            color: var(--accent);
+        }
+
+        /* Chart Section */
+        .chart-section {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.3);
+        }
+
+        .section-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .section-title::before {
+            content: "";
+            width: 4px;
+            height: 20px;
+            background: linear-gradient(180deg, var(--accent), var(--accent-light));
+            border-radius: 2px;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 400px;
+        }
+
+        /* Table Section */
+        .table-section {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.3);
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 900px;
+        }
+
+        thead {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        th {
+            background: var(--secondary);
+            padding: 14px 16px;
+            text-align: left;
+            font-weight: 600;
+            font-size: 13px;
+            color: var(--text-secondary);
+            border-bottom: 2px solid var(--border);
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+            transition: background 0.2s;
+        }
+
+        th:hover {
+            background: rgba(255,255,255,0.1);
+        }
+
+        th.sorted {
+            color: var(--accent);
+        }
+
+        th .sort-icon {
+            margin-left: 6px;
+            font-size: 11px;
+            opacity: 0.6;
+        }
+
+        th.sorted .sort-icon {
+            opacity: 1;
+        }
+
+        td {
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--border);
+            font-size: 14px;
+        }
+
+        tr:hover td {
+            background: rgba(255,255,255,0.03);
+        }
+
+        td.number {
+            font-family: 'JetBrains Mono', monospace;
+            text-align: right;
+        }
+
+        .rank-cell {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .rank-badge {
+            width: 28px;
+            height: 28px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 12px;
+        }
+
+        .rank-1 { background: linear-gradient(135deg, #ffd700, #ffb700); color: #000; }
+        .rank-2 { background: linear-gradient(135deg, #c0c0c0, #a8a8a8); color: #000; }
+        .rank-3 { background: linear-gradient(135deg, #cd7f32, #b5651d); color: #fff; }
+        .rank-default { background: var(--secondary); color: var(--text-secondary); }
+
+        .category-tag {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            background: rgba(233,69,96,0.15);
+            color: var(--accent-light);
+        }
+
+        /* Pagination */
+        .pagination {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 1px solid var(--border);
+        }
+
+        .pagination-info {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .pagination-controls {
+            display: flex;
+            gap: 8px;
+        }
+
+        .page-btn {
+            width: 36px;
+            height: 36px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--secondary);
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .page-btn:hover:not(:disabled) {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        .page-btn.active {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: white;
+        }
+
+        .page-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        /* Export Section */
+        .export-section {
+            display: flex;
+            justify-content: center;
+            gap: 16px;
+            padding: 24px;
+        }
+
+        .btn-export {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+
+        .btn-export:hover {
+            transform: translateY(-2px);
+        }
+
+        /* Responsive */
+        @media (max-width: 1024px) {
+            .filter-buttons {
+                margin-left: 0;
+                width: 100%;
+                justify-content: flex-end;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 16px;
+            }
+
+            .header {
+                flex-direction: column;
+                gap: 12px;
+                text-align: center;
+            }
+
+            .filter-bar {
+                flex-direction: column;
+            }
+
+            .filter-group select,
+            .filter-group input {
+                width: 100%;
+            }
+
+            .filter-buttons {
+                flex-direction: column;
+            }
+
+            .summary-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .chart-container {
+                height: 300px;
+            }
+
+            .export-section {
+                flex-direction: column;
+            }
+        }
+
+        /* Animations */
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .animate-in {
+            animation: fadeInUp 0.5s ease-out forwards;
+        }
+
+        @keyframes countUp {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header animate-in">
+            <h1>📊 商品销售排名仪表盘</h1>
+            <div class="header-time" id="currentTime">2024-01-15 14:30:00</div>
+        </header>
+
+        <!-- Filter Bar -->
+        <div class="filter-bar animate-in" style="animation-delay: 0.1s;">
+            <div class="filter-group">
+                <label>时间范围</label>
+                <select id="timeRange">
+                    <option value="month">本月</option>
+                    <option value="quarter">本季</option>
+                    <option value="year">本年</option>
+                    <option value="custom">自定义</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label>商品品类</label>
+                <select id="categoryFilter">
+                    <option value="">全部门类</option>
+                    <option value="电子产品">电子产品</option>
+                    <option value="服装">服装</option>
+                    <option value="食品">食品</option>
+                    <option value="家居">家居</option>
+                    <option value="运动">运动</option>
+                    <option value="美妆">美妆</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label>销售地区</label>
+                <select id="regionFilter">
+                    <option value="">全部地区</option>
+                    <option value="华北">华北</option>
+                    <option value="华东">华东</option>
+                    <option value="华南">华南</option>
+                    <option value="华中">华中</option>
+                    <option value="西南">西南</option>
+                    <option value="西北">西北</option>
+                    <option value="东北">东北</option>
+                </select>
+            </div>
+            <div class="filter-group search-wrapper">
+                <label>关键词搜索</label>
+                <input type="text" id="searchInput" placeholder="搜索商品名称...">
+            </div>
+            <div class="filter-buttons">
+                <button class="btn btn-secondary" id="resetBtn">重置</button>
+                <button class="btn btn-primary" id="applyBtn">应用筛选</button>
+            </div>
+        </div>
+
+        <!-- Summary Cards -->
+        <div class="summary-grid">
+            <div class="summary-card animate-in" style="animation-delay: 0.15s;">
+                <div class="label">总销售额</div>
+                <div class="value" id="totalSales">¥0</div>
+                <div class="change positive" id="salesChange">
+                    <span>↑</span> <span>+12.5%</span> 较上期
+                </div>
+            </div>
+            <div class="summary-card animate-in" style="animation-delay: 0.2s;">
+                <div class="label">总订单数</div>
+                <div class="value" id="totalOrders">0</div>
+                <div class="change positive" id="ordersChange">
+                    <span>↑</span> <span>+8.3%</span> 较上期
+                </div>
+            </div>
+            <div class="summary-card animate-in" style="animation-delay: 0.25s;">
+                <div class="label">平均客单价</div>
+                <div class="value" id="avgPrice">¥0</div>
+                <div class="change negative" id="avgChange">
+                    <span>↓</span> <span>-2.1%</span> 较上期
+                </div>
+            </div>
+        </div>
+
+        <!-- Top 15 Chart -->
+        <div class="chart-section animate-in" style="animation-delay: 0.3s;">
+            <h2 class="section-title">销售额 Top 15 商品</h2>
+            <div class="chart-container">
+                <canvas id="topChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Data Table -->
+        <div class="table-section animate-in" style="animation-delay: 0.35s;">
+            <h2 class="section-title">完整排名列表</h2>
+            <div class="table-wrapper">
+                <table id="dataTable">
+                    <thead>
+                        <tr>
+                            <th data-sort="rank">排名 <span class="sort-icon">⇅</span></th>
+                            <th data-sort="productName">商品名称 <span class="sort-icon">⇅</span></th>
+                            <th data-sort="category">品类 <span class="sort-icon">⇅</span></th>
+                            <th data-sort="region">地区 <span class="sort-icon">⇅</span></th>
+                            <th data-sort="salesCount">销量 <span class="sort-icon">⇅</span></th>
+                            <th data-sort="unitPrice">单价 <span class="sort-icon">⇅</span></th>
+                            <th data-sort="salesAmount" class="sorted">销售额 <span class="sort-icon">↓</span></th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody">
+                    </tbody>
+                </table>
+            </div>
+            <div class="pagination">
+                <div class="pagination-info" id="paginationInfo">显示 1-15 条，共 45 条</div>
+                <div class="pagination-controls" id="paginationControls">
+                </div>
+            </div>
+        </div>
+
+        <!-- Export Section -->
+        <div class="export-section animate-in" style="animation-delay: 0.4s;">
+            <button class="btn btn-primary btn-export" onclick="exportToExcel()">
+                📁 导出 Excel
+            </button>
+            <button class="btn btn-secondary btn-export" onclick="exportToCSV()">
+                📄 导出 CSV
+            </button>
+            <button class="btn btn-secondary btn-export" onclick="exportToPDF()">
+                📕 导出 PDF
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // Sample Data Generation
+        const categories = ['电子产品', '服装', '食品', '家居', '运动', '美妆'];
+        const regions = ['华北', '华东', '华南', '华中', '西南', '西北', '东北'];
+        const products = [
+            { name: 'iPhone 15 Pro Max', category: '电子产品', basePrice: 9999 },
+            { name: 'MacBook Pro 16"', category: '电子产品', basePrice: 19999 },
+            { name: 'AirPods Pro 2', category: '电子产品', basePrice: 1899 },
+            { name: 'Sony WH-1000XM5', category: '电子产品', basePrice: 2999 },
+            { name: 'iPad Air M2', category: '电子产品', basePrice: 4799 },
+            { name: '华为 Mate 60 Pro', category: '电子产品', basePrice: 6999 },
+            { name: '小米 14 Ultra', category: '电子产品', basePrice: 5999 },
+            { name: '三星 Galaxy S24 Ultra', category: '电子产品', basePrice: 9699 },
+            { name: '耐克 Air Max 270', category: '运动', basePrice: 1299 },
+            { name: '阿迪达斯 Ultraboost', category: '运动', basePrice: 1499 },
+            { name: '北面 1996 羽绒服', category: '服装', basePrice: 2899 },
+            { name: '加拿大鹅 Expedition', category: '服装', basePrice: 8900 },
+            { name: 'LV Neverfull', category: '服装', basePrice: 14400 },
+            { name: '雅诗兰黛小棕瓶', category: '美妆', basePrice: 899 },
+            { name: '兰蔻小黑瓶', category: '美妆', basePrice: 1080 },
+            { name: 'SK-II 神仙水', category: '美妆', basePrice: 1190 },
+            { name: '戴森 V15 吸尘器', category: '家居', basePrice: 5499 },
+            { name: '飞利浦空气炸锅', category: '家居', basePrice: 999 },
+            { name: '小米扫地机器人', category: '家居', basePrice: 2999 },
+            { name: '茅台飞天 53°', category: '食品', basePrice: 2999 },
+            { name: '五粮液普五', category: '食品', basePrice: 1399 },
+            { name: '农夫山泉婴儿水', category: '食品', basePrice: 48 },
+            { name: '元气森林气泡水', category: '食品', basePrice: 72 },
+            { name: '三顿半咖啡', category: '食品', basePrice: 169 },
+            { name: '小熊电器电饭煲', category: '家居', basePrice: 299 },
+            { name: '九阳破壁机', category: '家居', basePrice: 799 },
+            { name: 'Switch OLED', category: '电子产品', basePrice: 2599 },
+            { name: 'PlayStation 5', category: '电子产品', basePrice: 3899 },
+            { name: 'Xbox Series X', category: '电子产品', basePrice: 3899 },
+            { name: '博世洗碗机', category: '家居', basePrice: 6999 },
+            { name: '海尔冰箱', category: '家居', basePrice: 4999 },
+            { name: '西门子洗衣机', category: '家居', basePrice: 4599 },
+            { name: '古驰 GG 腰带', category: '服装', basePrice: 4500 },
+            { name: '博柏利风衣', category: '服装', basePrice: 17900 },
+            { name: '始祖鸟 Beta AR', category: '服装', basePrice: 6400 },
+            { name: '安踏 KT 系列', category: '运动', basePrice: 699 },
+            { name: '李宁驭帅', category: '运动', basePrice: 799 },
+            { name: '海蓝之谜精华', category: '美妆', basePrice: 2180 },
+            { name: '赫莲娜绿宝瓶', category: '美妆', basePrice: 1980 },
+            { name: '碧欧泉男士', category: '美妆', basePrice: 680 },
+            { name: '小龙坎火锅底料', category: '食品', basePrice: 89 },
+            { name: '海底捞自热锅', category: '食品', basePrice: 65 },
+            { name: '钟薛高雪糕', category: '食品', basePrice: 156 },
+            { name: '梦龙雪糕', category: '食品', basePrice: 84 },
+            { name: 'switch健身环', category: '运动', basePrice: 599 }
+        ];
+
+        let rawData = [];
+        let filteredData = [];
+        let currentPage = 1;
+        let pageSize = 15;
+        let sortColumn = 'salesAmount';
+        let sortDirection = 'desc';
+
+        // Initialize data
+        function generateData() {
+            rawData = [];
+            products.forEach((product, index) => {
+                const salesCount = Math.floor(Math.random() * 5000) + 500;
+                const priceVariation = 0.8 + Math.random() * 0.4;
+                const unitPrice = Math.round(product.basePrice * priceVariation);
+                const salesAmount = salesCount * unitPrice;
+                const region = regions[Math.floor(Math.random() * regions.length)];
+
+                rawData.push({
+                    id: index + 1,
+                    productName: product.name,
+                    category: product.category,
+                    region: region,
+                    salesCount: salesCount,
+                    unitPrice: unitPrice,
+                    salesAmount: salesAmount
+                });
+            });
+        }
+
+        // Filter data
+        function applyFilters() {
+            const category = document.getElementById('categoryFilter').value;
+            const region = document.getElementById('regionFilter').value;
+            const search = document.getElementById('searchInput').value.toLowerCase();
+
+            filteredData = rawData.filter(item => {
+                const matchCategory = !category || item.category === category;
+                const matchRegion = !region || item.region === region;
+                const matchSearch = !search || item.productName.toLowerCase().includes(search);
+                return matchCategory && matchRegion && matchSearch;
+            });
+
+            // Sort
+            filteredData.sort((a, b) => {
+                const aVal = a[sortColumn];
+                const bVal = b[sortColumn];
+                const modifier = sortDirection === 'asc' ? 1 : -1;
+                if (typeof aVal === 'string') {
+                    return aVal.localeCompare(bVal) * modifier;
+                }
+                return (aVal - bVal) * modifier;
+            });
+
+            currentPage = 1;
+            updateSummary();
+            renderChart();
+            renderTable();
+        }
+
+        // Update summary cards
+        function updateSummary() {
+            const totalSales = filteredData.reduce((sum, item) => sum + item.salesAmount, 0);
+            const totalOrders = filteredData.reduce((sum, item) => sum + item.salesCount, 0);
+            const avgPrice = totalOrders > 0 ? totalSales / totalOrders : 0;
+
+            document.getElementById('totalSales').textContent = '¥' + formatNumber(totalSales);
+            document.getElementById('totalOrders').textContent = formatNumber(totalOrders);
+            document.getElementById('avgPrice').textContent = '¥' + formatNumber(Math.round(avgPrice));
+        }
+
+        function formatNumber(num) {
+            if (num >= 100000000) {
+                return (num / 100000000).toFixed(2) + '亿';
+            } else if (num >= 10000) {
+                return (num / 10000).toFixed(2) + '万';
+            }
+            return num.toLocaleString();
+        }
+
+        // Chart
+        let chart;
+        function renderChart() {
+            const top15 = filteredData.slice(0, 15);
+            const ctx = document.getElementById('topChart').getContext('2d');
+
+            if (chart) {
+                chart.destroy();
+            }
+
+            const gradient = ctx.createLinearGradient(0, 0, 400, 0);
+            gradient.addColorStop(0, '#e94560');
+            gradient.addColorStop(1, '#ff6b6b');
+
+            chart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: top15.map(item => item.productName.length > 12 ? item.productName.substring(0, 12) + '...' : item.productName),
+                    datasets: [{
+                        label: '销售额',
+                        data: top15.map(item => item.salesAmount),
+                        backgroundColor: gradient,
+                        borderRadius: 6,
+                        borderSkipped: false,
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            backgroundColor: '#1a1a2e',
+                            titleColor: '#fff',
+                            bodyColor: '#a0a0b0',
+                            borderColor: 'rgba(255,255,255,0.1)',
+                            borderWidth: 1,
+                            padding: 12,
+                            callbacks: {
+                                label: function(context) {
+                                    const item = top15[context.dataIndex];
+                                    return [
+                                        '销售额: ¥' + item.salesAmount.toLocaleString(),
+                                        '销量: ' + item.salesCount.toLocaleString(),
+                                        '单价: ¥' + item.unitPrice.toLocaleString()
+                                    ];
+                                },
+                                title: function(context) {
+                                    return top15[context[0].dataIndex].productName;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: {
+                                color: 'rgba(255,255,255,0.05)',
+                                drawBorder: false
+                            },
+                            ticks: {
+                                color: '#a0a0b0',
+                                callback: function(value) {
+                                    if (value >= 100000000) return (value/100000000).toFixed(1) + '亿';
+                                    if (value >= 10000) return (value/10000).toFixed(0) + '万';
+                                    return value;
+                                }
+                            }
+                        },
+                        y: {
+                            grid: {
+                                display: false
+                            },
+                            ticks: {
+                                color: '#ffffff',
+                                font: {
+                                    size: 12
+                                }
+                            }
+                        }
+                    },
+                    animation: {
+                        duration: 800,
+                        easing: 'easeOutQuart'
+                    }
+                }
+            });
+        }
+
+        // Table rendering
+        function renderTable() {
+            const start = (currentPage - 1) * pageSize;
+            const end = start + pageSize;
+            const pageData = filteredData.slice(start, end);
+
+            const tbody = document.getElementById('tableBody');
+            tbody.innerHTML = pageData.map((item, index) => {
+                const rank = start + index + 1;
+                const rankClass = rank === 1 ? 'rank-1' : rank === 2 ? 'rank-2' : rank === 3 ? 'rank-3' : 'rank-default';
+
+                return `
+                    <tr>
+                        <td>
+                            <div class="rank-cell">
+                                <span class="rank-badge ${rankClass}">${rank}</span>
+                            </div>
+                        </td>
+                        <td>${item.productName}</td>
+                        <td><span class="category-tag">${item.category}</span></td>
+                        <td>${item.region}</td>
+                        <td class="number">${item.salesCount.toLocaleString()}</td>
+                        <td class="number">¥${item.unitPrice.toLocaleString()}</td>
+                        <td class="number" style="color: var(--accent-light); font-weight: 600;">
+                            ¥${item.salesAmount.toLocaleString()}
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            renderPagination();
+        }
+
+        // Pagination
+        function renderPagination() {
+            const totalPages = Math.ceil(filteredData.length / pageSize);
+            const start = (currentPage - 1) * pageSize + 1;
+            const end = Math.min(currentPage * pageSize, filteredData.length);
+
+            document.getElementById('paginationInfo').textContent =
+                `显示 ${start}-${end} 条，共 ${filteredData.length} 条`;
+
+            const controls = document.getElementById('paginationControls');
+            let html = '';
+
+            html += `<button class="page-btn" onclick="goToPage(${currentPage - 1})" ${currentPage === 1 ? 'disabled' : ''}>‹</button>`;
+
+            const maxVisible = 5;
+            let startPage = Math.max(1, currentPage - Math.floor(maxVisible / 2));
+            let endPage = Math.min(totalPages, startPage + maxVisible - 1);
+
+            if (endPage - startPage < maxVisible - 1) {
+                startPage = Math.max(1, endPage - maxVisible + 1);
+            }
+
+            if (startPage > 1) {
+                html += `<button class="page-btn" onclick="goToPage(1)">1</button>`;
+                if (startPage > 2) {
+                    html += `<span style="color: var(--text-secondary);">...</span>`;
+                }
+            }
+
+            for (let i = startPage; i <= endPage; i++) {
+                html += `<button class="page-btn ${i === currentPage ? 'active' : ''}" onclick="goToPage(${i})">${i}</button>`;
+            }
+
+            if (endPage < totalPages) {
+                if (endPage < totalPages - 1) {
+                    html += `<span style="color: var(--text-secondary);">...</span>`;
+                }
+                html += `<button class="page-btn" onclick="goToPage(${totalPages})">${totalPages}</button>`;
+            }
+
+            html += `<button class="page-btn" onclick="goToPage(${currentPage + 1})" ${currentPage === totalPages ? 'disabled' : ''}>›</button>`;
+
+            controls.innerHTML = html;
+        }
+
+        function goToPage(page) {
+            const totalPages = Math.ceil(filtered.length / pageSize) || 1;
+            currentPage = Math.max(1, Math.min(page, totalPages));
+            renderTable();
+            document.querySelector('.table-wrapper').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        // Sorting
+        document.querySelectorAll('th[data-sort]').forEach(th => {
+            th.addEventListener('click', () => {
+                const column = th.dataset.sort;
+
+                if (sortColumn === column) {
+                    sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+                } else {
+                    sortColumn = column;
+                    sortDirection = 'desc';
+                }
+
+                document.querySelectorAll('th').forEach(el => {
+                    el.classList.remove('sorted');
+                    el.querySelector('.sort-icon').textContent = '⇅';
+                });
+
+                th.classList.add('sorted');
+                th.querySelector('.sort-icon').textContent = sortDirection === 'asc' ? '↑' : '↓';
+
+                applyFilters();
+            });
+        });
+
+        // Export functions
+        function exportToExcel() {
+            const exportData = filteredData.map((item, index) => ({
+                '排名': index + 1,
+                '商品名称': item.productName,
+                '品类': item.category,
+                '地区': item.region,
+                '销量': item.salesCount,
+                '单价': item.unitPrice,
+                '销售额': item.salesAmount
+            }));
+
+            const ws = XLSX.utils.json_to_sheet(exportData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, '销售排名');
+
+            const colWidths = [
+                { wch: 8 }, { wch: 25 }, { wch: 10 }, { wch: 8 },
+                { wch: 12 }, { wch: 12 }, { wch: 15 }
+            ];
+            ws['!cols'] = colWidths;
+
+            XLSX.writeFile(wb, '销售排名_' + getDateString() + '.xlsx');
+        }
+
+        function exportToCSV() {
+            const headers = ['排名', '商品名称', '品类', '地区', '销量', '单价', '销售额'];
+            const rows = filteredData.map((item, index) => [
+                index + 1,
+                item.productName,
+                item.category,
+                item.region,
+                item.salesCount,
+                item.unitPrice,
+                item.salesAmount
+            ]);
+
+            const csvContent = [headers, ...rows]
+                .map(row => row.map(cell => `"${cell}"`).join(','))
+                .join('\n');
+
+            const BOM = '\uFEFF';
+            const blob = new Blob([BOM + csvContent], { type: 'text/csv;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = '销售排名_' + getDateString() + '.csv';
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function exportToPDF() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('l', 'mm', 'a4');
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(18);
+            doc.text('商品销售排名报告', 14, 20);
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(10);
+            doc.text('生成时间: ' + new Date().toLocaleString('zh-CN'), 14, 28);
+
+            doc.setFontSize(8);
+            doc.text('时间范围: ' + document.getElementById('timeRange').options[document.getElementById('timeRange').selectedIndex].text, 14, 34);
+            doc.text('品类: ' + (document.getElementById('categoryFilter').value || '全部'), 80, 34);
+            doc.text('地区: ' + (document.getElementById('regionFilter').value || '全部'), 140, 34);
+
+            // Table
+            const startX = 14;
+            const startY = 42;
+            const colWidths = [12, 50, 25, 20, 25, 25, 30];
+            const rowHeight = 8;
+
+            // Header
+            doc.setFillColor(26, 26, 46);
+            doc.rect(startX, startY, 287, rowHeight, 'F');
+
+            doc.setTextColor(255, 255, 255);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8);
+
+            const headers = ['排名', '商品名称', '品类', '地区', '销量', '单价', '销售额'];
+            let x = startX;
+            headers.forEach((header, i) => {
+                doc.text(header, x + 2, startY + 5.5);
+                x += colWidths[i];
+            });
+
+            // Data rows
+            doc.setFont('helvetica', 'normal');
+            doc.setTextColor(0, 0, 0);
+
+            const exportData = filteredData.slice(0, 30);
+            exportData.forEach((item, rowIndex) => {
+                const y = startY + rowHeight * (rowIndex + 1);
+
+                if (rowIndex % 2 === 0) {
+                    doc.setFillColor(245, 245, 245);
+                    doc.rect(startX, y, 287, rowHeight, 'F');
+                }
+
+                x = startX;
+                const rowData = [
+                    rowIndex + 1,
+                    item.productName.substring(0, 20),
+                    item.category,
+                    item.region,
+                    item.salesCount.toLocaleString(),
+                    '¥' + item.unitPrice.toLocaleString(),
+                    '¥' + item.salesAmount.toLocaleString()
+                ];
+
+                rowData.forEach((cell, i) => {
+                    doc.text(String(cell), x + 2, y + 5.5);
+                    x += colWidths[i];
+                });
+            });
+
+            // Footer
+            doc.setFontSize(8);
+            doc.setTextColor(128, 128, 128);
+            doc.text('共 ' + filteredData.length + ' 条记录', startX, 290);
+            doc.text('商品销售管理系统', 220, 290);
+
+            doc.save('销售排名_' + getDateString() + '.pdf');
+        }
+
+        function getDateString() {
+            const now = new Date();
+            return now.getFullYear() + '' +
+                   String(now.getMonth() + 1).padStart(2, '0') + '' +
+                   String(now.getDate()).padStart(2, '0');
+        }
+
+        // Event listeners
+        document.getElementById('applyBtn').addEventListener('click', applyFilters);
+
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            document.getElementById('timeRange').value = 'month';
+            document.getElementById('categoryFilter').value = '';
+            document.getElementById('regionFilter').value = '';
+            document.getElementById('searchInput').value = '';
+            applyFilters();
+        });
+
+        let searchTimeout;
+        document.getElementById('searchInput').addEventListener('input', () => {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(applyFilters, 300);
+        });
+
+        document.getElementById('categoryFilter').addEventListener('change', applyFilters);
+        document.getElementById('regionFilter').addEventListener('change', applyFilters);
+
+        // Update time
+        function updateTime() {
+            const now = new Date();
+            const timeStr = now.toLocaleString('zh-CN', {
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false
+            }).replace(/\//g, '-');
+            document.getElementById('currentTime').textContent = timeStr;
+        }
+
+        // Initialize
+        generateData();
+        applyFilters();
+        updateTime();
+        setInterval(updateTime, 1000);
+
+        // Fix pagination variable issue
+        Object.defineProperty(window, 'filtered', {
+            get: function() { return filteredData; }
+        });
+    </script>
+</body>
+</html>

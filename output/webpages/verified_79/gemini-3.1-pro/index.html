@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>管道拼图 - Pipeline Puzzle</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --rot-speed: 0.3s;
+            --flow-fade: 0.2s;
+        }
+
+        /* SVG基础样式 */
+        .pipe-bg {
+            stroke: #334155;
+            stroke-width: 26;
+            stroke-linecap: butt;
+            fill: none;
+        }
+
+        /* 水流特效 */
+        .pipe-water {
+            stroke: #38bdf8;
+            stroke-width: 14;
+            stroke-linecap: butt;
+            fill: none;
+            filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.9));
+        }
+
+        /* 动画控制 */
+        .water-layer {
+            opacity: 0;
+            transition: opacity var(--flow-fade) ease-in-out;
+        }
+
+        /* 瓷砖容器 */
+        .tile-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            /* 阻止移动端长按选中等默认行为 */
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        /* 瓷砖旋转动画：带一点弹性的贝塞尔曲线 */
+        .tile {
+            width: 100%;
+            height: 100%;
+            transition: transform var(--rot-speed) cubic-bezier(0.34, 1.56, 0.64, 1);
+            cursor: pointer;
+        }
+
+        /* 胜利时的发光特效 */
+        .win-pulse {
+            animation: winGlow 1s ease-in-out infinite alternate;
+        }
+        @keyframes winGlow {
+            from { box-shadow: 0 0 10px rgba(56, 189, 248, 0.2); border-color: #1e293b; }
+            to { box-shadow: 0 0 30px rgba(56, 189, 248, 0.8); border-color: #38bdf8; }
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center py-6 sm:py-10 font-sans overflow-x-hidden selection:bg-sky-500/30">
+
+    <!-- 全局提示框 (Toast) -->
+    <div id="toast" class="fixed top-6 left-1/2 -translate-x-1/2 bg-sky-600 text-white px-6 py-3 rounded-full font-bold shadow-lg shadow-sky-600/30 opacity-0 pointer-events-none transition-opacity duration-300 z-50 transform scale-95">
+        提示信息
+    </div>
+
+    <header class="w-full max-w-lg px-4 mb-6 text-center">
+        <h1 class="text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-indigo-500 tracking-tight mb-4 select-none">
+            管道拼图
+        </h1>
+        
+        <div class="flex flex-col gap-3 bg-slate-900 p-4 rounded-2xl shadow-xl border border-slate-800">
+            <div class="flex justify-between items-center w-full">
+                <div id="score-container" class="text-lg font-bold text-slate-300 transition-colors duration-300">
+                    已连接: <span id="score" class="text-sky-400 text-2xl font-black">0</span> / 81
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="toggleSpeed()" id="speed-btn" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 active:bg-slate-600 rounded-lg text-xs sm:text-sm font-semibold text-slate-300 transition-colors shadow-sm">
+                        <span id="speed-btn-text">速度: 正常</span>
+                    </button>
+                    <button onclick="shareScore()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 rounded-lg text-xs sm:text-sm font-semibold text-white transition-colors shadow-sm shadow-indigo-500/20">
+                        分享
+                    </button>
+                    <button onclick="initGame()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 active:bg-sky-700 rounded-lg text-xs sm:text-sm font-semibold text-white transition-colors shadow-sm shadow-sky-500/20">
+                        重新开始
+                    </button>
+                </div>
+            </div>
+            <!-- 进度条 -->
+            <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden shadow-inner">
+                <div id="progress-bar" class="h-full bg-gradient-to-r from-sky-500 to-indigo-500 transition-all duration-500 w-0 relative">
+                    <div class="absolute inset-0 bg-white/20 w-full h-full" style="animation: pulse 2s infinite;"></div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="w-full max-w-lg px-4 flex-1 flex flex-col justify-start sm:justify-center">
+        <!-- 游戏棋盘 -->
+        <div id="board" class="grid grid-cols-9 w-full aspect-square bg-slate-900 border-4 border-slate-800 rounded-xl overflow-hidden shadow-2xl shadow-sky-900/10 gap-0 transition-all duration-500 relative">
+            <!-- 瓷砖将通过 JS 动态注入在这里 -->
+        </div>
+    </main>
+    
+    <footer class="mt-8 text-slate-500 text-sm text-center px-6 pb-6">
+        <p>💡 点击管道旋转。将水流从中心连接到所有管道！</p>
+    </footer>
+
+    <!-- SVG 定义区，被用作模板复用 -->
+    <svg width="0" height="0" class="hidden absolute pointer-events-none">
+        <defs>
+            <!-- 管道背景（底色） -->
+            <g id="bg-straight">
+                <path d="M 50 0 L 50 100" class="pipe-bg" />
+            </g>
+            <g id="bg-corner">
+                <path d="M 50 0 L 50 50 L 100 50" class="pipe-bg" stroke-linejoin="round" />
+            </g>
+            <g id="bg-t">
+                <path d="M 50 0 L 50 100 M 50 50 L 100 50" class="pipe-bg" />
+            </g>
+            <g id="bg-cross">
+                <path d="M 50 0 L 50 100 M 0 50 L 100 50" class="pipe-bg" />
+            </g>
+            <g id="bg-source">
+                <path d="M 50 0 L 50 100 M 0 50 L 100 50" class="pipe-bg" />
+                <circle cx="50" cy="50" r="22" fill="#1e293b" stroke="#334155" stroke-width="8" />
+            </g>
+
+            <!-- 水流路径（点亮特效） -->
+            <g id="water-straight">
+                <path d="M 50 0 L 50 100" class="pipe-water" />
+            </g>
+            <g id="water-corner">
+                <path d="M 50 0 L 50 50 L 100 50" class="pipe-water" stroke-linejoin="round" />
+            </g>
+            <g id="water-t">
+                <path d="M 50 0 L 50 100 M 50 50 L 100 50" class="pipe-water" />
+            </g>
+            <g id="water-cross">
+                <path d="M 50 0 L 50 100 M 0 50 L 100 50" class="pipe-water" />
+            </g>
+            <g id="water-source">
+                <path d="M 50 0 L 50 100 M 0 50 L 100 50" class="pipe-water" />
+                <!-- 脉冲中心点 -->
+                <circle cx="50" cy="50" r="14" fill="#38bdf8" class="animate-pulse shadow-[0_0_15px_#38bdf8]" />
+            </g>
+        </defs>
+    </svg>
+
+    <script>
+        // 游戏配置常量
+        const BOARD_SIZE = 9;
+        const TOTAL_TILES = BOARD_SIZE * BOARD_SIZE;
+        
+        // 四个方向 [上, 右, 下, 左]
+        const DIRS = [
+            { dx: 0, dy: -1, opp: 2 }, // 0: 上
+            { dx: 1, dy: 0, opp: 3 },  // 1: 右
+            { dx: 0, dy: 1, opp: 0 },  // 2: 下
+            { dx: -1, dy: 0, opp: 1 }  // 3: 左
+        ];
+
+        // 管道的基准开口朝向 [上, 右, 下, 左]
+        const TILE_TYPES = [
+            [true, false, true, false], // 0: 直管 (直行)
+            [true, true, false, false], // 1: 弯管 (L形)
+            [true, true, true, false],  // 2: T形管
+            [true, true, true, true],   // 3: 十字管
+            [true, true, true, true]    // 4: 源头管 (中心)
+        ];
+
+        // 对应 SVG defs 的 ID
+        const SVG_IDS = ['straight', 'corner', 't', 'cross', 'source'];
+
+        // 游戏状态
+        let grid = [];
+        let currentScore = 0;
+        let isGameWon = false;
+
+        // 速度配置
+        let speedState = 0; // 0=正常, 1=快, 2=瞬间
+        const SPEEDS = [
+            { label: '速度: 正常', rot: '0.3s', delay: 0.04, fade: '0.2s' },
+            { label: '速度: 极速', rot: '0.1s', delay: 0.01, fade: '0.1s' },
+            { label: '速度: 瞬间', rot: '0s',   delay: 0,    fade: '0s' }
+        ];
+
+        // 瓷砖类定义
+        class Tile {
+            constructor(x, y, type) {
+                this.x = x;
+                this.y = y;
+                this.type = type;
+                this.isSource = (type === 4);
+                
+                // 初始随机旋转 (0, 90, 180, 270)，源头不旋转
+                this.angle = this.isSource ? 0 : Math.floor(Math.random() * 4) * 90;
+
+                // 创建 DOM
+                this.el = document.createElement('div');
+                this.el.className = 'tile-wrapper';
+                this.el.innerHTML = `
+                    <div class="tile" style="transform: rotate(${this.angle}deg)">
+                        <svg viewBox="0 0 100 100" class="absolute inset-0 w-full h-full">
+                            <use href="#bg-${SVG_IDS[this.type]}" />
+                            <use href="#water-${SVG_IDS[this.type]}" class="water-layer" style="opacity: 0;" />
+                        </svg>
+                    </div>
+                `;
+                
+                this.tileEl = this.el.querySelector('.tile');
+                this.waterEl = this.el.querySelector('.water-layer');
+
+                // 点击事件：旋转自身并更新水流
+                if (!this.isSource) {
+                    this.el.addEventListener('click', () => {
+                        if(isGameWon) return; // 胜利后锁定
+                        this.angle += 90;
+                        this.tileEl.style.transform = `rotate(${this.angle}deg)`;
+                        updateFlow();
+                    });
+                }
+            }
+
+            // 获取当前旋转状态下的开口情况
+            getOpenings() {
+                let base = TILE_TYPES[this.type];
+                let logicalRot = (Math.floor(this.angle / 90)) % 4;
+                let rotated = [];
+                for (let i = 0; i < 4; i++) {
+                    rotated[i] = base[(i - logicalRot + 4) % 4];
+                }
+                return rotated;
+            }
+        }
+
+        // 核心算法：生成必解的棋盘 (使用随机化生成树)
+        function generateSolvableBoard() {
+            let ports = Array(BOARD_SIZE).fill(0).map(() => Array(BOARD_SIZE).fill(0).map(() => [false, false, false, false]));
+            let visited = Array(BOARD_SIZE).fill(0).map(() => Array(BOARD_SIZE).fill(false));
+            
+            const cx = Math.floor(BOARD_SIZE / 2);
+            const cy = Math.floor(BOARD_SIZE / 2);
+
+            // 深度优先搜索生成连通图
+            let stack = [[cx, cy]];
+            visited[cy][cx] = true;
+
+            while (stack.length > 0) {
+                let [x, y] = stack[stack.length - 1];
+                
+                // 找出未访问的合法邻居
+                let unvisitedDirs = DIRS.map((d, idx) => ({ ...d, idx }))
+                    .filter(d => {
+                        let nx = x + d.dx, ny = y + d.dy;
+                        return nx >= 0 && nx < BOARD_SIZE && ny >= 0 && ny < BOARD_SIZE && !visited[ny][nx];
+                    });
+
+                if (unvisitedDirs.length > 0) {
+                    // 随机选择一个未访问方向
+                    let next = unvisitedDirs[Math.floor(Math.random() * unvisitedDirs.length)];
+                    let nx = x + next.dx, ny = y + next.dy;
+                    
+                    // 打通双向连接
+                    ports[y][x][next.idx] = true;
+                    ports[ny][nx][next.opp] = true;
+                    
+                    visited[ny][nx] = true;
+                    stack.push([nx, ny]);
+                } else {
+                    stack.pop(); // 回溯
+                }
+            }
+
+            // 添加额外的随机环路，增加解谜复杂度 (密度约为 30%)
+            const extraLoops = Math.floor(TOTAL_TILES * 0.3);
+            for (let i = 0; i < extraLoops; i++) {
+                let x = Math.floor(Math.random() * BOARD_SIZE);
+                let y = Math.floor(Math.random() * BOARD_SIZE);
+                let dIdx = Math.floor(Math.random() * 4);
+                let d = DIRS[dIdx];
+                let nx = x + d.dx, ny = y + d.dy;
+                
+                if (nx >= 0 && nx < BOARD_SIZE && ny >= 0 && ny < BOARD_SIZE) {
+                    ports[y][x][dIdx] = true;
+                    ports[ny][nx][d.opp] = true;
+                }
+            }
+
+            return { ports, cx, cy };
+        }
+
+        // 初始化游戏
+        function initGame() {
+            const boardDOM = document.getElementById('board');
+            boardDOM.innerHTML = '';
+            boardDOM.classList.remove('win-pulse');
+            document.getElementById('score').classList.remove('text-green-400', 'animate-pulse');
+            isGameWon = false;
+            grid = [];
+
+            // 1. 生成可解图结构
+            const { ports, cx, cy } = generateSolvableBoard();
+
+            // 2. 根据生成的端口分配具体的管道类型
+            for (let y = 0; y < BOARD_SIZE; y++) {
+                let row = [];
+                for (let x = 0; x < BOARD_SIZE; x++) {
+                    let req = ports[y][x];
+                    let count = req.filter(Boolean).length;
+                    let type = 0;
+
+                    if (x === cx && y === cy) {
+                        type = 4; // 源头
+                    } else if (count === 4) {
+                        type = 3; // 十字
+                    } else if (count === 3) {
+                        type = 2; // T形
+                    } else if (count === 2) {
+                        // 如果对向连通则为直管，否则为弯管
+                        if ((req[0] && req[2]) || (req[1] && req[3])) type = 0;
+                        else type = 1;
+                    } else {
+                        // 1端口（死胡同）或0端口，随机分配直管或弯管增加迷惑性
+                        type = Math.random() > 0.5 ? 0 : 1;
+                    }
+
+                    let tile = new Tile(x, y, type);
+                    row.push(tile);
+                    boardDOM.appendChild(tile.el);
+                }
+                grid.push(row);
+            }
+
+            // 应用当前速度设置并计算初次水流
+            applySpeed();
+            updateFlow();
+        }
+
+        // 计算水流链式传播并更新 UI
+        function updateFlow() {
+            let flowMap = new Map(); // 记录每个瓷砖和它距离源头的距离
+            let queue = [];
+            
+            const cx = Math.floor(BOARD_SIZE / 2);
+            const cy = Math.floor(BOARD_SIZE / 2);
+            let sourceTile = grid[cy][cx];
+
+            // 广度优先搜索 (BFS) 计算连通性
+            queue.push({ tile: sourceTile, dist: 0 });
+            flowMap.set(sourceTile, 0);
+
+            let head = 0;
+            while (head < queue.length) {
+                let curr = queue[head++];
+                let t = curr.tile;
+                let open = t.getOpenings();
+
+                DIRS.forEach((d, i) => {
+                    if (open[i]) {
+                        let nx = t.x + d.dx, ny = t.y + d.dy;
+                        if (nx >= 0 && nx < BOARD_SIZE && ny >= 0 && ny < BOARD_SIZE) {
+                            let neighborTile = grid[ny][nx];
+                            let neighborOpen = neighborTile.getOpenings();
+                            
+                            // 检查邻居相对方向是否有开口对接
+                            if (neighborOpen[d.opp]) {
+                                if (!flowMap.has(neighborTile)) {
+                                    flowMap.set(neighborTile, curr.dist + 1);
+                                    queue.push({ tile: neighborTile, dist: curr.dist + 1 });
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            // 获取当前的延迟乘数
+            const delayFactor = SPEEDS[speedState].delay;
+
+            // 渲染 DOM 水流特效
+            grid.forEach(row => row.forEach(t => {
+                if (flowMap.has(t)) {
+                    let dist = flowMap.get(t);
+                    t.waterEl.style.transitionDelay = `${dist * delayFactor}s`;
+                    t.waterEl.style.opacity = '1';
+                } else {
+                    t.waterEl.style.transitionDelay = '0s';
+                    t.waterEl.style.opacity = '0';
+                }
+            }));
+
+            // 更新分数
+            currentScore = flowMap.size;
+            document.getElementById('score').innerText = currentScore;
+            
+            // 进度条百分比
+            const percent = (currentScore / TOTAL_TILES) * 100;
+            document.getElementById('progress-bar').style.width = `${percent}%`;
+
+            // 判断胜利
+            if (currentScore === TOTAL_TILES && !isGameWon) {
+                isGameWon = true;
+                setTimeout(handleWin, (Math.max(...flowMap.values()) * delayFactor * 1000) + 200);
+            }
+        }
+
+        // 切换动画速度
+        function toggleSpeed() {
+            speedState = (speedState + 1) % SPEEDS.length;
+            applySpeed();
+            // 重新触发流计算以应用新的延迟逻辑（视觉反馈）
+            updateFlow();
+        }
+
+        // 应用速度设置到 CSS 变量
+        function applySpeed() {
+            const s = SPEEDS[speedState];
+            document.documentElement.style.setProperty('--rot-speed', s.rot);
+            document.documentElement.style.setProperty('--flow-fade', s.fade);
+            document.getElementById('speed-btn-text').innerText = s.label;
+        }
+
+        // 胜利特效表现
+        function handleWin() {
+            const board = document.getElementById('board');
+            const scoreEl = document.getElementById('score');
+            board.classList.add('win-pulse');
+            scoreEl.classList.add('text-green-400', 'animate-pulse');
+            showToast("🎉 太棒了！所有的管道已连通！");
+        }
+
+        // 分享分数
+        function shareScore() {
+            const percent = Math.round((currentScore / TOTAL_TILES) * 100);
+            const text = `🌊 管道拼图 - Pipeline Puzzle\n我已经成功连通了 ${currentScore}/${TOTAL_TILES} (${percent}%) 的管道！\n来挑战我的记录吧！`;
+            
+            if (navigator.share) {
+                navigator.share({ title: '管道拼图成绩', text: text }).catch(console.error);
+            } else {
+                navigator.clipboard.writeText(text).then(() => {
+                    showToast("✅ 成绩已复制到剪贴板！");
+                }).catch(() => {
+                    showToast("❌ 复制失败，请手动分享");
+                });
+            }
+        }
+
+        // 浮窗提示
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.innerText = msg;
+            toast.classList.remove('opacity-0', 'scale-95');
+            toast.classList.add('opacity-100', 'scale-100');
+            
+            setTimeout(() => {
+                toast.classList.remove('opacity-100', 'scale-100');
+                toast.classList.add('opacity-0', 'scale-95');
+            }, 3000);
+        }
+
+        // 页面加载完成后启动游戏
+        window.addEventListener('DOMContentLoaded', () => {
+            initGame();
+        });
+    </script>
+</body>
+</html>

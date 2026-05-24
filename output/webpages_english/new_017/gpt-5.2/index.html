@@ -1,0 +1,1588 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gantt Manager (Single File)</title>
+  <style>
+    :root{
+      --bg:#0b1020;
+      --panel:#101936;
+      --panel2:#0f1731;
+      --text:#e7ecff;
+      --muted:#a9b3d6;
+      --line:rgba(255,255,255,.08);
+      --line2:rgba(255,255,255,.12);
+      --accent:#7aa2ff;
+      --accent2:#9bffcd;
+      --danger:#ff6b6b;
+      --warn:#ffd166;
+      --ok:#6ee7b7;
+      --bar:#4f73ff;
+      --bar2:#7c3aed;
+      --milestone:#ffd166;
+      --shadow: 0 14px 40px rgba(0,0,0,.35);
+      --radius: 12px;
+      --font: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+      --row-h: 32px;
+      --left-w: 420px;
+      --day-w: 22px; /* zoom changes this */
+      --header-h: 64px;
+      --topbar-h: 56px;
+      --scrollbar: 10px;
+    }
+
+    *{ box-sizing:border-box; }
+    html,body{ height:100%; }
+    body{
+      margin:0;
+      font-family:var(--font);
+      color:var(--text);
+      background: radial-gradient(1200px 800px at 25% 10%, rgba(122,162,255,.18), transparent 60%),
+                  radial-gradient(900px 700px at 80% 20%, rgba(155,255,205,.10), transparent 65%),
+                  linear-gradient(180deg, #070a14, #060818 60%, #050714);
+      overflow:hidden;
+    }
+
+    .app{
+      height:100%;
+      display:flex;
+      flex-direction:column;
+    }
+
+    .topbar{
+      height:var(--topbar-h);
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      padding: 10px 14px;
+      border-bottom:1px solid var(--line);
+      background: linear-gradient(180deg, rgba(16,25,54,.85), rgba(10,14,30,.75));
+      backdrop-filter: blur(8px);
+    }
+
+    .brand{
+      display:flex;
+      align-items:center;
+      gap:10px;
+      min-width: 260px;
+    }
+    .logo{
+      width:34px;height:34px;border-radius:10px;
+      background: conic-gradient(from 140deg, var(--accent), var(--accent2), var(--bar2), var(--accent));
+      box-shadow: 0 10px 30px rgba(122,162,255,.18);
+      position:relative;
+      overflow:hidden;
+    }
+    .logo:after{
+      content:"";
+      position:absolute; inset:-30%;
+      background: radial-gradient(circle at 20% 20%, rgba(255,255,255,.35), transparent 55%);
+      transform: rotate(25deg);
+    }
+
+    .brand h1{
+      font-size:14px;
+      margin:0;
+      letter-spacing:.2px;
+      line-height:1.1;
+      font-weight:700;
+    }
+    .brand .sub{
+      font-size:12px;
+      color:var(--muted);
+      margin-top:2px;
+    }
+
+    .controls{
+      display:flex;
+      align-items:center;
+      gap:8px;
+      flex-wrap:wrap;
+      justify-content:flex-end;
+    }
+
+    .btn{
+      appearance:none;
+      border: 1px solid var(--line2);
+      background: rgba(255,255,255,.04);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 10px;
+      cursor:pointer;
+      font-size:12px;
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      user-select:none;
+    }
+    .btn:hover{ background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.16); }
+    .btn:active{ transform: translateY(1px); }
+    .btn.primary{ background: rgba(122,162,255,.14); border-color: rgba(122,162,255,.35); }
+    .btn.primary:hover{ background: rgba(122,162,255,.20); }
+    .btn.danger{ background: rgba(255,107,107,.12); border-color: rgba(255,107,107,.30); }
+    .btn.danger:hover{ background: rgba(255,107,107,.17); }
+
+    .seg{
+      display:flex;
+      border:1px solid var(--line2);
+      border-radius:10px;
+      overflow:hidden;
+      background: rgba(255,255,255,.03);
+    }
+    .seg button{
+      border:0;
+      background: transparent;
+      color: var(--muted);
+      font-size:12px;
+      padding:8px 10px;
+      cursor:pointer;
+    }
+    .seg button.active{
+      color: var(--text);
+      background: rgba(255,255,255,.06);
+    }
+
+    .search{
+      display:flex;
+      align-items:center;
+      gap:8px;
+      padding:8px 10px;
+      border-radius:10px;
+      border:1px solid var(--line2);
+      background: rgba(255,255,255,.03);
+      min-width: 260px;
+    }
+    .search input{
+      width:100%;
+      background: transparent;
+      border:0;
+      color: var(--text);
+      outline:none;
+      font-size:12px;
+    }
+    .search .hint{
+      font-family:var(--mono);
+      font-size:11px;
+      color: rgba(231,236,255,.55);
+      border: 1px solid rgba(255,255,255,.10);
+      padding:2px 6px;
+      border-radius:8px;
+    }
+
+    .main{
+      height: calc(100% - var(--topbar-h));
+      display:flex;
+      flex-direction:column;
+    }
+
+    .board{
+      position:relative;
+      margin: 12px;
+      border:1px solid var(--line);
+      border-radius: var(--radius);
+      background: linear-gradient(180deg, rgba(16,25,54,.75), rgba(10,14,30,.55));
+      box-shadow: var(--shadow);
+      overflow:hidden;
+      height: calc(100% - 24px);
+      display:flex;
+      flex-direction:column;
+    }
+
+    .header{
+      height: var(--header-h);
+      display:flex;
+      border-bottom:1px solid var(--line);
+      background: linear-gradient(180deg, rgba(255,255,255,.03), rgba(255,255,255,.01));
+    }
+
+    .header .leftHead{
+      width: var(--left-w);
+      border-right:1px solid var(--line);
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      padding: 10px 12px;
+      gap:10px;
+    }
+    .header .leftHead .meta{
+      display:flex;
+      flex-direction:column;
+      gap:2px;
+      min-width: 220px;
+    }
+    .header .leftHead .meta .title{
+      font-weight:700;
+      font-size:13px;
+    }
+    .header .leftHead .meta .desc{
+      font-size:12px;
+      color: var(--muted);
+    }
+
+    .pill{
+      font-size:11px;
+      color: rgba(231,236,255,.85);
+      border:1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.03);
+      padding: 4px 8px;
+      border-radius: 999px;
+      white-space:nowrap;
+    }
+
+    .header .rightHead{
+      flex:1;
+      position:relative;
+      overflow:hidden;
+    }
+
+    .timelineHead{
+      position:absolute; inset:0;
+      display:flex;
+      flex-direction:column;
+    }
+
+    .monthsRow{
+      height: 28px;
+      display:flex;
+      border-bottom:1px solid var(--line);
+      font-size:11px;
+      color: rgba(231,236,255,.75);
+      user-select:none;
+    }
+    .daysRow{
+      height: calc(var(--header-h) - 28px);
+      display:flex;
+      font-size:11px;
+      color: rgba(231,236,255,.65);
+      user-select:none;
+    }
+
+    .cell{
+      flex:0 0 auto;
+      width: var(--day-w);
+      border-right:1px solid rgba(255,255,255,.06);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+    }
+
+    .monthCell{
+      flex:0 0 auto;
+      border-right:1px solid rgba(255,255,255,.10);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:0 8px;
+      gap:8px;
+    }
+
+    .content{
+      flex:1;
+      display:flex;
+      min-height:0;
+    }
+
+    .leftPane{
+      width: var(--left-w);
+      border-right:1px solid var(--line);
+      display:flex;
+      flex-direction:column;
+      min-height:0;
+    }
+
+    .rightPane{
+      flex:1;
+      position:relative;
+      min-height:0;
+      background: linear-gradient(180deg, rgba(255,255,255,.015), rgba(255,255,255,.01));
+    }
+
+    .columns{
+      display:flex;
+      border-bottom:1px solid var(--line);
+      font-size:11px;
+      color: rgba(231,236,255,.70);
+      background: rgba(255,255,255,.02);
+    }
+    .columns .c{
+      padding: 8px 10px;
+      border-right:1px solid rgba(255,255,255,.06);
+      white-space:nowrap;
+      overflow:hidden;
+      text-overflow:ellipsis;
+    }
+    .c.task{ flex: 1; }
+    .c.date{ width: 110px; text-align:right; }
+    .c.owner{ width: 90px; }
+    .c.status{ width: 82px; }
+
+    .leftScroll{
+      overflow:auto;
+      min-height:0;
+    }
+    .rightScroll{
+      overflow:auto;
+      min-height:0;
+      height:100%;
+    }
+
+    /* Sync scrollbars look */
+    ::-webkit-scrollbar{ height: var(--scrollbar); width: var(--scrollbar); }
+    ::-webkit-scrollbar-thumb{ background: rgba(255,255,255,.14); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover{ background: rgba(255,255,255,.20); }
+    ::-webkit-scrollbar-track{ background: rgba(255,255,255,.04); }
+
+    .row{
+      height: var(--row-h);
+      display:flex;
+      align-items:center;
+      border-bottom:1px solid rgba(255,255,255,.05);
+      font-size:12px;
+      background: rgba(255,255,255,.0);
+    }
+    .row:hover{ background: rgba(255,255,255,.02); }
+    .row.selected{ background: rgba(122,162,255,.10); outline:1px solid rgba(122,162,255,.22); outline-offset:-1px; }
+
+    .row .cellL{
+      padding: 0 10px;
+      border-right:1px solid rgba(255,255,255,.06);
+      height:100%;
+      display:flex;
+      align-items:center;
+      overflow:hidden;
+      white-space:nowrap;
+      text-overflow:ellipsis;
+    }
+    .row .taskCell{ flex:1; gap:8px; }
+    .row .dateCell{ width:110px; justify-content:flex-end; color: rgba(231,236,255,.85); font-family:var(--mono); font-size:11px; }
+    .row .ownerCell{ width:90px; color: rgba(231,236,255,.75); }
+    .row .statusCell{ width:82px; }
+
+    .tree{
+      display:flex;
+      align-items:center;
+      gap:6px;
+      min-width: 0;
+    }
+    .indent{ width: 0px; flex:0 0 auto; }
+    .twisty{
+      width:18px;height:18px;
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      border-radius:6px;
+      border:1px solid rgba(255,255,255,.10);
+      background: rgba(255,255,255,.03);
+      color: rgba(231,236,255,.85);
+      cursor:pointer;
+      user-select:none;
+      flex:0 0 auto;
+    }
+    .twisty.hidden{ visibility:hidden; }
+    .badge{
+      font-size:11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border:1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.03);
+      color: rgba(231,236,255,.85);
+      flex:0 0 auto;
+    }
+    .badge.milestone{ border-color: rgba(255,209,102,.35); background: rgba(255,209,102,.08); color: rgba(255,231,170,.95); }
+    .badge.summary{ border-color: rgba(110,231,183,.28); background: rgba(110,231,183,.08); color: rgba(190,255,229,.92); }
+
+    .name{
+      overflow:hidden;
+      text-overflow:ellipsis;
+      min-width: 0;
+    }
+
+    .statusTag{
+      font-size:11px;
+      padding: 2px 8px;
+      border-radius:999px;
+      border:1px solid rgba(255,255,255,.12);
+      color: rgba(231,236,255,.85);
+      background: rgba(255,255,255,.03);
+    }
+    .statusTag.done{ border-color: rgba(110,231,183,.35); background: rgba(110,231,183,.08); }
+    .statusTag.blocked{ border-color: rgba(255,107,107,.35); background: rgba(255,107,107,.08); }
+    .statusTag.progress{ border-color: rgba(122,162,255,.35); background: rgba(122,162,255,.08); }
+
+    /* Timeline grid */
+    .grid{
+      position:relative;
+      height: calc(var(--row-h) * var(--rows));
+      min-height:100%;
+      width: calc(var(--days) * var(--day-w));
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,.05) 1px, transparent 1px);
+      background-size: var(--day-w) var(--row-h);
+      background-position: 0 0;
+    }
+
+    .weekend{
+      position:absolute;
+      top:0; bottom:0;
+      background: rgba(255,255,255,.03);
+      pointer-events:none;
+    }
+
+    .todayLine{
+      position:absolute;
+      top:0; bottom:0;
+      width:2px;
+      background: rgba(255,209,102,.9);
+      box-shadow: 0 0 0 1px rgba(255,209,102,.25), 0 0 18px rgba(255,209,102,.35);
+      pointer-events:none;
+    }
+    .todayBadge{
+      position:absolute;
+      top:6px;
+      transform: translateX(-50%);
+      font-size:11px;
+      padding: 2px 8px;
+      border-radius:999px;
+      color: #1c1400;
+      background: rgba(255,209,102,.95);
+      border:1px solid rgba(255,209,102,.45);
+      pointer-events:none;
+      white-space:nowrap;
+    }
+
+    .bar{
+      position:absolute;
+      height: 18px;
+      top: 7px;
+      border-radius: 8px;
+      background: linear-gradient(90deg, rgba(79,115,255,.95), rgba(124,58,237,.90));
+      box-shadow: 0 8px 18px rgba(0,0,0,.25);
+      border: 1px solid rgba(255,255,255,.14);
+      cursor: grab;
+      user-select:none;
+    }
+    .bar:active{ cursor:grabbing; }
+    .bar.selected{ outline: 2px solid rgba(255,255,255,.35); }
+
+    .bar .label{
+      position:absolute;
+      left:8px;
+      top:50%;
+      transform: translateY(-50%);
+      font-size:11px;
+      color: rgba(255,255,255,.92);
+      text-shadow: 0 1px 0 rgba(0,0,0,.35);
+      white-space:nowrap;
+      overflow:hidden;
+      text-overflow:ellipsis;
+      max-width: 100%;
+      pointer-events:none;
+    }
+
+    .handle{
+      position:absolute;
+      top:-1px;
+      width:10px;
+      height: calc(100% + 2px);
+      background: rgba(255,255,255,.08);
+      border-left:1px solid rgba(255,255,255,.12);
+      border-right:1px solid rgba(255,255,255,.12);
+      cursor: ew-resize;
+      opacity:.85;
+    }
+    .handle.left{ left:-1px; border-radius: 8px 0 0 8px; }
+    .handle.right{ right:-1px; border-radius: 0 8px 8px 0; }
+
+    .milestoneNode{
+      position:absolute;
+      width: 14px;
+      height: 14px;
+      transform: rotate(45deg);
+      background: rgba(255,209,102,.95);
+      border: 1px solid rgba(255,255,255,.22);
+      box-shadow: 0 10px 18px rgba(0,0,0,.25);
+      cursor: grab;
+    }
+    .milestoneNode:active{ cursor:grabbing; }
+    .milestoneNode.selected{ outline: 2px solid rgba(255,255,255,.35); }
+
+    /* Dependency layer */
+    svg.deps{
+      position:absolute;
+      inset:0;
+      pointer-events:none;
+      overflow:visible;
+    }
+
+    .depPath{
+      stroke: rgba(231,236,255,.55);
+      stroke-width: 1.5;
+      fill: none;
+    }
+    .depPath.critical{ stroke: rgba(255,107,107,.7); }
+
+    .footer{
+      border-top: 1px solid var(--line);
+      padding: 10px 12px;
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      color: rgba(231,236,255,.75);
+      font-size:12px;
+      background: rgba(255,255,255,.02);
+    }
+
+    .kpi{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .kpi .dot{ width:8px;height:8px;border-radius:999px;background:var(--accent); box-shadow:0 0 0 3px rgba(122,162,255,.18); }
+    .kpi .dot.m{ background: var(--milestone); box-shadow:0 0 0 3px rgba(255,209,102,.18); }
+
+    .toast{
+      position:fixed;
+      right: 14px;
+      bottom: 14px;
+      width: 360px;
+      max-width: calc(100vw - 28px);
+      background: rgba(16,25,54,.92);
+      border: 1px solid rgba(255,255,255,.14);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      padding: 10px 12px;
+      display:none;
+    }
+    .toast.show{ display:block; }
+    .toast .t{
+      font-weight:700;
+      font-size:12px;
+      margin-bottom:4px;
+    }
+    .toast .b{ font-size:12px; color: rgba(231,236,255,.78); line-height:1.35; }
+
+    @media (max-width: 980px){
+      :root{ --left-w: 340px; }
+      .search{ min-width: 160px; }
+    }
+    @media (max-width: 760px){
+      :root{ --left-w: 310px; }
+      .c.owner, .row .ownerCell{ display:none; }
+      .c.status, .row .statusCell{ display:none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true"></div>
+        <div>
+          <h1>Gantt Manager</h1>
+          <div class="sub">Hierarchical tasks • Drag to reschedule • Dependencies • Milestones</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="search" title="Filter tasks">
+          <span style="opacity:.8">🔎</span>
+          <input id="q" placeholder="Filter tasks (name / owner / status)…" />
+          <span class="hint">/</span>
+        </div>
+
+        <div class="seg" role="group" aria-label="Zoom">
+          <button id="zoomOut" title="Zoom out">−</button>
+          <button id="zoomLabel" class="active" title="Timeline scale">Day</button>
+          <button id="zoomIn" title="Zoom in">+</button>
+        </div>
+
+        <button class="btn" id="toggleDeps" title="Show/hide dependency arrows">
+          <span aria-hidden="true">⤳</span><span>Dependencies</span>
+        </button>
+
+        <button class="btn" id="expandAll" title="Expand all tasks">
+          <span aria-hidden="true">▾</span><span>Expand</span>
+        </button>
+        <button class="btn" id="collapseAll" title="Collapse all tasks">
+          <span aria-hidden="true">▸</span><span>Collapse</span>
+        </button>
+        <button class="btn primary" id="jumpToday" title="Scroll to today">
+          <span aria-hidden="true">●</span><span>Today</span>
+        </button>
+        <button class="btn danger" id="reset" title="Reset demo data">
+          <span aria-hidden="true">↺</span><span>Reset</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="main">
+      <div class="board">
+        <div class="header">
+          <div class="leftHead">
+            <div class="meta">
+              <div class="title">Project: Apollo Release</div>
+              <div class="desc">Drag bars/handles to adjust dates. Milestones are diamonds.</div>
+            </div>
+            <div class="pill" id="rangePill">—</div>
+          </div>
+          <div class="rightHead">
+            <div class="timelineHead" id="timelineHead"></div>
+          </div>
+        </div>
+
+        <div class="content">
+          <div class="leftPane">
+            <div class="columns">
+              <div class="c task">Task</div>
+              <div class="c owner">Owner</div>
+              <div class="c status">Status</div>
+              <div class="c date">Start</div>
+              <div class="c date">End</div>
+            </div>
+            <div class="leftScroll" id="leftScroll" tabindex="0" aria-label="Task list"></div>
+          </div>
+
+          <div class="rightPane">
+            <div class="rightScroll" id="rightScroll" tabindex="0" aria-label="Gantt timeline">
+              <div class="grid" id="grid">
+                <svg class="deps" id="depsSvg" aria-hidden="true"></svg>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="footer">
+          <div class="kpi">
+            <span class="dot"></span><span>Task bar</span>
+            <span class="dot m"></span><span>Milestone</span>
+            <span style="opacity:.8">•</span>
+            <span id="stats">—</span>
+          </div>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+            <span style="opacity:.75">Shortcuts:</span>
+            <span class="pill">/ focus search</span>
+            <span class="pill">Esc clear selection</span>
+            <span class="pill">Mousewheel + Shift = horizontal</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite">
+      <div class="t" id="toastT"></div>
+      <div class="b" id="toastB"></div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /*** Utilities ***/
+      const $ = (sel, el=document) => el.querySelector(sel);
+      const $$ = (sel, el=document) => Array.from(el.querySelectorAll(sel));
+
+      const pad2 = (n) => String(n).padStart(2,'0');
+      const fmt = (d) => `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
+      const parseDate = (s) => {
+        // treat as UTC date to avoid DST surprises
+        const [y,m,dd] = s.split('-').map(Number);
+        return new Date(Date.UTC(y, m-1, dd));
+      };
+      const addDays = (d, days) => new Date(d.getTime() + days*86400000);
+      const diffDays = (a, b) => Math.round((b.getTime() - a.getTime())/86400000);
+      const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+      const isWeekend = (d) => {
+        const dow = d.getUTCDay();
+        return dow === 0 || dow === 6;
+      };
+      const startOfDayUTC = (d) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+
+      const toast = (() => {
+        const el = $('#toast');
+        const t = $('#toastT');
+        const b = $('#toastB');
+        let timer = null;
+        return (title, body, ms=2400) => {
+          t.textContent = title;
+          b.textContent = body;
+          el.classList.add('show');
+          clearTimeout(timer);
+          timer = setTimeout(() => el.classList.remove('show'), ms);
+        };
+      })();
+
+      /*** Demo Data ***/
+      const DEMO = {
+        tasks: [
+          { id:'P', name:'Apollo Release', type:'summary', owner:'PM', status:'progress', start:'2026-05-01', end:'2026-06-15', children:['P1','P2','P3','P4'], collapsed:false },
+
+          { id:'P1', parent:'P', name:'Discovery & Design', type:'summary', owner:'UX', status:'done', start:'2026-05-01', end:'2026-05-10', children:['T1','M1','T2'], collapsed:false },
+          { id:'T1', parent:'P1', name:'Stakeholder interviews', type:'task', owner:'UX', status:'done', start:'2026-05-01', end:'2026-05-04', deps:[] },
+          { id:'M1', parent:'P1', name:'Requirements sign-off', type:'milestone', owner:'PM', status:'done', date:'2026-05-05', deps:['T1'] },
+          { id:'T2', parent:'P1', name:'Wireframes & user flows', type:'task', owner:'UX', status:'done', start:'2026-05-03', end:'2026-05-10', deps:['T1'] },
+
+          { id:'P2', parent:'P', name:'Implementation', type:'summary', owner:'Eng', status:'progress', start:'2026-05-06', end:'2026-06-10', children:['T3','T4','T5','M2','T6'], collapsed:false },
+          { id:'T3', parent:'P2', name:'Auth & permissions', type:'task', owner:'Eng', status:'done', start:'2026-05-06', end:'2026-05-16', deps:['M1'] },
+          { id:'T4', parent:'P2', name:'Data model & API', type:'task', owner:'Eng', status:'progress', start:'2026-05-10', end:'2026-05-26', deps:['M1'] },
+          { id:'T5', parent:'P2', name:'UI: Project dashboard', type:'task', owner:'Eng', status:'progress', start:'2026-05-18', end:'2026-06-02', deps:['T3'] },
+          { id:'M2', parent:'P2', name:'Feature freeze', type:'milestone', owner:'PM', status:'progress', date:'2026-06-03', deps:['T4','T5'] },
+          { id:'T6', parent:'P2', name:'Hardening & bugfix', type:'task', owner:'Eng', status:'progress', start:'2026-06-03', end:'2026-06-10', deps:['M2'] },
+
+          { id:'P3', parent:'P', name:'QA & Security', type:'summary', owner:'QA', status:'progress', start:'2026-05-20', end:'2026-06-12', children:['T7','T8','M3'], collapsed:false },
+          { id:'T7', parent:'P3', name:'Test plan & cases', type:'task', owner:'QA', status:'done', start:'2026-05-20', end:'2026-05-28', deps:['T2'] },
+          { id:'T8', parent:'P3', name:'Pen-test & fixes', type:'task', owner:'Sec', status:'blocked', start:'2026-05-29', end:'2026-06-08', deps:['T4'] },
+          { id:'M3', parent:'P3', name:'QA sign-off', type:'milestone', owner:'QA', status:'progress', date:'2026-06-12', deps:['T6','T8'] },
+
+          { id:'P4', parent:'P', name:'Launch', type:'summary', owner:'PM', status:'progress', start:'2026-06-10', end:'2026-06-15', children:['T9','M4'], collapsed:false },
+          { id:'T9', parent:'P4', name:'Release prep & comms', type:'task', owner:'PM', status:'progress', start:'2026-06-10', end:'2026-06-14', deps:['M3'] },
+          { id:'M4', parent:'P4', name:'Public launch', type:'milestone', owner:'PM', status:'progress', date:'2026-06-15', deps:['T9'] },
+        ],
+        links: [
+          // additional explicit link styling (optional)
+          { from:'T8', to:'M3', critical:true }
+        ]
+      };
+
+      /*** State ***/
+      const state = {
+        tasksById: new Map(),
+        rootIds: [],
+        collapsed: new Set(),
+        filter: '',
+        showDeps: true,
+        zoomIndex: 1, // 0=small,1=default,2=large
+        dayWidths: [14, 22, 34],
+        selectedId: null,
+        viewStart: null,
+        viewEnd: null,
+        days: [],
+        visible: [], // flattened visible tasks
+        rowIndexById: new Map(),
+        barRects: new Map(), // id -> {x,y,w,h,kind}
+        drag: null,
+      };
+
+      /*** Elements ***/
+      const leftScroll = $('#leftScroll');
+      const rightScroll = $('#rightScroll');
+      const grid = $('#grid');
+      const depsSvg = $('#depsSvg');
+      const timelineHead = $('#timelineHead');
+      const q = $('#q');
+      const rangePill = $('#rangePill');
+      const stats = $('#stats');
+
+      /*** Init ***/
+      function loadFromLocal(){
+        const raw = localStorage.getItem('gantt_demo_v1');
+        if (!raw) return structuredClone(DEMO);
+        try{
+          const parsed = JSON.parse(raw);
+          if (!parsed || !Array.isArray(parsed.tasks)) return structuredClone(DEMO);
+          return parsed;
+        } catch { return structuredClone(DEMO); }
+      }
+      function saveToLocal(data){
+        localStorage.setItem('gantt_demo_v1', JSON.stringify(data));
+      }
+
+      let data = loadFromLocal();
+
+      function indexData(){
+        state.tasksById.clear();
+        state.rootIds = [];
+        for (const t of data.tasks){
+          state.tasksById.set(t.id, t);
+        }
+        // derive roots
+        for (const t of data.tasks){
+          if (!t.parent) state.rootIds.push(t.id);
+        }
+        // seed collapsed state from task objects
+        state.collapsed.clear();
+        for (const t of data.tasks){
+          if (t.collapsed) state.collapsed.add(t.id);
+        }
+      }
+
+      function normalizeSummaries(){
+        // Recompute summary start/end from children to keep consistent.
+        const visited = new Set();
+        function walk(id){
+          if (visited.has(id)) return;
+          visited.add(id);
+          const t = state.tasksById.get(id);
+          if (!t) return;
+          if (t.children && t.children.length){
+            for (const cid of t.children) walk(cid);
+            // compute bounds
+            let min = null, max = null;
+            for (const cid of t.children){
+              const c = state.tasksById.get(cid);
+              if (!c) continue;
+              const s = taskStart(c);
+              const e = taskEnd(c);
+              if (!min || s < min) min = s;
+              if (!max || e > max) max = e;
+            }
+            if (min && max){
+              t.start = fmt(min);
+              t.end = fmt(max);
+            }
+          }
+        }
+        for (const rid of state.rootIds) walk(rid);
+      }
+
+      function taskStart(t){
+        if (t.type === 'milestone') return parseDate(t.date);
+        return parseDate(t.start);
+      }
+      function taskEnd(t){
+        if (t.type === 'milestone') return parseDate(t.date);
+        return parseDate(t.end);
+      }
+
+      function computeViewRange(){
+        let min=null, max=null;
+        for (const t of state.tasksById.values()){
+          const s = taskStart(t);
+          const e = taskEnd(t);
+          if (!min || s < min) min = s;
+          if (!max || e > max) max = e;
+        }
+        // pad 7 days either side
+        state.viewStart = addDays(min, -7);
+        state.viewEnd = addDays(max, 10);
+
+        // build day list
+        state.days = [];
+        const n = diffDays(state.viewStart, state.viewEnd) + 1;
+        for (let i=0;i<n;i++) state.days.push(addDays(state.viewStart, i));
+        document.documentElement.style.setProperty('--days', String(state.days.length));
+
+        rangePill.textContent = `${fmt(state.viewStart)} → ${fmt(state.viewEnd)}`;
+      }
+
+      function flattenVisible(){
+        const filter = state.filter.trim().toLowerCase();
+
+        function matches(t){
+          if (!filter) return true;
+          const hay = `${t.name} ${t.owner||''} ${t.status||''} ${t.type||''}`.toLowerCase();
+          return hay.includes(filter);
+        }
+
+        // show parent chain if a child matches
+        const mustShow = new Set();
+        if (filter){
+          for (const t of state.tasksById.values()){
+            if (!matches(t)) continue;
+            let cur = t;
+            while (cur){
+              mustShow.add(cur.id);
+              cur = cur.parent ? state.tasksById.get(cur.parent) : null;
+            }
+          }
+        }
+
+        const out = [];
+        function dfs(id, depth){
+          const t = state.tasksById.get(id);
+          if (!t) return;
+          const shouldShow = filter ? mustShow.has(id) : true;
+          if (!shouldShow) return;
+          out.push({ id, depth });
+          if (t.children && t.children.length && !state.collapsed.has(id)){
+            for (const cid of t.children) dfs(cid, depth+1);
+          }
+        }
+        for (const rid of state.rootIds) dfs(rid, 0);
+
+        state.visible = out;
+        state.rowIndexById.clear();
+        out.forEach((v, i) => state.rowIndexById.set(v.id, i));
+        document.documentElement.style.setProperty('--rows', String(out.length));
+
+        stats.textContent = `${out.length} visible / ${state.tasksById.size} total`;
+      }
+
+      function setZoom(idx){
+        state.zoomIndex = clamp(idx, 0, state.dayWidths.length-1);
+        const w = state.dayWidths[state.zoomIndex];
+        document.documentElement.style.setProperty('--day-w', `${w}px`);
+        $('#zoomLabel').textContent = state.zoomIndex === 0 ? 'Small' : state.zoomIndex === 1 ? 'Day' : 'Large';
+        renderAll();
+      }
+
+      /*** Rendering ***/
+      function renderTimelineHeader(){
+        timelineHead.innerHTML = '';
+
+        const monthsRow = document.createElement('div');
+        monthsRow.className = 'monthsRow';
+        const daysRow = document.createElement('div');
+        daysRow.className = 'daysRow';
+
+        // months grouping
+        let i=0;
+        while (i < state.days.length){
+          const d = state.days[i];
+          const m = d.getUTCMonth();
+          const y = d.getUTCFullYear();
+          let j=i;
+          while (j < state.days.length){
+            const dd = state.days[j];
+            if (dd.getUTCMonth() !== m || dd.getUTCFullYear() !== y) break;
+            j++;
+          }
+          const span = j-i;
+          const cell = document.createElement('div');
+          cell.className = 'monthCell';
+          cell.style.width = `calc(var(--day-w) * ${span})`;
+          const label = new Intl.DateTimeFormat(undefined, { month:'short', year:'numeric', timeZone:'UTC' }).format(d);
+          cell.textContent = label;
+          monthsRow.appendChild(cell);
+          i = j;
+        }
+
+        for (const d of state.days){
+          const c = document.createElement('div');
+          c.className = 'cell';
+          c.title = fmt(d);
+          const day = d.getUTCDate();
+          c.textContent = day;
+          daysRow.appendChild(c);
+        }
+
+        timelineHead.appendChild(monthsRow);
+        timelineHead.appendChild(daysRow);
+      }
+
+      function statusTagClass(status){
+        if (status === 'done') return 'done';
+        if (status === 'blocked') return 'blocked';
+        return 'progress';
+      }
+
+      function renderLeft(){
+        leftScroll.innerHTML = '';
+
+        for (let row=0; row<state.visible.length; row++){
+          const {id, depth} = state.visible[row];
+          const t = state.tasksById.get(id);
+
+          const rowEl = document.createElement('div');
+          rowEl.className = 'row' + (state.selectedId === id ? ' selected' : '');
+          rowEl.dataset.id = id;
+
+          const taskCell = document.createElement('div');
+          taskCell.className = 'cellL taskCell';
+
+          const tree = document.createElement('div');
+          tree.className = 'tree';
+
+          const indent = document.createElement('span');
+          indent.className = 'indent';
+          indent.style.width = `${depth * 16}px`;
+
+          const twisty = document.createElement('span');
+          const hasKids = !!(t.children && t.children.length);
+          twisty.className = 'twisty' + (hasKids ? '' : ' hidden');
+          twisty.textContent = state.collapsed.has(id) ? '▸' : '▾';
+          twisty.title = hasKids ? (state.collapsed.has(id) ? 'Expand' : 'Collapse') : '';
+          twisty.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!hasKids) return;
+            if (state.collapsed.has(id)) state.collapsed.delete(id);
+            else state.collapsed.add(id);
+            const taskObj = state.tasksById.get(id);
+            taskObj.collapsed = state.collapsed.has(id);
+            saveToLocal(data);
+            renderAll();
+          });
+
+          const badge = document.createElement('span');
+          badge.className = 'badge' + (t.type === 'milestone' ? ' milestone' : t.type === 'summary' ? ' summary' : '');
+          badge.textContent = t.type === 'milestone' ? 'M' : t.type === 'summary' ? 'Σ' : 'T';
+          badge.title = t.type;
+
+          const name = document.createElement('span');
+          name.className = 'name';
+          name.textContent = t.name;
+
+          tree.appendChild(indent);
+          tree.appendChild(twisty);
+          tree.appendChild(badge);
+          tree.appendChild(name);
+          taskCell.appendChild(tree);
+
+          const ownerCell = document.createElement('div');
+          ownerCell.className = 'cellL ownerCell';
+          ownerCell.textContent = t.owner || '—';
+
+          const statusCell = document.createElement('div');
+          statusCell.className = 'cellL statusCell';
+          const st = document.createElement('span');
+          st.className = `statusTag ${statusTagClass(t.status)}`;
+          st.textContent = t.status || '—';
+          statusCell.appendChild(st);
+
+          const startCell = document.createElement('div');
+          startCell.className = 'cellL dateCell';
+          const endCell = document.createElement('div');
+          endCell.className = 'cellL dateCell';
+
+          if (t.type === 'milestone'){
+            startCell.textContent = fmt(taskStart(t));
+            endCell.textContent = '—';
+          } else {
+            startCell.textContent = fmt(taskStart(t));
+            endCell.textContent = fmt(taskEnd(t));
+          }
+
+          rowEl.appendChild(taskCell);
+          rowEl.appendChild(ownerCell);
+          rowEl.appendChild(statusCell);
+          rowEl.appendChild(startCell);
+          rowEl.appendChild(endCell);
+
+          rowEl.addEventListener('click', () => select(id));
+
+          leftScroll.appendChild(rowEl);
+        }
+      }
+
+      function dayIndexOf(date){
+        return diffDays(state.viewStart, date);
+      }
+
+      function pxPerDay(){
+        const w = getComputedStyle(document.documentElement).getPropertyValue('--day-w').trim();
+        return Number(w.replace('px','')) || 22;
+      }
+
+      function renderGridDecor(){
+        // clear existing non-bar nodes except svg
+        $$('.weekend', grid).forEach(n => n.remove());
+        $$('.todayLine', grid).forEach(n => n.remove());
+        $$('.todayBadge', grid).forEach(n => n.remove());
+
+        const dayW = pxPerDay();
+
+        // weekends shading
+        for (let i=0;i<state.days.length;i++){
+          const d = state.days[i];
+          if (!isWeekend(d)) continue;
+          const w = document.createElement('div');
+          w.className = 'weekend';
+          w.style.left = `${i*dayW}px`;
+          w.style.width = `${dayW}px`;
+          grid.appendChild(w);
+        }
+
+        // today line
+        const now = startOfDayUTC(new Date());
+        const idx = dayIndexOf(now);
+        if (idx >= 0 && idx < state.days.length){
+          const line = document.createElement('div');
+          line.className = 'todayLine';
+          line.style.left = `${idx*dayW}px`;
+          const badge = document.createElement('div');
+          badge.className = 'todayBadge';
+          badge.style.left = `${idx*dayW}px`;
+          badge.textContent = 'Today';
+          grid.appendChild(line);
+          grid.appendChild(badge);
+        }
+      }
+
+      function clearBars(){
+        // remove existing bars & milestones
+        $$('.bar, .milestoneNode', grid).forEach(n => n.remove());
+        state.barRects.clear();
+      }
+
+      function renderBars(){
+        clearBars();
+        const dayW = pxPerDay();
+
+        for (let row=0; row<state.visible.length; row++){
+          const {id} = state.visible[row];
+          const t = state.tasksById.get(id);
+          const top = row * parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-h'));
+
+          const s = taskStart(t);
+          const e = taskEnd(t);
+
+          if (t.type === 'milestone'){
+            const x = dayIndexOf(s) * dayW + dayW/2 - 7;
+            const node = document.createElement('div');
+            node.className = 'milestoneNode' + (state.selectedId === id ? ' selected' : '');
+            node.style.left = `${x}px`;
+            node.style.top = `${top + 9}px`;
+            node.title = `${t.name}\n${fmt(s)}`;
+            node.dataset.id = id;
+            attachDrag(node, { kind:'milestone' });
+            grid.appendChild(node);
+            state.barRects.set(id, { x: x+7, y: top+16, w: 1, h: 1, kind:'milestone' });
+            continue;
+          }
+
+          const startIdx = dayIndexOf(s);
+          const endIdx = dayIndexOf(e);
+          const left = startIdx * dayW;
+          const width = Math.max(dayW, (endIdx - startIdx + 1) * dayW);
+
+          const bar = document.createElement('div');
+          bar.className = 'bar' + (state.selectedId === id ? ' selected' : '');
+          bar.style.left = `${left}px`;
+          bar.style.top = `${top + 7}px`;
+          bar.style.width = `${width}px`;
+          bar.dataset.id = id;
+
+          if (t.type === 'summary'){
+            bar.style.background = 'linear-gradient(90deg, rgba(110,231,183,.85), rgba(79,115,255,.85))';
+          }
+          if (t.status === 'blocked'){
+            bar.style.background = 'linear-gradient(90deg, rgba(255,107,107,.85), rgba(255,209,102,.55))';
+          }
+
+          const label = document.createElement('div');
+          label.className = 'label';
+          label.textContent = t.name;
+          bar.appendChild(label);
+
+          const hL = document.createElement('div');
+          hL.className = 'handle left';
+          const hR = document.createElement('div');
+          hR.className = 'handle right';
+          bar.appendChild(hL);
+          bar.appendChild(hR);
+
+          attachDrag(bar, { kind:'bar' });
+          attachResize(hL, { side:'start' });
+          attachResize(hR, { side:'end' });
+
+          bar.addEventListener('click', (e) => { e.stopPropagation(); select(id); });
+
+          grid.appendChild(bar);
+          state.barRects.set(id, { x:left, y: top+7, w: width, h: 18, kind:'bar' });
+        }
+      }
+
+      function renderDependencies(){
+        depsSvg.innerHTML = '';
+        depsSvg.setAttribute('width', grid.scrollWidth);
+        depsSvg.setAttribute('height', grid.scrollHeight);
+
+        if (!state.showDeps) return;
+
+        // marker
+        const defs = document.createElementNS('http://www.w3.org/2000/svg','defs');
+        const marker = document.createElementNS('http://www.w3.org/2000/svg','marker');
+        marker.setAttribute('id','arrow');
+        marker.setAttribute('markerWidth','10');
+        marker.setAttribute('markerHeight','8');
+        marker.setAttribute('refX','9');
+        marker.setAttribute('refY','4');
+        marker.setAttribute('orient','auto');
+        const tip = document.createElementNS('http://www.w3.org/2000/svg','path');
+        tip.setAttribute('d','M0,0 L10,4 L0,8 Z');
+        tip.setAttribute('fill','rgba(231,236,255,.65)');
+        marker.appendChild(tip);
+        defs.appendChild(marker);
+
+        const markerC = document.createElementNS('http://www.w3.org/2000/svg','marker');
+        markerC.setAttribute('id','arrowC');
+        markerC.setAttribute('markerWidth','10');
+        markerC.setAttribute('markerHeight','8');
+        markerC.setAttribute('refX','9');
+        markerC.setAttribute('refY','4');
+        markerC.setAttribute('orient','auto');
+        const tipC = document.createElementNS('http://www.w3.org/2000/svg','path');
+        tipC.setAttribute('d','M0,0 L10,4 L0,8 Z');
+        tipC.setAttribute('fill','rgba(255,107,107,.75)');
+        markerC.appendChild(tipC);
+        defs.appendChild(markerC);
+
+        depsSvg.appendChild(defs);
+
+        // build critical map
+        const criticalPairs = new Set();
+        for (const l of (data.links||[])){
+          if (l.critical) criticalPairs.add(`${l.from}->${l.to}`);
+        }
+
+        // for each task with deps, draw from dep to task
+        for (const t of state.tasksById.values()){
+          if (!t.deps || !t.deps.length) continue;
+          for (const fromId of t.deps){
+            // only draw if both are currently visible (simpler, avoids misalignment on collapse)
+            if (!state.rowIndexById.has(fromId) || !state.rowIndexById.has(t.id)) continue;
+            const a = state.tasksById.get(fromId);
+            if (!a) continue;
+
+            const ra = state.barRects.get(fromId);
+            const rb = state.barRects.get(t.id);
+            if (!ra || !rb) continue;
+
+            const critical = criticalPairs.has(`${fromId}->${t.id}`);
+
+            // anchor points
+            const ax = (a.type === 'milestone') ? ra.x : (ra.x + ra.w);
+            const ay = (a.type === 'milestone') ? (state.rowIndexById.get(fromId)*32 + 16) : (ra.y + ra.h/2);
+
+            const bx = (t.type === 'milestone') ? rb.x : rb.x;
+            const by = (t.type === 'milestone') ? (state.rowIndexById.get(t.id)*32 + 16) : (rb.y + rb.h/2);
+
+            const midX = ax + 14;
+            const endX = bx - 10;
+            const bend = clamp((endX - midX), 12, 80);
+
+            const d = `M ${ax} ${ay} L ${midX} ${ay} C ${midX+bend} ${ay}, ${endX-bend} ${by}, ${endX} ${by} L ${bx} ${by}`;
+
+            const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+            path.setAttribute('d', d);
+            path.setAttribute('class', 'depPath' + (critical ? ' critical' : ''));
+            path.setAttribute('marker-end', critical ? 'url(#arrowC)' : 'url(#arrow)');
+            depsSvg.appendChild(path);
+          }
+        }
+      }
+
+      function renderAll(){
+        normalizeSummaries();
+        computeViewRange();
+        flattenVisible();
+        renderTimelineHeader();
+        renderLeft();
+
+        // grid sizing
+        document.documentElement.style.setProperty('--rows', String(state.visible.length));
+
+        // ensure grid width/height correct
+        grid.style.width = `calc(var(--days) * var(--day-w))`;
+        grid.style.height = `calc(var(--rows) * var(--row-h))`;
+
+        renderGridDecor();
+        renderBars();
+        renderDependencies();
+
+        // keep selection visible
+        if (state.selectedId && state.rowIndexById.has(state.selectedId)){
+          ensureRowVisible(state.selectedId);
+        }
+      }
+
+      /*** Selection + scrolling ***/
+      function select(id){
+        state.selectedId = id;
+        // update row highlight
+        $$('.row', leftScroll).forEach(r => r.classList.toggle('selected', r.dataset.id === id));
+        // update bar highlight
+        $$('.bar, .milestoneNode', grid).forEach(n => n.classList.toggle('selected', n.dataset.id === id));
+        renderDependencies();
+      }
+
+      function ensureRowVisible(id){
+        const row = state.rowIndexById.get(id);
+        if (row == null) return;
+        const y = row * parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-h'));
+        const rowH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--row-h'));
+
+        const top = leftScroll.scrollTop;
+        const bottom = top + leftScroll.clientHeight;
+        if (y < top) leftScroll.scrollTop = y;
+        else if (y + rowH > bottom) leftScroll.scrollTop = y - leftScroll.clientHeight + rowH;
+
+        // sync right
+        rightScroll.scrollTop = leftScroll.scrollTop;
+      }
+
+      /*** Scroll sync ***/
+      let syncing = false;
+      leftScroll.addEventListener('scroll', () => {
+        if (syncing) return;
+        syncing = true;
+        rightScroll.scrollTop = leftScroll.scrollTop;
+        syncing = false;
+      }, {passive:true});
+      rightScroll.addEventListener('scroll', () => {
+        if (syncing) return;
+        syncing = true;
+        leftScroll.scrollTop = rightScroll.scrollTop;
+        // keep dependency svg aligned horizontally as well; it's inside grid so ok.
+        syncing = false;
+      }, {passive:true});
+
+      /*** Drag/Resize interactions ***/
+      function pointerPosInGrid(ev){
+        const rect = grid.getBoundingClientRect();
+        return { x: ev.clientX - rect.left + rightScroll.scrollLeft, y: ev.clientY - rect.top + rightScroll.scrollTop };
+      }
+
+      function attachDrag(el, {kind}){
+        el.addEventListener('pointerdown', (ev) => {
+          if (ev.button !== 0) return;
+          // prevent bar drag if clicking handle
+          if (ev.target && ev.target.classList && ev.target.classList.contains('handle')) return;
+          ev.preventDefault();
+          const id = el.dataset.id;
+          select(id);
+          el.setPointerCapture(ev.pointerId);
+          const t = state.tasksById.get(id);
+          const dayW = pxPerDay();
+          const start = pointerPosInGrid(ev);
+
+          const base = {
+            id,
+            kind,
+            mode: 'move',
+            startX: start.x,
+            orig: structuredClone(t),
+            dayW
+          };
+          state.drag = base;
+        });
+
+        el.addEventListener('pointermove', (ev) => {
+          if (!state.drag || state.drag.id !== el.dataset.id || state.drag.mode !== 'move') return;
+          const {x} = pointerPosInGrid(ev);
+          const dx = x - state.drag.startX;
+          const deltaDays = Math.round(dx / state.drag.dayW);
+          if (deltaDays === 0) return;
+          applyMove(state.drag.id, deltaDays);
+          state.drag.startX = x;
+        });
+
+        el.addEventListener('pointerup', (ev) => {
+          if (!state.drag || state.drag.id !== el.dataset.id) return;
+          el.releasePointerCapture(ev.pointerId);
+          state.drag = null;
+          normalizeSummaries();
+          saveToLocal(data);
+          renderAll();
+        });
+      }
+
+      function attachResize(handleEl, {side}){
+        handleEl.addEventListener('pointerdown', (ev) => {
+          if (ev.button !== 0) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          const bar = handleEl.closest('.bar');
+          const id = bar.dataset.id;
+          select(id);
+          bar.setPointerCapture(ev.pointerId);
+          const t = state.tasksById.get(id);
+          const start = pointerPosInGrid(ev);
+          state.drag = {
+            id,
+            kind:'bar',
+            mode: side === 'start' ? 'resizeStart' : 'resizeEnd',
+            startX: start.x,
+            orig: structuredClone(t),
+            dayW: pxPerDay(),
+          };
+        });
+
+        handleEl.addEventListener('pointermove', (ev) => {
+          const bar = handleEl.closest('.bar');
+          if (!state.drag || state.drag.id !== bar.dataset.id) return;
+          if (state.drag.mode !== 'resizeStart' && state.drag.mode !== 'resizeEnd') return;
+          const {x} = pointerPosInGrid(ev);
+          const dx = x - state.drag.startX;
+          const deltaDays = Math.round(dx / state.drag.dayW);
+          if (deltaDays === 0) return;
+          applyResize(state.drag.id, state.drag.mode, deltaDays);
+          state.drag.startX = x;
+        });
+
+        handleEl.addEventListener('pointerup', (ev) => {
+          const bar = handleEl.closest('.bar');
+          if (!state.drag || state.drag.id !== bar.dataset.id) return;
+          bar.releasePointerCapture(ev.pointerId);
+          state.drag = null;
+          normalizeSummaries();
+          saveToLocal(data);
+          renderAll();
+        });
+      }
+
+      function applyMove(id, deltaDays){
+        const t = state.tasksById.get(id);
+        if (!t) return;
+        // For summary, move entire subtree.
+        if (t.type === 'summary' && t.children && t.children.length){
+          moveSubtree(id, deltaDays);
+          toast('Moved summary', `${t.name}: shifted by ${deltaDays} day(s).`);
+          renderBars();
+          renderDependencies();
+          renderLeft();
+          return;
+        }
+        if (t.type === 'milestone'){
+          const d = addDays(parseDate(t.date), deltaDays);
+          t.date = fmt(d);
+          toast('Moved milestone', `${t.name}: ${fmt(d)}.`);
+        } else {
+          const s = addDays(parseDate(t.start), deltaDays);
+          const e = addDays(parseDate(t.end), deltaDays);
+          t.start = fmt(s);
+          t.end = fmt(e);
+          toast('Moved task', `${t.name}: ${t.start} → ${t.end}.`);
+        }
+        normalizeSummaries();
+        renderBars();
+        renderDependencies();
+        renderLeft();
+      }
+
+      function moveSubtree(id, deltaDays){
+        const t = state.tasksById.get(id);
+        if (!t) return;
+        if (t.type === 'milestone'){
+          t.date = fmt(addDays(parseDate(t.date), deltaDays));
+        } else {
+          t.start = fmt(addDays(parseDate(t.start), deltaDays));
+          t.end = fmt(addDays(parseDate(t.end), deltaDays));
+        }
+        if (t.children && t.children.length){
+          for (const cid of t.children) moveSubtree(cid, deltaDays);
+        }
+      }
+
+      function applyResize(id, mode, deltaDays){
+        const t = state.tasksById.get(id);
+        if (!t || t.type !== 'task'){
+          // do not resize summary/milestone in this demo
+          return;
+        }
+        const s = parseDate(t.start);
+        const e = parseDate(t.end);
+        if (mode === 'resizeStart'){
+          const ns = addDays(s, deltaDays);
+          if (ns > e) return;
+          t.start = fmt(ns);
+          toast('Resized', `${t.name}: start → ${t.start}`);
+        } else {
+          const ne = addDays(e, deltaDays);
+          if (ne < s) return;
+          t.end = fmt(ne);
+          toast('Resized', `${t.name}: end → ${t.end}`);
+        }
+        normalizeSummaries();
+        renderBars();
+        renderDependencies();
+        renderLeft();
+      }
+
+      /*** Controls ***/
+      $('#zoomIn').addEventListener('click', () => setZoom(state.zoomIndex+1));
+      $('#zoomOut').addEventListener('click', () => setZoom(state.zoomIndex-1));
+      $('#toggleDeps').addEventListener('click', () => {
+        state.showDeps = !state.showDeps;
+        $('#toggleDeps').classList.toggle('primary', state.showDeps);
+        renderDependencies();
+      });
+
+      $('#expandAll').addEventListener('click', () => {
+        state.collapsed.clear();
+        for (const t of state.tasksById.values()) t.collapsed = false;
+        saveToLocal(data);
+        renderAll();
+      });
+      $('#collapseAll').addEventListener('click', () => {
+        // keep root expanded but collapse summaries
+        state.collapsed.clear();
+        for (const t of state.tasksById.values()){
+          if (t.type === 'summary' && t.children && t.children.length && t.id !== 'P'){
+            state.collapsed.add(t.id);
+            t.collapsed = true;
+          }
+        }
+        saveToLocal(data);
+        renderAll();
+      });
+
+      $('#jumpToday').addEventListener('click', () => {
+        const now = startOfDayUTC(new Date());
+        const idx = dayIndexOf(now);
+        const x = clamp(idx * pxPerDay() - rightScroll.clientWidth/2, 0, grid.scrollWidth);
+        rightScroll.scrollLeft = x;
+      });
+
+      $('#reset').addEventListener('click', () => {
+        localStorage.removeItem('gantt_demo_v1');
+        data = structuredClone(DEMO);
+        indexData();
+        state.selectedId = null;
+        toast('Reset', 'Demo schedule restored.');
+        renderAll();
+      });
+
+      q.addEventListener('input', () => {
+        state.filter = q.value;
+        renderAll();
+      });
+
+      // Keyboard shortcuts
+      document.addEventListener('keydown', (e) => {
+        if (e.key === '/' && document.activeElement !== q){
+          e.preventDefault();
+          q.focus();
+          q.select();
+        }
+        if (e.key === 'Escape'){
+          if (document.activeElement === q){
+            q.value = '';
+            state.filter = '';
+            q.blur();
+            renderAll();
+          }
+          state.selectedId = null;
+          $$('.row', leftScroll).forEach(r => r.classList.remove('selected'));
+          $$('.bar, .milestoneNode', grid).forEach(n => n.classList.remove('selected'));
+          renderDependencies();
+        }
+      });
+
+      // Click empty grid to clear selection
+      grid.addEventListener('click', () => {
+        state.selectedId = null;
+        $$('.row', leftScroll).forEach(r => r.classList.remove('selected'));
+        $$('.bar, .milestoneNode', grid).forEach(n => n.classList.remove('selected'));
+        renderDependencies();
+      });
+
+      // Better horizontal scroll with Shift+wheel
+      rightScroll.addEventListener('wheel', (e) => {
+        if (!e.shiftKey) return;
+        e.preventDefault();
+        rightScroll.scrollLeft += e.deltaY;
+      }, {passive:false});
+
+      // Keep dependency svg matching after horizontal scroll/resize
+      const ro = new ResizeObserver(() => {
+        renderDependencies();
+      });
+      ro.observe(grid);
+
+      /*** Boot ***/
+      indexData();
+      setZoom(state.zoomIndex);
+      // initial render is called by setZoom
+
+      // scroll to today by default
+      setTimeout(() => $('#jumpToday').click(), 50);
+      toast('Tip', 'Drag bars to move; drag handles to resize (tasks).', 3200);
+
+      // Expose minimal debug
+      window.__gantt = { state, data };
+    })();
+  </script>
+</body>
+</html>

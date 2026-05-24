@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>行星生态系统模拟器</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0a1a;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Segoe UI', sans-serif;
+    color: #e0e8ff;
+    overflow: hidden;
+  }
+  #title {
+    font-size: 1.4rem;
+    letter-spacing: 0.2em;
+    margin-bottom: 12px;
+    color: #7ec8e3;
+    text-shadow: 0 0 18px #3af;
+    z-index: 10;
+  }
+  #canvas-wrap {
+    position: relative;
+    width: 700px;
+    height: 700px;
+  }
+  canvas {
+    display: block;
+    border-radius: 50%;
+    box-shadow: 0 0 60px #1a3a6a, 0 0 120px #0a1a3a;
+  }
+  #controls {
+    display: flex;
+    gap: 14px;
+    margin-top: 16px;
+    flex-wrap: wrap;
+    justify-content: center;
+    z-index: 10;
+  }
+  button {
+    background: rgba(30,60,120,0.7);
+    color: #a0d4ff;
+    border: 1px solid #2a6aaa;
+    border-radius: 8px;
+    padding: 8px 18px;
+    font-size: 0.9rem;
+    cursor: pointer;
+    transition: background 0.2s, box-shadow 0.2s;
+    letter-spacing: 0.05em;
+  }
+  button:hover { background: rgba(50,100,200,0.8); box-shadow: 0 0 12px #3af; }
+  button.active { background: rgba(0,180,255,0.3); border-color: #0cf; box-shadow: 0 0 10px #0cf; }
+  #stats {
+    display: flex;
+    gap: 22px;
+    margin-top: 10px;
+    font-size: 0.82rem;
+    color: #7ad;
+    letter-spacing: 0.06em;
+  }
+  .stat { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .stat span:first-child { font-size: 0.7rem; color: #5af; }
+  #info {
+    margin-top: 8px;
+    font-size: 0.78rem;
+    color: #567;
+    letter-spacing: 0.04em;
+  }
+</style>
+</head>
+<body>
+<div id="title">🌍 行星生态系统模拟器</div>
+<div id="canvas-wrap">
+  <canvas id="c" width="700" height="700"></canvas>
+</div>
+<div id="stats">
+  <div class="stat"><span>水位</span><span id="s-water">50%</span></div>
+  <div class="stat"><span>树木</span><span id="s-trees">0</span></div>
+  <div class="stat"><span>云层</span><span id="s-clouds">0</span></div>
+  <div class="stat"><span>雨滴</span><span id="s-rain">0</span></div>
+  <div class="stat"><span>状态</span><span id="s-state">正常</span></div>
+</div>
+<div id="controls">
+  <button id="btn-rain">☁ 触发降雨</button>
+  <button id="btn-flood">💧 洪水模式</button>
+  <button id="btn-drought">🔥 干旱模式</button>
+  <button id="btn-normal">🌿 正常模式</button>
+  <button id="btn-meteor">☄ 陨石撞击</button>
+  <button id="btn-seed">🌱 播种</button>
+</div>
+<div id="info">点击行星表面可手动放置水滴 · 树木会随水位自动生长与枯萎</div>
+
+<script>
+(function(){
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const W = 700, H = 700;
+  const CX = W/2, CY = H/2;
+  const PR = 260; // planet radius
+
+  // ---- State ----
+  let waterLevel = 0.50; // 0..1
+  let mode = 'normal'; // normal, flood, drought
+  let time = 0;
+
+  // ---- Collections ----
+  let drops = [];    // water drops
+  let trees = [];    // trees
+  let clouds = [];   // clouds
+  let raindrops = []; // falling rain
+  let particles = []; // explosion particles
+  let ripples = [];  // water ripples
+
+  // ---- Helpers ----
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function randInt(a, b) { return Math.floor(rand(a, b+1)); }
+  function clamp(v,a,b) { return Math.max(a, Math.min(b, v)); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  // Convert polar (angle from top, r) to canvas xy
+  function polarToXY(ang, r) {
+    return { x: CX + Math.sin(ang) * r, y: CY - Math.cos(ang) * r };
+  }
+
+  // ---- Planet Surface Color ----
+  function getPlanetColors() {
+    if (waterLevel > 0.85) return { land: '#1a3a1a', ocean: '#0a2a6a', sky: '#0a1a4a' };
+    if (waterLevel > 0.6) return { land: '#2a5a2a', ocean: '#1a4a8a', sky: '#0d2050' };
+    if (waterLevel > 0.35) return { land: '#4a7a3a', ocean: '#2a6aaa', sky: '#152560' };
+    if (waterLevel > 0.15) return { land: '#8a6a2a', ocean: '#3a5a7a', sky: '#1a2a50' };
+    return { land: '#8a4a1a', ocean: '#5a4a2a', sky: '#2a1a10' };
+  }
+
+  function getStateLabel() {
+    if (waterLevel > 0.85) return '洪水';
+    if (waterLevel > 0.6) return '湿润';
+    if (waterLevel > 0.35) return '正常';
+    if (waterLevel > 0.15) return '干旱';
+    return '荒漠';
+  }
+
+  // ---- Draw Planet Background ----
+  function drawPlanet() {
+    const colors = getPlanetColors();
+
+    // Space background (already drawn outside)
+    // Planet base
+    const grad = ctx.createRadialGradient(CX-60, CY-60, 10, CX, CY, PR);
+    grad.addColorStop(0, lightenColor(colors.land, 40));
+    grad.addColorStop(0.5, colors.land);
+    grad.addColorStop(1, darkenColor(colors.land, 40));
+    ctx.beginPath();
+    ctx.arc(CX, CY, PR, 0, Math.PI*2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Terrain patches
+    drawTerrain(colors);
+
+    // Ocean
+    drawOcean(colors);
+  }
+
+  function lightenColor(hex, amt) {
+    let r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+    return '#' + [clamp(r+amt,0,255), clamp(g+amt,0,255), clamp(b+amt,0,255)].map(v=>v.toString(16).padStart(2,'0')).join('');
+  }
+  function darkenColor(hex, amt) { return lightenColor(hex, -amt); }
+
+  function drawTerrain(colors) {
+    // Draw continent-like blobs using pre-seeded shapes
+    const continents = [
+      { ax: 0.3, ay: -0.2, rx: 100, ry: 70 },
+      { ax: -0.4, ay: 0.1, rx: 80, ry: 90 },
+      { ax: 0.1, ay: 0.4, rx: 110, ry: 60 },
+      { ax: -0.15, ay: -0.5, rx: 70, ry: 50 },
+    ];
+    for (const c of continents) {
+      const cx2 = CX + c.ax * PR;
+      const cy2 = CY + c.ay * PR;
+      const grad = ctx.createRadialGradient(cx2, cy2, 0, cx2, cy2, c.rx);
+      grad.addColorStop(0, lightenColor(colors.land, 20));
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(CX, CY, PR, 0, Math.PI*2);
+      ctx.clip();
+      ctx.beginPath();
+      ctx.ellipse(cx2, cy2, c.rx, c.ry, 0, 0, Math.PI*2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawOcean(colors) {
+    // Water fills bottom portion based on waterLevel
+    const waterAngle = Math.PI * 2 * waterLevel;
+    const waterY = CY + PR * Math.cos(waterAngle * 0.5) * 0.5;
+    // Simplified: draw horizontal "sea level" fill
+    const seaY = CY + PR * (1 - 2 * waterLevel) * 0.8;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(CX, CY, PR, 0, Math.PI*2);
+    ctx.clip();
+
+    // Ocean fill
+    const wGrad = ctx.createLinearGradient(0, seaY, 0, CY + PR);
+    wGrad.addColorStop(0, colors.ocean + 'cc');
+    wGrad.addColorStop(0.3, colors.ocean);
+    wGrad.addColorStop(1, darkenColor(colors.ocean, 30));
+    ctx.fillStyle = wGrad;
+    ctx.fillRect(CX - PR, seaY, PR * 2, CY + PR - seaY);
+
+    // Animated waves on surface
+    ctx.beginPath();
+    ctx.moveTo(CX - PR, seaY);
+    for (let x = CX - PR; x <= CX + PR; x += 4) {
+      const wave = Math.sin((x * 0.04) + time * 0.04) * 4 + Math.sin((x * 0.025) + time * 0.06) * 2;
+      ctx.lineTo(x, seaY + wave);
+    }
+    ctx.lineTo(CX + PR, CY + PR);
+    ctx.lineTo(CX - PR, CY + PR);
+    ctx.closePath();
+    ctx.fillStyle = colors.ocean + 'aa';
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  // ---- Atmosphere & Glow ----
+  function drawAtmosphere() {
+    const colors = getPlanetColors();
+    // Atmosphere ring
+    const atmGrad = ctx.createRadialGradient(CX, CY, PR - 10, CX, CY, PR + 40);
+    atmGrad.addColorStop(0, 'rgba(100,180,255,0.18)');
+    atmGrad.addColorStop(0.4, 'rgba(60,140,255,0.10)');
+    atmGrad.addColorStop(1, 'rgba(30,80,200,0)');
+    ctx.beginPath();
+    ctx.arc(CX, CY, PR + 40, 0, Math.PI*2);
+    ctx.fillStyle = atmGrad;
+    ctx.fill();
+
+    // Shine highlight
+    const shineGrad = ctx.createRadialGradient(CX - 80, CY - 80, 10, CX - 50, CY - 50, 180);
+    shineGrad.addColorStop(0, 'rgba(255,255,255,0.12)');
+    shineGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(CX, CY, PR, 0, Math.PI*2);
+    ctx.clip();
+    ctx.fillStyle = shineGrad;
+    ctx.fillRect(CX - PR, CY - PR, PR*2, PR*2);
+    ctx.restore();
+  }
+
+  // ---- Space Background ----
+  let stars = [];
+  function initStars() {
+    stars = [];
+    for (let i = 0; i < 200; i++) {
+      stars.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: Math.random() * 1.5 + 0.3,
+        a: Math.random(),
+        da: (Math.random() - 0.5) * 0.008
+      });
+    }
+  }
+
+  function drawSpace() {
+    ctx.fillStyle = '#070714';
+    ctx.fillRect(0, 0, W, H);
+    for (const s of stars) {
+      s.a = clamp(s.a + s.da, 0.1, 1);
+      if (s.a <= 0.11 || s.a >= 0.99) s.da = -s.da;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+      ctx.fillStyle = `rgba(200,220,255,${s.a})`;
+      ctx.fill();
+    }
+    // Planet shadow clip (to not draw stars inside planet)
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(CX, CY, PR + 42, 0, Math.PI*2);
+    ctx.fillStyle = '#070714';
+    // Don't fill - we draw stars first then planet on top
+    ctx.restore();
+  }
+
+  // ---- Trees ----
+  function spawnTree() {
+    if (trees.length >= 30) return;
+    // Pick angle on planet surface (above water)
+    const seaAng = Math.asin(clamp(1 - 2 * waterLevel * 0.8, -1, 1));
+    const minAng = -(Math.PI * 0.9 - seaAng);
+    const maxAng = Math.PI * 0.9 - seaAng;
+    if (minAng >= maxAng) return;
+    const ang = rand(minAng, maxAng);
+    trees.push({
+      ang, // angle from top
+      r: PR, // base radius
+      height: 0,
+      maxHeight: rand(18, 38),
+      age: 0,
+      maxAge: rand(400, 900),
+      state: 'growing', // growing, mature, dying
+      sway: rand(0, Math.PI * 2),
+      color: `hsl(${randInt(95,145)}, ${randInt(50,80)}%, ${randInt(25,45)}%)`,
+      trunkColor: `hsl(${randInt(20,40)}, ${randInt(30,50)}%, ${randInt(18,30)}%)`
+    });
+  }
+
+  function updateTrees() {
+    const seaY = CY + PR * (1 - 2 * waterLevel) * 0.8;
+    for (let i = trees.length - 1; i >= 0; i--) {
+      const t = trees[i];
+      t.age++;
+      t.sway += 0.02;
+
+      // Check if submerged
+      const pos = polarToXY(t.ang, PR);
+      if (pos.y > seaY) {
+        t.state = 'dying';
+      }
+
+      // Check drought
+      if (waterLevel < 0.1 && t.state !== 'dying') {
+        t.state = 'dying';
+      }
+
+      if (t.state === 'growing') {
+        t.height = Math.min(t.maxHeight, t.height + 0.3);
+        if (t.height >= t.maxHeight) t.state = 'mature';
+      } else if (t.state === 'mature') {
+        if (t.age > t.maxAge) t.state = 'dying';
+        // Trees release water vapor occasionally
+        if (waterLevel > 0.3 && Math.random() < 0.002) {
+          spawnCloud(t.ang);
+        }
+      } else if (t.state === 'dying') {
+        t.height = Math.max(0, t.height - 0.4);
+        if (t.height <= 0) {
+          trees.splice(i, 1);
+          continue;
+        }
+      }
+    }
+
+    // Auto-spawn trees based on water level
+    if (waterLevel > 0.2 && waterLevel < 0.9 && trees.length < 20 && Math.random() < 0.015) {
+      spawnTree();
+    }
+  }
+
+  function drawTree(t) {
+    const pos = polarToXY(t.ang, t.r);
+    // Normal vector (pointing outward from planet center)
+    const nx = (pos.x - CX) / PR;
+    const ny = (pos.y - CY) / PR;
+
+    const sway = Math.sin(t.sway) * 2 * (t.height / t.maxHeight);
+    const topX = pos.x + (nx + sway * 0.05) * t.height;
+    const topY = pos.y + (ny - Math.abs(sway * 0.02)) * t.height;
+
+    // Trunk
+    ctx.beginPath();
+    ctx.moveTo(pos.x, pos.y);
+    ctx.quadraticCurveTo(
+      pos.x + nx * t.height * 0.5 + sway,
+      pos.y + ny * t.height * 0.5,
+      topX, topY
+    );
+    ctx.strokeStyle = t.trunkColor;
+    ctx.lineWidth = Math.max(1.5, t.height * 0.12);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Foliage
+    if (t.state !== 'dying' || t.height > t.maxHeight * 0.4) {
+      const alpha = t.state === 'dying' ? 0.5 : 1;
+      const fRad = t.height * 0.45;
+      const fGrad = ctx.createRadialGradient(topX, topY, 0, topX, topY, fRad);
+      fGrad.addColorStop(0, t.color.replace('hsl', 'hsla').replace(')', `, ${alpha})`));
+      fGrad.addColorStop(1, t.color.replace('hsl', 'hsla').replace(')', `, 0)`));
+      ctx.beginPath();
+      ctx.arc(topX, topY, fRad, 0, Math.PI * 2);
+      ctx.fillStyle = fGrad;
+      ctx.fill();
+
+      // Second foliage layer
+      ctx.beginPath();
+      ctx.arc(topX - nx*fRad*0.3, topY - ny*fRad*0.3, fRad*0.65, 0, Math.PI*2);
+      ctx.fillStyle = t.color.replace('hsl', 'hsla').replace(')', `, ${alpha * 0.7})`);
+      ctx.fill();
+    }
+  }
+
+  // ---- Clouds ----
+  function spawnCloud(nearAng) {
+    if (clouds.length >= 15) return;
+    const ang = nearAng !== undefined ? nearAng + rand(-0.3, 0.3) : rand(-Math.PI, Math.PI);
+    const altitude = PR + rand(28, 65);
+    clouds.push({
+      ang,
+      altitude,
+      speed: rand(0.003, 0.008) * (Math.random() < 0.5 ? 1 : -1),
+      size: rand(28, 55),
+      opacity: rand(0.5, 0.9),
+      life: 0,
+      maxLife: rand(600, 1400),
+      raining: false,
+      rainTimer: 0
+    });
+  }
+
+  function updateClouds() {
+    // Spawn clouds based on water level
+    if (waterLevel > 0.25 && clouds.length < 12 && Math.random() < 0.012) {
+      spawnCloud();
+    }
+
+    for (let i = clouds.length - 1; i >= 0; i--) {
+      const c = clouds[i];
+      c.ang += c.speed;
+      c.life++;
+
+      if (c.life > c.maxLife) {
+        clouds.splice(i, 1);
+        continue;
+      }
+
+      // Rain triggering
+      if (!c.raining && waterLevel > 0.3 && Math.random() < 0.002) {
+        c.raining = true;
+        c.rainTimer = 0;
+      }
+
+      if (c.raining) {
+        c.rainTimer++;
+        if (c.rainTimer > 120) c.raining = false;
+        // Spawn raindrops
+        if (Math.random() < 0.6) {
+          const pos = polarToXY(c.ang, c.altitude);
+          raindrops.push({
+            x: pos.x + rand(-c.size * 0.4, c.size * 0.4),
+            y: pos.y + rand(-c.size * 0.4, c.size * 0.4),
+            vx: (CX - pos.x) * 0.02 + rand(-0.5, 0.5),
+            vy: (CY - pos.y) * 0.02,
+            life: 0,
+            maxLife: 60,
+            ang: c.ang
+          });
+        }
+      }
+    }
+  }
+
+  function drawCloud(c) {
+    const pos = polarToXY(c.ang, c.altitude);
+    const lifeFade = c.life < 40 ? c.life / 40 : c.life > c.maxLife - 60 ? (c.maxLife - c.life) / 60 : 1;
+    const alpha = c.opacity * lifeFade;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Draw puffy cloud
+    const puffs = [
+      { dx: 0, dy: 0, r: c.size * 0.5 },
+      { dx: c.size * 0.4, dy: c.size * 0.1, r: c.size * 0.38 },
+      { dx: -c.size * 0.4, dy: c.size * 0.1, r: c.size * 0.35 },
+      { dx: c.size * 0.2, dy: -c.size * 0.1, r: c.size * 0.3 },
+      { dx: -c.size * 0.2, dy: -c.size * 0.08, r: c.size * 0.28 },
+    ];
+
+    // Rotate cloud along planet surface
+    ctx.translate(pos.x, pos.y);
+    ctx.rotate(c.ang);
+
+    const cloudColor = c.raining ? 'rgba(100,110,130,' : 'rgba(220,230,255,';
+    for (const p of puffs) {
+      const g = ctx.createRadialGradient(p.dx, p.dy, 0, p.dx, p.dy, p.r);
+      g.addColorStop(0, cloudColor + '0.9)');
+      g.addColorStop(0.7, cloudColor + '0.6)');
+      g.addColorStop(1, cloudColor + '0)');
+      ctx.beginPath();
+      ctx.arc(p.dx, p.dy, p.r, 0, Math.PI*2);
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // ---- Rain ----
+  function updateRaindrops() {
+    for (let i = raindrops.length - 1; i >= 0; i--) {
+      const r = raindrops[i];
+      r.x += r.vx;
+      r.y += r.vy;
+      r.vx += (CX - r.x) * 0.0008;
+      r.vy += (CY - r.y) * 0.0008 + 0.15;
+      r.life++;
+
+      // Check if hit planet surface
+      const dx = r.x - CX, dy = r.y - CY;
+      if (dx*dx + dy*dy <= PR * PR * 1.01) {
+        // Splash
+        ripples.push({ x: r.x, y: r.y, r: 2, maxR: 18, alpha: 0.8 });
+        waterLevel = clamp(waterLevel + 0.0005, 0, 1);
+        raindrops.splice(i, 1);
+        continue;
+      }
+
+      if (r.life > r.maxLife) {
+        raindrops.splice(i, 1);
+      }
+    }
+  }
+
+  function drawRaindrops() {
+    ctx.save();
+    for (const r of raindrops) {
+      const alpha = 1 - r.life / r.maxLife;
+      ctx.strokeStyle = `rgba(160,200,255,${alpha * 0.8})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(r.x, r.y);
+      ctx.lineTo(r.x - r.vx * 3, r.y - r.vy * 3);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // ---- Water Drops (manual) ----
+  function spawnDrop(x, y) {
+    drops.push({
+      x, y,
+      vx: rand(-1, 1),
+      vy: rand(-2, 0.5),
+      r: rand(4, 8),
+      life: 0,
+      maxLife: 120
+    });
+  }
+
+  function updateDrops() {
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const d = drops[i];
+      // Gravity toward planet center
+      const dx = CX - d.x, dy = CY - d.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      const force = 0.25 / (dist * 0.01 + 0.1);
+      d.vx += dx / dist * force;
+      d.vy += dy / dist * force;
+      d.x += d.vx;
+      d.y += d.vy;
+      d.vx *= 0.98;
+      d.vy *= 0.98;
+      d.life++;
+
+      // Hit planet
+      if (dist <= PR + d.r * 0.5) {
+        ripples.push({ x: d.x, y: d.y, r: 3, maxR: 25, alpha: 0.9 });
+        waterLevel = clamp(waterLevel + 0.002, 0, 1);
+        drops.splice(i, 1);
+        continue;
+      }
+      if (d.life > d.maxLife) {
+        drops.splice(i, 1);
+      }
+    }
+  }
+
+  function drawDrops() {
+    for (const d of drops) {
+      const alpha = 1 - d.life / d.maxLife;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const g = ctx.createRadialGradient(d.x - d.r*0.3, d.y - d.r*0.3, 0, d.x, d.y, d.r);
+      g.addColorStop(0, 'rgba(200,230,255,0.95)');
+      g.addColorStop(0.6, 'rgba(100,170,255,0.7)');
+      g.addColorStop(1, 'rgba(50,120,200,0)');
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI*2);
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // ---- Ripples ----
+  function updateRipples() {
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i];
+      r.r += 1.2;
+      r.alpha -= 0.04;
+      if (r.alpha <= 0) ripples.splice(i, 1);
+    }
+  }
+
+  function drawRipples() {
+    for (const r of ripples) {
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, Math.PI*2);
+      ctx.strokeStyle = `rgba(150,200,255,${r.alpha})`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  // ---- Meteor/Explosion Particles ----
+  function spawnMeteor() {
+    // Spawn from edge
+    const ang = rand(0, Math.PI * 2);
+    const spawnR = 350;
+    const sx = CX + Math.cos(ang) * spawnR;
+    const sy = CY + Math.sin(ang) * spawnR;
+    // Aim roughly at planet
+    const tx = CX + rand(-80, 80);
+    const ty = CY + rand(-80, 80);
+    const dx = tx - sx, dy = ty - sy;
+    const len = Math.sqrt(dx*dx + dy*dy);
+    const speed = rand(6, 10);
+    particles.push({
+      type: 'meteor',
+      x: sx, y: sy,
+      vx: dx/len*speed, vy: dy/len*speed,
+      r: rand(5, 9),
+      life: 0, maxLife: 80,
+      trail: []
+    });
+  }
+
+  function updateParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life++;
+
+      if (p.type === 'meteor') {
+        p.trail.push({x: p.x, y: p.y});
+        if (p.trail.length > 14) p.trail.shift();
+        p.x += p.vx;
+        p.y += p.vy;
+        const dx = p.x - CX, dy = p.y - CY;
+        if (dx*dx + dy*dy <= PR * PR) {
+          // Explode
+          for (let j = 0; j < 30; j++) {
+            const eang = rand(0, Math.PI*2);
+            const espd = rand(1, 7);
+            particles.push({
+              type: 'spark',
+              x: p.x, y: p.y,
+              vx: Math.cos(eang)*espd,
+              vy: Math.sin(eang)*espd,
+              r: rand(1, 4),
+              life: 0, maxLife: rand(30, 60),
+              color: `hsl(${randInt(20,60)},100%,${randInt(60,90)}%)`
+            });
+          }
+          waterLevel = clamp(waterLevel - 0.08, 0, 1);
+          ripples.push({ x: p.x, y: p.y, r: 5, maxR: 60, alpha: 1 });
+          particles.splice(i, 1);
+          continue;
+        }
+        if (p.life > p.maxLife) { particles.splice(i, 1); continue; }
+      } else if (p.type === 'spark') {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= 0.92;
+        p.vy *= 0.92;
+        p.vy += 0.1;
+        if (p.life > p.maxLife) { particles.splice(i, 1); continue; }
+      }
+    }
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      const alpha = 1 - p.life / p.maxLife;
+      if (p.type === 'meteor') {
+        // Trail
+        for (let j = 0; j < p.trail.length; j++) {
+          const ta = (j / p.trail.length) * alpha * 0.7;
+          ctx.beginPath();
+          ctx.arc(p.trail[j].x, p.trail[j].y, p.r * (j/p.trail.length), 0, Math.PI*2);
+          ctx.fillStyle = `rgba(255,180,80,${ta})`;
+          ctx.fill();
+        }
+        // Meteor head
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+        const mg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+        mg.addColorStop(0, 'rgba(255,255,200,1)');
+        mg.addColorStop(0.5, 'rgba(255,140,40,0.9)');
+        mg.addColorStop(1, 'rgba(200,80,0,0)');
+        ctx.fillStyle = mg;
+        ctx.fill();
+      } else if (p.type === 'spark') {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r * alpha, 0, Math.PI*2);
+        ctx.fillStyle = p.color.replace('hsl', 'hsla').replace(')', `, ${alpha})`);
+        ctx.fill();
+      }
+    }
+  }
+
+  // ---- Mode Updates ----
+  function updateMode() {
+    if (mode === 'flood') {
+      waterLevel = clamp(waterLevel + 0.0015, 0, 1);
+    } else if (mode === 'drought') {
+      waterLevel = clamp(waterLevel - 0.001, 0, 1);
+    } else {
+      // Normal: equilibrium around 0.45
+      waterLevel += (0.45 - waterLevel) * 0.0005;
+    }
+  }
+
+  // ---- Canvas Mouse ----
+  canvas.addEventListener('click', e => {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const dx = x - CX, dy = y - CY;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if (dist < PR + 60 && dist > PR - 10) {
+      // On or near surface: spawn drop
+      spawnDrop(x, y);
+    } else if (dist < PR - 10) {
+      // Inside: splash
+      for (let i = 0; i < 3; i++) spawnDrop(x + rand(-20,20), y + rand(-20,20));
+    } else {
+      // Outside: manual drop falling in
+      spawnDrop(x, y);
+    }
+  });
+
+  // ---- Buttons ----
+  document.getElementById('btn-rain').addEventListener('click', () => {
+    for (let i = 0; i < 4; i++) spawnCloud(rand(-Math.PI, Math.PI));
+    // Force rain
+    clouds.forEach(c => { c.raining = true; c.rainTimer = 0; });
+  });
+
+  document.getElementById('btn-flood').addEventListener('click', () => {
+    mode = 'flood';
+    updateBtnActive();
+  });
+  document.getElementById('btn-drought').addEventListener('click', () => {
+    mode = 'drought';
+    updateBtnActive();
+  });
+  document.getElementById('btn-normal').addEventListener('click', () => {
+    mode = 'normal';
+    updateBtnActive();
+  });
+  document.getElementById('btn-meteor').addEventListener('click', () => {
+    spawnMeteor();
+  });
+  document.getElementById('btn-seed').addEventListener('click', () => {
+    for (let i = 0; i < 5; i++) spawnTree();
+  });
+
+  function updateBtnActive() {
+    document.getElementById('btn-flood').classList.toggle('active', mode === 'flood');
+    document.getElementById('btn-drought').classList.toggle('active', mode === 'drought');
+    document.getElementById('btn-normal').classList.toggle('active', mode === 'normal');
+  }
+  updateBtnActive();
+
+  // ---- Stats ----
+  function updateStats() {
+    document.getElementById('s-water').textContent = Math.round(waterLevel * 100) + '%';
+    document.getElementById('s-trees').textContent = trees.length;
+    document.getElementById('s-clouds').textContent = clouds.length;
+    document.getElementById('s-rain').textContent = raindrops.length;
+    document.getElementById('s-state').textContent = getStateLabel();
+  }
+
+  // ---- Cloud to spawn ----
+  function spawnCloud(nearAng) {
+    if (clouds.length >= 15) return;
+    const ang = nearAng !== undefined ? nearAng + rand(-0.3, 0.3) : rand(-Math.PI, Math.PI);
+    const altitude = PR + rand(28, 65);
+    clouds.push({
+      ang,
+      altitude,
+      speed: rand(0.003, 0.008) * (Math.random() < 0.5 ? 1 : -1),
+      size: rand(28, 55),
+      opacity: rand(0.5, 0.9),
+      life: 0,
+      maxLife: rand(600, 1400),
+      raining: false,
+      rainTimer: 0
+    });
+  }
+
+  // ---- Main Loop ----
+  function loop() {
+    time++;
+
+    // Update
+    updateMode();
+    updateDrops();
+    updateClouds();
+    updateRaindrops();
+    updateRipples();
+    updateTrees();
+    updateParticles();
+
+    // Draw
+    drawSpace();
+    drawPlanet();
+    drawAtmosphere();
+
+    // Planet clip for surface elements
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(CX, CY, PR, 0, Math.PI*2);
+    ctx.clip();
+    drawRipples();
+    // Draw trees
+    for (const t of trees) {
+      drawTree(t);
+    }
+    ctx.restore();
+
+    // Draw on top (clouds, rain outside clip)
+    for (const c of clouds) drawCloud(c);
+    drawRaindrops();
+    drawDrops();
+    drawParticles();
+
+    // Planet border
+    ctx.beginPath();
+    ctx.arc(CX, CY, PR, 0, Math.PI*2);
+    ctx.strokeStyle = 'rgba(100,160,255,0.2)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    updateStats();
+    requestAnimationFrame(loop);
+  }
+
+  // ---- Init ----
+  initStars();
+  // Spawn initial clouds and trees
+  for (let i = 0; i < 5; i++) spawnCloud();
+  for (let i = 0; i < 8; i++) spawnTree();
+
+  loop();
+})();
+</script>
+</body>
+</html>

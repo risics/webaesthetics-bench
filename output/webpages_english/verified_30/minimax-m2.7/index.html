@@ -1,0 +1,1666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VastAPI Buyer - GPU Resource Management</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-primary: #0a0e17;
+      --bg-secondary: #111827;
+      --bg-tertiary: #1f2937;
+      --accent-primary: #10b981;
+      --accent-secondary: #3b82f6;
+      --accent-warning: #f59e0b;
+      --accent-error: #ef4444;
+      --text-primary: #f9fafb;
+      --text-secondary: #9ca3af;
+      --border-color: #374151;
+      --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -2px rgba(0, 0, 0, 0.2);
+      --glow: 0 0 20px rgba(16, 185, 129, 0.3);
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    .mono { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
+
+    /* Header */
+    .header {
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border-color);
+      padding: 0 24px;
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+      font-size: 20px;
+    }
+
+    .logo-icon {
+      width: 36px;
+      height: 36px;
+      background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+    }
+
+    .user-menu {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .user-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: var(--bg-tertiary);
+      border: 2px solid var(--accent-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    /* Main Layout */
+    .main-container {
+      display: flex;
+      min-height: calc(100vh - 64px);
+    }
+
+    .sidebar {
+      width: 280px;
+      background: var(--bg-secondary);
+      border-right: 1px solid var(--border-color);
+      padding: 24px;
+      position: sticky;
+      top: 64px;
+      height: calc(100vh - 64px);
+      overflow-y: auto;
+    }
+
+    .content {
+      flex: 1;
+      padding: 24px;
+      overflow-x: hidden;
+    }
+
+    /* Stats Cards */
+    .stats-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .stat-card {
+      background: var(--bg-tertiary);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: var(--shadow);
+    }
+
+    .stat-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .stat-value {
+      font-size: 28px;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+
+    .stat-value.accent { color: var(--accent-primary); }
+    .stat-value.warning { color: var(--accent-warning); }
+    .stat-value.error { color: var(--accent-error); }
+
+    /* Tabs */
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border-color);
+      margin-bottom: 24px;
+      gap: 8px;
+    }
+
+    .tab {
+      padding: 12px 20px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      background: none;
+      border: none;
+      cursor: pointer;
+      position: relative;
+      transition: color 150ms ease-out;
+    }
+
+    .tab:hover { color: var(--text-primary); }
+
+    .tab.active {
+      color: var(--text-primary);
+    }
+
+    .tab.active::after {
+      content: '';
+      position: absolute;
+      bottom: -1px;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--accent-primary);
+      border-radius: 2px 2px 0 0;
+    }
+
+    .tab-content {
+      display: none;
+    }
+
+    .tab-content.active {
+      display: block;
+    }
+
+    /* Buttons */
+    .btn {
+      padding: 10px 20px;
+      font-size: 14px;
+      font-weight: 500;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      transition: all 150ms ease-out;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn:hover { filter: brightness(1.1); }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--accent-primary);
+      color: white;
+    }
+
+    .btn-secondary {
+      background: var(--bg-tertiary);
+      color: var(--text-primary);
+      border: 1px solid var(--border-color);
+    }
+
+    .btn-danger {
+      background: var(--accent-error);
+      color: white;
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-secondary);
+    }
+
+    .btn-ghost:hover {
+      background: var(--bg-tertiary);
+      color: var(--text-primary);
+    }
+
+    .btn-sm {
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+
+    .btn-block { width: 100%; justify-content: center; }
+
+    /* Form Elements */
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    .form-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .form-input, .form-select {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 14px;
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      color: var(--text-primary);
+      transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
+    }
+
+    .form-input:focus, .form-select:focus {
+      outline: none;
+      border-color: var(--accent-primary);
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+    }
+
+    .form-input::placeholder { color: var(--text-secondary); }
+
+    .form-select {
+      cursor: pointer;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%239ca3af' viewBox='0 0 16 16'%3E%3Cpath d='M8 11L3 6h10l-5 5z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 12px center;
+      padding-right: 36px;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+      transition: all 150ms ease-out;
+    }
+
+    .card:hover {
+      border-color: rgba(16, 185, 129, 0.5);
+      box-shadow: var(--shadow), var(--glow);
+    }
+
+    /* Offers Grid */
+    .offers-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .search-box {
+      position: relative;
+      flex: 1;
+      max-width: 400px;
+    }
+
+    .search-box input {
+      padding-left: 40px;
+    }
+
+    .search-box::before {
+      content: '🔍';
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 14px;
+    }
+
+    .offers-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 16px;
+    }
+
+    .offer-card {
+      cursor: pointer;
+    }
+
+    .offer-card.selected {
+      border-color: var(--accent-primary);
+      box-shadow: var(--shadow), var(--glow);
+    }
+
+    .offer-gpu {
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .offer-price {
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--accent-primary);
+    }
+
+    .offer-price span {
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--text-secondary);
+    }
+
+    .offer-details {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-color);
+    }
+
+    .offer-detail {
+      font-size: 13px;
+    }
+
+    .offer-detail-label {
+      color: var(--text-secondary);
+      font-size: 11px;
+      text-transform: uppercase;
+    }
+
+    /* Filters Panel */
+    .filters-panel {
+      background: var(--bg-tertiary);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+
+    .filter-row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .filter-group {
+      min-width: 160px;
+      flex: 1;
+    }
+
+    .filter-group label {
+      display: block;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+    }
+
+    /* Wizard */
+    .wizard-steps {
+      display: flex;
+      justify-content: center;
+      margin-bottom: 32px;
+      gap: 8px;
+    }
+
+    .wizard-step {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .step-number {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--bg-tertiary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .step-number.active {
+      background: var(--accent-primary);
+    }
+
+    .step-number.completed {
+      background: var(--accent-primary);
+    }
+
+    .step-label {
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .step-label.active { color: var(--text-primary); }
+
+    .step-connector {
+      width: 40px;
+      height: 2px;
+      background: var(--border-color);
+    }
+
+    .step-connector.completed { background: var(--accent-primary); }
+
+    .wizard-content {
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    .config-summary {
+      background: var(--bg-tertiary);
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+
+    .summary-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .summary-row:last-child { border-bottom: none; }
+
+    .summary-label { color: var(--text-secondary); }
+    .summary-value { font-weight: 600; }
+
+    /* Instance Table */
+    .table-container {
+      overflow-x: auto;
+      border-radius: 12px;
+      border: 1px solid var(--border-color);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th {
+      background: var(--bg-tertiary);
+      padding: 12px 16px;
+      text-align: left;
+      font-weight: 600;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border-color);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-color);
+      background: var(--bg-secondary);
+    }
+
+    tr:hover td { background: var(--bg-tertiary); }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .status-badge.running {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--accent-primary);
+    }
+
+    .status-badge.stopped {
+      background: rgba(156, 163, 175, 0.15);
+      color: var(--text-secondary);
+    }
+
+    .status-badge.error {
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--accent-error);
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .action-buttons {
+      display: flex;
+      gap: 6px;
+    }
+
+    /* Logs */
+    .logs-container {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .logs-toolbar {
+      background: var(--bg-tertiary);
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .logs-filters {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .log-level-filters {
+      display: flex;
+      gap: 8px;
+    }
+
+    .log-level-btn {
+      padding: 4px 10px;
+      font-size: 11px;
+      border-radius: 4px;
+      border: 1px solid var(--border-color);
+      background: transparent;
+      cursor: pointer;
+      transition: all 150ms ease-out;
+      font-weight: 500;
+    }
+
+    .log-level-btn.active { border-color: currentColor; }
+
+    .log-level-btn.info { color: var(--accent-secondary); }
+    .log-level-btn.warn { color: var(--accent-warning); }
+    .log-level-btn.error { color: var(--accent-error); }
+    .log-level-btn.debug { color: var(--text-secondary); }
+
+    .logs-display {
+      height: 400px;
+      overflow-y: auto;
+      padding: 12px 16px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .log-entry {
+      padding: 4px 0;
+      display: flex;
+      gap: 12px;
+      border-bottom: 1px solid rgba(55, 65, 81, 0.3);
+    }
+
+    .log-timestamp {
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .log-level {
+      font-weight: 600;
+      width: 50px;
+      text-align: center;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+
+    .log-level.info { color: var(--accent-secondary); background: rgba(59, 130, 246, 0.15); }
+    .log-level.warn { color: var(--accent-warning); background: rgba(245, 158, 11, 0.15); }
+    .log-level.error { color: var(--accent-error); background: rgba(239, 68, 68, 0.15); }
+    .log-level.debug { color: var(--text-secondary); background: rgba(156, 163, 175, 0.1); }
+
+    .log-instance { color: var(--accent-primary); width: 140px; }
+    .log-message { flex: 1; }
+
+    /* Modal */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms ease-out;
+    }
+
+    .modal-overlay.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal {
+      background: var(--bg-secondary);
+      border-radius: 12px;
+      padding: 24px;
+      max-width: 400px;
+      width: 90%;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      transform: scale(0.95);
+      transition: transform 150ms ease-out;
+    }
+
+    .modal-overlay.active .modal { transform: scale(1); }
+
+    .modal-title {
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+
+    .modal-text {
+      color: var(--text-secondary);
+      margin-bottom: 20px;
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 12px;
+      justify-content: flex-end;
+    }
+
+    /* Empty State */
+    .empty-state {
+      text-align: center;
+      padding: 48px 24px;
+      color: var(--text-secondary);
+    }
+
+    .empty-state-icon {
+      font-size: 48px;
+      margin-bottom: 16px;
+    }
+
+    .empty-state-title {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 8px;
+    }
+
+    /* Utility */
+    .mt-4 { margin-top: 16px; }
+    .mb-4 { margin-bottom: 16px; }
+    .text-center { text-align: center; }
+    .text-right { text-align: right; }
+    .flex { display: flex; }
+    .gap-2 { gap: 8px; }
+    .gap-4 { gap: 16px; }
+    .items-center { align-items: center; }
+    .justify-between { justify-content: space-between; }
+    .flex-1 { flex: 1; }
+    .hidden { display: none !important; }
+
+    /* Responsive */
+    @media (max-width: 1024px) {
+      .sidebar { display: none; }
+    }
+
+    @media (max-width: 768px) {
+      .header { padding: 0 16px; }
+      .content { padding: 16px; }
+      .offers-grid { grid-template-columns: 1fr; }
+      .filter-row { flex-direction: column; }
+      .wizard-steps { flex-direction: column; align-items: center; }
+      .step-connector { width: 2px; height: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="logo">
+      <div class="logo-icon">⚡</div>
+      <span>VastAPI Buyer</span>
+    </div>
+    <div class="user-menu">
+      <button class="btn btn-ghost btn-sm">Documentation</button>
+      <div class="user-avatar">JD</div>
+    </div>
+  </header>
+
+  <div class="main-container">
+    <aside class="sidebar">
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Active Instances</div>
+          <div class="stat-value accent" id="statActive">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Total GPU Hours</div>
+          <div class="stat-value" id="statHours">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Estimated Cost</div>
+          <div class="stat-value warning" id="statCost">$0.00</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Available Offers</div>
+          <div class="stat-value" id="statOffers">0</div>
+        </div>
+      </div>
+
+      <button class="btn btn-primary btn-block" onclick="switchTab('create')">
+        + New Instance
+      </button>
+    </aside>
+
+    <main class="content">
+      <div class="tabs">
+        <button class="tab active" data-tab="offers">Offers</button>
+        <button class="tab" data-tab="create">Create</button>
+        <button class="tab" data-tab="instances">Instances</button>
+        <button class="tab" data-tab="logs">Logs</button>
+      </div>
+
+      <!-- Offers Tab -->
+      <div class="tab-content active" id="tab-offers">
+        <div class="filters-panel">
+          <div class="filter-row">
+            <div class="filter-group">
+              <label>GPU Type</label>
+              <select class="form-select" id="filterGpuType">
+                <option value="">All GPUs</option>
+                <option value="NVIDIA A100">NVIDIA A100</option>
+                <option value="NVIDIA H100">NVIDIA H100</option>
+                <option value="NVIDIA RTX 4090">NVIDIA RTX 4090</option>
+                <option value="NVIDIA A6000">NVIDIA A6000</option>
+                <option value="AMD MI300">AMD MI300</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label>Region</label>
+              <select class="form-select" id="filterRegion">
+                <option value="">All Regions</option>
+                <option value="US-West">US-West</option>
+                <option value="US-East">US-East</option>
+                <option value="EU-Central">EU-Central</option>
+                <option value="Asia-Pacific">Asia-Pacific</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label>Min Memory</label>
+              <select class="form-select" id="filterMemory">
+                <option value="">Any</option>
+                <option value="8">8GB+</option>
+                <option value="16">16GB+</option>
+                <option value="24">24GB+</option>
+                <option value="40">40GB+</option>
+                <option value="80">80GB+</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label>Sort By</label>
+              <select class="form-select" id="filterSort">
+                <option value="price-asc">Price: Low to High</option>
+                <option value="price-desc">Price: High to Low</option>
+                <option value="memory-desc">Memory: High to Low</option>
+                <option value="popularity">Popularity</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="offers-header">
+          <div class="search-box">
+            <input type="text" class="form-input" id="offerSearch" placeholder="Search GPU models...">
+          </div>
+          <span class="text-secondary" style="font-size: 13px;">
+            <span id="offersCount">0</span> offers found
+          </span>
+        </div>
+
+        <div class="offers-grid" id="offersGrid"></div>
+      </div>
+
+      <!-- Create Tab -->
+      <div class="tab-content" id="tab-create">
+        <div class="wizard-steps">
+          <div class="wizard-step">
+            <div class="step-number active" id="step1Num">1</div>
+            <span class="step-label active" id="step1Label">Select Offer</span>
+          </div>
+          <div class="step-connector" id="stepConnector1"></div>
+          <div class="wizard-step">
+            <div class="step-number" id="step2Num">2</div>
+            <span class="step-label" id="step2Label">Configure</span>
+          </div>
+          <div class="step-connector" id="stepConnector2"></div>
+          <div class="wizard-step">
+            <div class="step-number" id="step3Num">3</div>
+            <span class="step-label" id="step3Label">Confirm</span>
+          </div>
+        </div>
+
+        <!-- Step 1: Select Offer -->
+        <div class="wizard-content" id="wizardStep1">
+          <h3 class="mb-4">Select a GPU Offer</h3>
+          <p class="text-secondary mb-4" style="font-size: 14px;">
+            Choose from available offers below or go back to the Offers tab to browse more options.
+          </p>
+          <div class="offers-grid" id="createOffersGrid"></div>
+        </div>
+
+        <!-- Step 2: Configure -->
+        <div class="wizard-content hidden" id="wizardStep2">
+          <h3 class="mb-4">Configure Instance</h3>
+          <div class="form-group">
+            <label class="form-label">Instance Name</label>
+            <input type="text" class="form-input" id="configName" placeholder="my-gpu-instance">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Number of Instances</label>
+            <select class="form-select" id="configCount">
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="5">5</option>
+              <option value="10">10</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Duration</label>
+            <select class="form-select" id="configDuration">
+              <option value="1">1 hour</option>
+              <option value="6">6 hours</option>
+              <option value="12">12 hours</option>
+              <option value="24" selected>24 hours</option>
+              <option value="168">7 days</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Auto-Renew</label>
+            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+              <input type="checkbox" id="configAutoRenew" checked>
+              <span style="font-size: 14px;">Automatically renew when session ends</span>
+            </label>
+          </div>
+          <div class="flex gap-2 mt-4">
+            <button class="btn btn-secondary" onclick="wizardPrev()">← Back</button>
+            <button class="btn btn-primary flex-1" onclick="wizardNext()">Next →</button>
+          </div>
+        </div>
+
+        <!-- Step 3: Confirm -->
+        <div class="wizard-content hidden" id="wizardStep3">
+          <h3 class="mb-4">Confirm & Launch</h3>
+          <div class="config-summary">
+            <div class="summary-row">
+              <span class="summary-label">GPU Type</span>
+              <span class="summary-value" id="summaryGpu">-</span>
+            </div>
+            <div class="summary-row">
+              <span class="summary-label">Region</span>
+              <span class="summary-value" id="summaryRegion">-</span>
+            </div>
+            <div class="summary-row">
+              <span class="summary-label">Instance Name</span>
+              <span class="summary-value" id="summaryName">-</span>
+            </div>
+            <div class="summary-row">
+              <span class="summary-label">Count</span>
+              <span class="summary-value" id="summaryCount">-</span>
+            </div>
+            <div class="summary-row">
+              <span class="summary-label">Duration</span>
+              <span class="summary-value" id="summaryDuration">-</span>
+            </div>
+            <div class="summary-row">
+              <span class="summary-label">Price / Hour</span>
+              <span class="summary-value" id="summaryPrice">-</span>
+            </div>
+            <div class="summary-row">
+              <span class="summary-label">Total Estimated Cost</span>
+              <span class="summary-value" style="color: var(--accent-primary);" id="summaryTotal">-</span>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button class="btn btn-secondary" onclick="wizardPrev()">← Back</button>
+            <button class="btn btn-primary flex-1" onclick="launchInstance()">🚀 Launch Instance</button>
+          </div>
+        </div>
+
+        <!-- Success -->
+        <div class="wizard-content hidden" id="wizardSuccess">
+          <div class="empty-state">
+            <div class="empty-state-icon">🎉</div>
+            <div class="empty-state-title">Instance Launched!</div>
+            <p class="mb-4">Your instance has been successfully created and is starting up.</p>
+            <p class="text-secondary mb-4" style="font-size: 13px;">
+              Instance ID: <span class="mono" id="newInstanceId">-</span>
+            </p>
+            <div class="flex gap-2 justify-center">
+              <button class="btn btn-secondary" onclick="resetWizard()">Create Another</button>
+              <button class="btn btn-primary" onclick="switchTab('instances')">View Instances</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Instances Tab -->
+      <div class="tab-content" id="tab-instances">
+        <div class="flex justify-between items-center mb-4">
+          <h3>Running Instances</h3>
+          <div class="flex gap-2">
+            <button class="btn btn-secondary btn-sm" onclick="stopAllInstances()">Stop All</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteStoppedInstances()">Delete Stopped</button>
+          </div>
+        </div>
+
+        <div class="table-container" id="instancesTable">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>GPU Type</th>
+                <th>Status</th>
+                <th>Region</th>
+                <th>Created</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="instancesBody">
+            </tbody>
+          </table>
+        </div>
+
+        <div class="empty-state" id="instancesEmpty">
+          <div class="empty-state-icon">🖥️</div>
+          <div class="empty-state-title">No Instances Yet</div>
+          <p class="mb-4">Create your first GPU instance to get started.</p>
+          <button class="btn btn-primary" onclick="switchTab('create')">Create Instance</button>
+        </div>
+      </div>
+
+      <!-- Logs Tab -->
+      <div class="tab-content" id="tab-logs">
+        <div class="logs-container">
+          <div class="logs-toolbar">
+            <div class="logs-filters">
+              <select class="form-select" id="logInstanceFilter" style="width: 160px;">
+                <option value="">All Instances</option>
+              </select>
+              <div class="log-level-filters">
+                <button class="log-level-btn info active" data-level="info">INFO</button>
+                <button class="log-level-btn warn active" data-level="warn">WARN</button>
+                <button class="log-level-btn error active" data-level="error">ERROR</button>
+                <button class="log-level-btn debug" data-level="debug">DEBUG</button>
+              </div>
+              <input type="text" class="form-input" id="logSearch" placeholder="Search logs..." style="width: 180px;">
+            </div>
+            <div class="flex gap-2 items-center">
+              <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px;">
+                <input type="checkbox" id="autoScroll" checked>
+                Auto-scroll
+              </label>
+              <button class="btn btn-ghost btn-sm" onclick="clearLogs()">Clear</button>
+              <button class="btn btn-ghost btn-sm" onclick="exportLogs()">Export</button>
+            </div>
+          </div>
+          <div class="logs-display" id="logsDisplay">
+            <div class="empty-state">
+              <div class="empty-state-icon">📋</div>
+              <div class="empty-state-title">No Logs Yet</div>
+              <p>Logs will appear here when instances are running.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Delete Confirmation Modal -->
+  <div class="modal-overlay" id="deleteModal">
+    <div class="modal">
+      <div class="modal-title">Delete Instance?</div>
+      <div class="modal-text">
+        This action cannot be undone. The instance will be permanently stopped and removed.
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button>
+        <button class="btn btn-danger" onclick="confirmDelete()">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // State
+    const state = {
+      offers: [],
+      instances: [],
+      logs: [],
+      selectedOffer: null,
+      wizardStep: 1,
+      deleteTarget: null,
+      logFilters: { info: true, warn: true, error: true, debug: false },
+      stats: { activeInstances: 0, totalHours: 0, totalCost: 0 }
+    };
+
+    // Sample Data
+    const sampleOffers = [
+      { id: 1, gpu: 'NVIDIA A100', memory: '80GB', vRam: '80', price: 2.50, compute: '312 TFLOPS', region: 'US-West', provider: 'CoreWeave', popularity: 95 },
+      { id: 2, gpu: 'NVIDIA A100', memory: '40GB', vRam: '40', price: 1.80, compute: '312 TFLOPS', region: 'US-East', provider: 'Lambda Labs', popularity: 88 },
+      { id: 3, gpu: 'NVIDIA H100', memory: '80GB', vRam: '80', price: 3.20, compute: '395 TFLOPS', region: 'US-West', provider: 'VastAI', popularity: 99 },
+      { id: 4, gpu: 'NVIDIA H100', memory: '80GB', vRam: '80', price: 2.90, compute: '395 TFLOPS', region: 'EU-Central', provider: '北方云', popularity: 85 },
+      { id: 5, gpu: 'NVIDIA RTX 4090', memory: '24GB', vRam: '24', price: 0.80, compute: '82 TFLOPS', region: 'US-West', provider: 'RunPod', popularity: 92 },
+      { id: 6, gpu: 'NVIDIA RTX 4090', memory: '24GB', vRam: '24', price: 0.65, compute: '82 TFLOPS', region: 'Asia-Pacific', provider: 'Massed Compute', popularity: 78 },
+      { id: 7, gpu: 'NVIDIA A6000', memory: '48GB', vRam: '48', price: 1.20, compute: '144 TFLOPS', region: 'US-East', provider: 'Lambda Labs', popularity: 82 },
+      { id: 8, gpu: 'NVIDIA A100', memory: '40GB', vRam: '40', price: 1.60, compute: '312 TFLOPS', region: 'EU-Central', provider: 'CoreWeave', popularity: 75 },
+      { id: 9, gpu: 'AMD MI300', memory: '128GB', vRam: '128', price: 4.50, compute: '520 TFLOPS', region: 'US-West', provider: 'VastAI', popularity: 70 },
+      { id: 10, gpu: 'NVIDIA H100', memory: '80GB', vRam: '80', price: 3.50, compute: '395 TFLOPS', region: 'Asia-Pacific', provider: '北方云', popularity: 88 },
+      { id: 11, gpu: 'NVIDIA RTX 4090', memory: '24GB', vRam: '24', price: 0.70, compute: '82 TFLOPS', region: 'US-East', provider: 'RunPod', popularity: 85 },
+      { id: 12, gpu: 'NVIDIA A6000', memory: '48GB', vRam: '48', price: 1.10, compute: '144 TFLOPS', region: 'EU-Central', provider: 'Lambda Labs', popularity: 68 }
+    ];
+
+    const sampleInstances = [
+      { id: 'inst-001', name: 'llm-inference-01', gpu: 'NVIDIA A100', status: 'running', region: 'US-West', created: new Date(Date.now() - 3600000 * 5), price: 2.50 },
+      { id: 'inst-002', name: 'stable-diffusion', gpu: 'NVIDIA RTX 4090', status: 'stopped', region: 'US-East', created: new Date(Date.now() - 3600000 * 24), price: 0.80 }
+    ];
+
+    const sampleLogs = [
+      { timestamp: new Date(Date.now() - 5000), level: 'info', instance: 'llm-inference-01', message: 'Container started successfully' },
+      { timestamp: new Date(Date.now() - 4000), level: 'info', instance: 'llm-inference-01', message: 'Model loaded: llama-2-70b-chat' },
+      { timestamp: new Date(Date.now() - 3000), level: 'warn', instance: 'llm-inference-01', message: 'Memory usage at 75%' },
+      { timestamp: new Date(Date.now() - 2000), level: 'info', instance: 'llm-inference-01', message: 'API server listening on port 8080' },
+      { timestamp: new Date(Date.now() - 1000), level: 'error', instance: 'llm-inference-01', message: 'Connection timeout to metadata service' }
+    ];
+
+    // Initialize
+    function init() {
+      state.offers = [...sampleOffers];
+      state.instances = [...sampleInstances];
+      state.logs = [...sampleLogs];
+
+      loadFromStorage();
+      renderOffers();
+      renderInstances();
+      renderLogs();
+      updateStats();
+      updateLogInstanceFilter();
+      setupEventListeners();
+    }
+
+    function loadFromStorage() {
+      const saved = localStorage.getItem('vastapi-stats');
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          state.stats = { ...state.stats, ...parsed };
+        } catch (e) {}
+      }
+    }
+
+    function saveToStorage() {
+      localStorage.setItem('vastapi-stats', JSON.stringify(state.stats));
+    }
+
+    // Tab Navigation
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab').forEach(tab => {
+        tab.classList.toggle('active', tab.dataset.tab === tabName);
+      });
+      document.querySelectorAll('.tab-content').forEach(content => {
+        content.classList.toggle('active', content.id === `tab-${tabName}`);
+      });
+
+      if (tabName === 'create') {
+        renderCreateOffers();
+      }
+    }
+
+    function setupEventListeners() {
+      document.querySelectorAll('.tab').forEach(tab => {
+        tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+      });
+
+      // Filters
+      ['filterGpuType', 'filterRegion', 'filterMemory', 'filterSort'].forEach(id => {
+        document.getElementById(id).addEventListener('change', renderOffers);
+      });
+
+      document.getElementById('offerSearch').addEventListener('input', renderOffers);
+
+      // Log filters
+      document.querySelectorAll('.log-level-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const level = btn.dataset.level;
+          state.logFilters[level] = !state.logFilters[level];
+          btn.classList.toggle('active', state.logFilters[level]);
+          renderLogs();
+        });
+      });
+
+      document.getElementById('logInstanceFilter').addEventListener('change', renderLogs);
+      document.getElementById('logSearch').addEventListener('input', renderLogs);
+    }
+
+    // Render Offers
+    function renderOffers() {
+      const grid = document.getElementById('offersGrid');
+      const search = document.getElementById('offerSearch').value.toLowerCase();
+      const gpuType = document.getElementById('filterGpuType').value;
+      const region = document.getElementById('filterRegion').value;
+      const memory = parseInt(document.getElementById('filterMemory').value) || 0;
+      const sort = document.getElementById('filterSort').value;
+
+      let filtered = state.offers.filter(offer => {
+        if (search && !offer.gpu.toLowerCase().includes(search) && !offer.provider.toLowerCase().includes(search)) return false;
+        if (gpuType && offer.gpu !== gpuType) return false;
+        if (region && offer.region !== region) return false;
+        if (memory && parseInt(offer.vRam) < memory) return false;
+        return true;
+      });
+
+      switch (sort) {
+        case 'price-asc': filtered.sort((a, b) => a.price - b.price); break;
+        case 'price-desc': filtered.sort((a, b) => b.price - a.price); break;
+        case 'memory-desc': filtered.sort((a, b) => parseInt(b.vRam) - parseInt(a.vRam)); break;
+        case 'popularity': filtered.sort((a, b) => b.popularity - a.popularity); break;
+      }
+
+      document.getElementById('offersCount').textContent = filtered.length;
+      document.getElementById('statOffers').textContent = state.offers.length;
+
+      if (filtered.length === 0) {
+        grid.innerHTML = `
+          <div class="empty-state" style="grid-column: 1 / -1;">
+            <div class="empty-state-icon">🔍</div>
+            <div class="empty-state-title">No Offers Found</div>
+            <p>Try adjusting your filters or search term.</p>
+            <button class="btn btn-secondary mt-4" onclick="resetFilters()">Reset Filters</button>
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(offer => `
+        <div class="card offer-card" onclick="selectOffer(${offer.id})">
+          <div class="offer-gpu">
+            <span>${offer.gpu}</span>
+            <span style="font-size: 11px; color: var(--text-secondary);">${offer.provider}</span>
+          </div>
+          <div class="offer-price">$${offer.price.toFixed(2)}<span>/hr</span></div>
+          <div class="offer-details">
+            <div class="offer-detail">
+              <div class="offer-detail-label">Memory</div>
+              <div>${offer.memory}</div>
+            </div>
+            <div class="offer-detail">
+              <div class="offer-detail-label">Compute</div>
+              <div>${offer.compute}</div>
+            </div>
+            <div class="offer-detail">
+              <div class="offer-detail-label">Region</div>
+              <div>${offer.region}</div>
+            </div>
+            <div class="offer-detail">
+              <div class="offer-detail-label">Popularity</div>
+              <div>${offer.popularity}%</div>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-block mt-4 btn-sm" onclick="event.stopPropagation(); selectOfferAndCreate(${offer.id})">
+            Select & Configure
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function resetFilters() {
+      document.getElementById('offerSearch').value = '';
+      document.getElementById('filterGpuType').value = '';
+      document.getElementById('filterRegion').value = '';
+      document.getElementById('filterMemory').value = '';
+      document.getElementById('filterSort').value = 'price-asc';
+      renderOffers();
+    }
+
+    // Offer Selection
+    function selectOffer(offerId) {
+      state.selectedOffer = state.offers.find(o => o.id === offerId);
+      document.querySelectorAll('.offer-card').forEach(card => {
+        card.classList.remove('selected');
+      });
+      event.currentTarget.classList.add('selected');
+    }
+
+    function selectOfferAndCreate(offerId) {
+      state.selectedOffer = state.offers.find(o => o.id === offerId);
+      switchTab('create');
+    }
+
+    // Wizard
+    function renderCreateOffers() {
+      const grid = document.getElementById('createOffersGrid');
+      if (!state.selectedOffer) {
+        grid.innerHTML = `
+          <div class="empty-state" style="grid-column: 1 / -1;">
+            <div class="empty-state-icon">🎯</div>
+            <div class="empty-state-title">No Offer Selected</div>
+            <p>Select an offer from the Offers tab or choose from the list below.</p>
+          </div>
+          ${state.offers.slice(0, 6).map(offer => `
+            <div class="card offer-card" onclick="selectCreateOffer(${offer.id})">
+              <div class="offer-gpu">${offer.gpu} <span style="font-size: 11px; color: var(--text-secondary);">${offer.provider}</span></div>
+              <div class="offer-price">$${offer.price.toFixed(2)}<span>/hr</span></div>
+              <div class="offer-details">
+                <div class="offer-detail"><div class="offer-detail-label">Memory</div><div>${offer.memory}</div></div>
+                <div class="offer-detail"><div class="offer-detail-label">Region</div><div>${offer.region}</div></div>
+              </div>
+            </div>
+          `).join('')}
+        `;
+        return;
+      }
+
+      grid.innerHTML = `
+        <div class="card offer-card selected" style="grid-column: 1 / -1;">
+          <div class="offer-gpu">
+            <span>${state.selectedOffer.gpu}</span>
+            <span style="font-size: 11px; color: var(--text-secondary);">${state.selectedOffer.provider}</span>
+          </div>
+          <div class="offer-price">$${state.selectedOffer.price.toFixed(2)}<span>/hr</span></div>
+          <div class="offer-details">
+            <div class="offer-detail"><div class="offer-detail-label">Memory</div><div>${state.selectedOffer.memory}</div></div>
+            <div class="offer-detail"><div class="offer-detail-label">Compute</div><div>${state.selectedOffer.compute}</div></div>
+            <div class="offer-detail"><div class="offer-detail-label">Region</div><div>${state.selectedOffer.region}</div></div>
+            <div class="offer-detail"><div class="offer-detail-label">Popularity</div><div>${state.selectedOffer.popularity}%</div></div>
+          </div>
+          <button class="btn btn-secondary btn-sm mt-4" onclick="clearSelectedOffer()">Change Offer</button>
+        </div>
+      `;
+    }
+
+    function selectCreateOffer(offerId) {
+      selectOffer(offerId);
+      renderCreateOffers();
+    }
+
+    function clearSelectedOffer() {
+      state.selectedOffer = null;
+      renderCreateOffers();
+    }
+
+    function wizardNext() {
+      if (state.wizardStep === 1) {
+        if (!state.selectedOffer) {
+          alert('Please select a GPU offer first.');
+          return;
+        }
+        state.wizardStep = 2;
+      } else if (state.wizardStep === 2) {
+        const name = document.getElementById('configName').value.trim();
+        if (!name) {
+          document.getElementById('configName').style.borderColor = 'var(--accent-error)';
+          return;
+        }
+        document.getElementById('configName').style.borderColor = '';
+        state.wizardStep = 3;
+        updateSummary();
+      }
+
+      updateWizardUI();
+    }
+
+    function wizardPrev() {
+      if (state.wizardStep > 1) {
+        state.wizardStep--;
+        updateWizardUI();
+      }
+    }
+
+    function updateWizardUI() {
+      for (let i = 1; i <= 3; i++) {
+        document.getElementById(`wizardStep${i}`).classList.toggle('hidden', state.wizardStep !== i);
+        document.getElementById(`step${i}Num`).classList.toggle('active', state.wizardStep >= i);
+        document.getElementById(`step${i}Num`).classList.toggle('completed', state.wizardStep > i);
+        document.getElementById(`step${i}Label`).classList.toggle('active', state.wizardStep === i);
+        document.getElementById(`stepConnector${i}`).classList.toggle('completed', state.wizardStep > i);
+      }
+      if (state.wizardStep === 3) {
+        document.getElementById('wizardSuccess').classList.add('hidden');
+      }
+    }
+
+    function updateSummary() {
+      if (!state.selectedOffer) return;
+      const duration = parseInt(document.getElementById('configDuration').value);
+      const count = parseInt(document.getElementById('configCount').value);
+      const price = state.selectedOffer.price;
+      const total = price * duration * count;
+
+      document.getElementById('summaryGpu').textContent = state.selectedOffer.gpu;
+      document.getElementById('summaryRegion').textContent = state.selectedOffer.region;
+      document.getElementById('summaryName').textContent = document.getElementById('configName').value || 'my-instance';
+      document.getElementById('summaryCount').textContent = count;
+      document.getElementById('summaryDuration').textContent = duration === 168 ? '7 days' : `${duration} hour${duration > 1 ? 's' : ''}`;
+      document.getElementById('summaryPrice').textContent = `$${price.toFixed(2)}/hr`;
+      document.getElementById('summaryTotal').textContent = `$${total.toFixed(2)}`;
+    }
+
+    function launchInstance() {
+      const name = document.getElementById('configName').value.trim();
+      const count = parseInt(document.getElementById('configCount').value);
+      const duration = parseInt(document.getElementById('configDuration').value);
+      const autoRenew = document.getElementById('configAutoRenew').checked;
+
+      const newInstances = [];
+      for (let i = 0; i < count; i++) {
+        const id = `inst-${Date.now()}-${i}`;
+        const instance = {
+          id,
+          name: count > 1 ? `${name}-${i + 1}` : name,
+          gpu: state.selectedOffer.gpu,
+          status: 'running',
+          region: state.selectedOffer.region,
+          created: new Date(),
+          price: state.selectedOffer.price,
+          duration,
+          autoRenew
+        };
+        newInstances.push(instance);
+        addLog(id, 'info', `Instance ${instance.name} started`);
+
+        state.stats.totalHours += duration;
+        state.stats.totalCost += state.selectedOffer.price * duration;
+      }
+
+      state.instances.push(...newInstances);
+      saveToStorage();
+      renderInstances();
+      updateStats();
+      updateLogInstanceFilter();
+
+      document.getElementById('newInstanceId').textContent = newInstances[0].id;
+      document.getElementById('wizardStep3').classList.add('hidden');
+      document.getElementById('wizardSuccess').classList.remove('hidden');
+
+      addLog(newInstances[0].id, 'info', 'Instance launched successfully');
+    }
+
+    function resetWizard() {
+      state.wizardStep = 1;
+      state.selectedOffer = null;
+      document.getElementById('configName').value = '';
+      document.getElementById('configCount').value = '1';
+      document.getElementById('configDuration').value = '24';
+      document.getElementById('configAutoRenew').checked = true;
+      document.getElementById('wizardSuccess').classList.add('hidden');
+      updateWizardUI();
+      renderCreateOffers();
+    }
+
+    // Instances
+    function renderInstances() {
+      const tbody = document.getElementById('instancesBody');
+      const empty = document.getElementById('instancesEmpty');
+      const table = document.getElementById('instancesTable');
+
+      if (state.instances.length === 0) {
+        empty.classList.remove('hidden');
+        table.classList.add('hidden');
+        return;
+      }
+
+      empty.classList.add('hidden');
+      table.classList.remove('hidden');
+
+      tbody.innerHTML = state.instances.map(inst => {
+        const statusClass = inst.status === 'running' ? 'running' : inst.status === 'error' ? 'error' : 'stopped';
+        const created = inst.created.toLocaleDateString() + ' ' + inst.created.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+        return `
+          <tr>
+            <td><span class="mono" style="font-size: 12px;">${inst.name}</span></td>
+            <td>${inst.gpu}</td>
+            <td><span class="status-badge ${statusClass}"><span class="status-dot"></span>${inst.status}</span></td>
+            <td>${inst.region}</td>
+            <td style="font-size: 12px; color: var(--text-secondary);">${created}</td>
+            <td>
+              <div class="action-buttons">
+                ${inst.status === 'running'
+                  ? `<button class="btn btn-secondary btn-sm" onclick="stopInstance('${inst.id}')">Stop</button>`
+                  : `<button class="btn btn-primary btn-sm" onclick="startInstance('${inst.id}')">Start</button>`
+                }
+                <button class="btn btn-ghost btn-sm" onclick="viewInstanceLogs('${inst.id}')">Logs</button>
+                <button class="btn btn-danger btn-sm" onclick="showDeleteModal('${inst.id}')">Delete</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function startInstance(id) {
+      const inst = state.instances.find(i => i.id === id);
+      if (inst) {
+        inst.status = 'running';
+        addLog(id, 'info', `Instance ${inst.name} started`);
+        renderInstances();
+        updateStats();
+      }
+    }
+
+    function stopInstance(id) {
+      const inst = state.instances.find(i => i.id === id);
+      if (inst) {
+        inst.status = 'stopped';
+        addLog(id, 'info', `Instance ${inst.name} stopped`);
+        renderInstances();
+        updateStats();
+      }
+    }
+
+    function showDeleteModal(id) {
+      state.deleteTarget = id;
+      document.getElementById('deleteModal').classList.add('active');
+    }
+
+    function closeDeleteModal() {
+      state.deleteTarget = null;
+      document.getElementById('deleteModal').classList.remove('active');
+    }
+
+    function confirmDelete() {
+      if (state.deleteTarget) {
+        const inst = state.instances.find(i => i.id === state.deleteTarget);
+        if (inst) {
+          addLog(inst.id, 'info', `Instance ${inst.name} deleted`);
+        }
+        state.instances = state.instances.filter(i => i.id !== state.deleteTarget);
+        renderInstances();
+        updateStats();
+        updateLogInstanceFilter();
+      }
+      closeDeleteModal();
+    }
+
+    function stopAllInstances() {
+      state.instances.forEach(inst => {
+        if (inst.status === 'running') {
+          inst.status = 'stopped';
+          addLog(inst.id, 'info', `Instance ${inst.name} stopped`);
+        }
+      });
+      renderInstances();
+      updateStats();
+    }
+
+    function deleteStoppedInstances() {
+      const stopped = state.instances.filter(i => i.status === 'stopped');
+      stopped.forEach(inst => {
+        addLog(inst.id, 'info', `Instance ${inst.name} deleted`);
+      });
+      state.instances = state.instances.filter(i => i.status !== 'stopped');
+      renderInstances();
+      updateStats();
+      updateLogInstanceFilter();
+    }
+
+    function viewInstanceLogs(id) {
+      const inst = state.instances.find(i => i.id === id);
+      if (inst) {
+        switchTab('logs');
+        document.getElementById('logInstanceFilter').value = inst.name;
+        renderLogs();
+      }
+    }
+
+    // Logs
+    function addLog(instanceId, level, message) {
+      const instance = state.instances.find(i => i.id === instanceId);
+      const entry = {
+        timestamp: new Date(),
+        level,
+        instance: instance ? instance.name : instanceId,
+        message
+      };
+      state.logs.unshift(entry);
+      if (state.logs.length > 1000) {
+        state.logs.pop();
+      }
+      renderLogs();
+    }
+
+    function renderLogs() {
+      const display = document.getElementById('logsDisplay');
+      const instanceFilter = document.getElementById('logInstanceFilter').value;
+      const searchFilter = document.getElementById('logSearch').value.toLowerCase();
+
+      let filtered = state.logs.filter(log => {
+        if (instanceFilter && log.instance !== instanceFilter) return false;
+        if (!state.logFilters[log.level]) return false;
+        if (searchFilter && !log.message.toLowerCase().includes(searchFilter)) return false;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        display.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-state-icon">📋</div>
+            <div class="empty-state-title">No Logs Found</div>
+            <p>Try adjusting your filters or wait for activity.</p>
+          </div>
+        `;
+        return;
+      }
+
+      display.innerHTML = filtered.map(log => {
+        const ts = log.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        return `
+          <div class="log-entry">
+            <span class="log-timestamp">${ts}</span>
+            <span class="log-level ${log.level}">${log.level.toUpperCase()}</span>
+            <span class="log-instance">${log.instance}</span>
+            <span class="log-message">${log.message}</span>
+          </div>
+        `;
+      }).join('');
+
+      if (document.getElementById('autoScroll').checked) {
+        display.scrollTop = 0;
+      }
+    }
+
+    function clearLogs() {
+      const instanceFilter = document.getElementById('logInstanceFilter').value;
+      if (instanceFilter) {
+        state.logs = state.logs.filter(l => l.instance !== instanceFilter);
+      } else {
+        state.logs = [];
+      }
+      renderLogs();
+    }
+
+    function exportLogs() {
+      const instanceFilter = document.getElementById('logInstanceFilter').value;
+      let logsToExport = state.logs;
+
+      if (instanceFilter) {
+        logsToExport = state.logs.filter(l => l.instance === instanceFilter);
+      }
+
+      const content = logsToExport.map(log => {
+        const ts = log.timestamp.toISOString();
+        return `[${ts}] [${log.level.toUpperCase()}] [${log.instance}] ${log.message}`;
+      }).join('\n');
+
+      const blob = new Blob([content], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `vastapi-logs-${new Date().toISOString().slice(0, 10)}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function updateLogInstanceFilter() {
+      const select = document.getElementById('logInstanceFilter');
+      const instances = [...new Set(state.instances.map(i => i.name))];
+
+      select.innerHTML = '<option value="">All Instances</option>' +
+        instances.map(name => `<option value="${name}">${name}</option>`).join('');
+    }
+
+    // Stats
+    function updateStats() {
+      const running = state.instances.filter(i => i.status === 'running').length;
+      state.stats.activeInstances = running;
+      state.stats.totalHours = state.instances.reduce((sum, i) => sum + (i.duration || 0), 0);
+
+      document.getElementById('statActive').textContent = running;
+      document.getElementById('statHours').textContent = Math.round(state.stats.totalHours);
+      document.getElementById('statCost').textContent = `$${state.stats.totalCost.toFixed(2)}`;
+      document.getElementById('statOffers').textContent = state.offers.length;
+    }
+
+    // Simulated runtime logs
+    setInterval(() => {
+      const runningInstances = state.instances.filter(i => i.status === 'running');
+      if (runningInstances.length > 0) {
+        const inst = runningInstances[Math.floor(Math.random() * runningInstances.length)];
+        const messages = [
+          { level: 'info', msg: 'Health check passed' },
+          { level: 'info', msg: 'Metrics reported successfully' },
+          { level: 'debug', msg: 'GC cycle completed in 45ms' },
+          { level: 'warn', msg: 'CPU usage above 80%' },
+          { level: 'info', msg: 'Request processed in 23ms' }
+        ];
+        const msg = messages[Math.floor(Math.random() * messages.length)];
+        addLog(inst.id, msg.level, msg.msg);
+      }
+    }, 8000);
+
+    // Initialize
+    init();
+  </script>
+</body>
+</html>

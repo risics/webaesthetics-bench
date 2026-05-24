@@ -1,0 +1,1484 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DBMS Query Manager</title>
+<link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg-primary:#1a1b26;--bg-secondary:#1f2233;--bg-tertiary:#24283b;
+  --bg-hover:#2a2f45;--bg-active:#333952;--bg-input:#1a1c2e;
+  --border:#3b4261;--border-light:#454a6e;
+  --text-primary:#c0caf5;--text-secondary:#a9b1d6;--text-muted:#565f89;
+  --accent:#7aa2f7;--accent-hover:#89b4fa;--accent-bg:rgba(122,162,247,.12);
+  --success:#9ece6a;--warning:#e0af68;--error:#f7768e;
+  --keyword:#bb9af7;--string:#9ece6a;--number:#ff9e64;--function:#7aa2f7;--comment:#565f89;
+  --font-mono:'Cascadia Code','Fira Code','JetBrains Mono','Consolas',monospace;
+  --font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  --radius:6px;--transition:all .15s ease;
+}
+html,body{height:100%;overflow:hidden;font-family:var(--font-ui);font-size:14px;color:var(--text-primary);background:var(--bg-primary)}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit;font-size:inherit}
+input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:var(--border-light)}
+
+/* ===== Layout ===== */
+#app{display:flex;flex-direction:column;height:100vh}
+.toolbar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bg-secondary);border-bottom:1px solid var(--border);flex-shrink:0}
+.toolbar .logo{font-weight:700;font-size:15px;color:var(--accent);margin-right:12px;display:flex;align-items:center;gap:6px;letter-spacing:.3px}
+.toolbar .logo i{font-size:18px}
+.conn-selector{display:flex;align-items:center;gap:6px;padding:4px 10px;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-secondary);font-size:13px}
+.conn-selector select{background:transparent;border:none;color:var(--text-primary);outline:none;font-size:13px;cursor:pointer}
+.conn-status{width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 6px var(--success)}
+.toolbar-sep{width:1px;height:24px;background:var(--border)}
+.toolbar-btn{padding:5px 10px;border-radius:var(--radius);display:flex;align-items:center;gap:5px;transition:var(--transition);font-size:13px;color:var(--text-secondary)}
+.toolbar-btn:hover{background:var(--bg-hover);color:var(--text-primary)}
+.toolbar-btn.run{background:rgba(126,206,106,.15);color:var(--success)}
+.toolbar-btn.run:hover{background:rgba(126,206,106,.25)}
+.toolbar-btn.run i{font-size:12px}
+.spacer{flex:1}
+.status-bar{display:flex;align-items:center;gap:16px;padding:4px 12px;background:var(--bg-secondary);border-top:1px solid var(--border);font-size:12px;color:var(--text-muted);flex-shrink:0;min-height:28px}
+.status-bar .status-item{display:flex;align-items:center;gap:4px}
+.status-bar .status-item i{font-size:11px}
+
+.main-area{display:flex;flex:1;overflow:hidden}
+
+/* ===== Object Tree Panel ===== */
+.tree-panel{width:260px;min-width:200px;background:var(--bg-secondary);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0}
+.tree-header{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;font-weight:600}
+.tree-header button{padding:3px 5px;border-radius:4px;transition:var(--transition);color:var(--text-muted)}
+.tree-header button:hover{background:var(--bg-hover);color:var(--text-primary)}
+.tree-search{padding:6px 10px;border-bottom:1px solid var(--border)}
+.tree-search input{width:100%;padding:5px 8px;padding-left:28px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-primary);outline:none;font-size:12px;transition:var(--transition)}
+.tree-search input:focus{border-color:var(--accent)}
+.tree-search{position:relative}
+.tree-search i{position:absolute;left:18px;top:50%;transform:translateY(-50%);color:var(--text-muted);font-size:12px}
+.tree-content{flex:1;overflow:auto;padding:4px 0}
+
+.tree-node{user-select:none}
+.tree-node-content{display:flex;align-items:center;gap:4px;padding:3px 8px;cursor:pointer;transition:var(--transition);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tree-node-content:hover{background:var(--bg-hover)}
+.tree-node-content.selected{background:var(--accent-bg);color:var(--accent)}
+.tree-toggle{width:16px;text-align:center;font-size:10px;color:var(--text-muted);flex-shrink:0;transition:transform .15s ease}
+.tree-toggle.open{transform:rotate(90deg)}
+.tree-toggle.empty{visibility:hidden}
+.tree-icon{width:16px;text-align:center;font-size:13px;flex-shrink:0}
+.tree-label{overflow:hidden;text-overflow:ellipsis}
+.tree-children{display:none}
+.tree-children.open{display:block}
+.tree-node-content .badge{font-size:10px;color:var(--text-muted);margin-left:4px}
+
+/* Icon colors */
+.icon-server{color:var(--accent)}
+.icon-database{color:#ff9e64}
+.icon-table{color:var(--success)}
+.icon-column-pk{color:#e0af68}
+.icon-column{color:var(--text-secondary)}
+.icon-view{color:#bb9af7}
+.icon-index{color:#7dcfff}
+.icon-procedure{color:#f7768e}
+.icon-function{color:#9ece6a}
+.icon-trigger{color:#e0af68}
+
+/* ===== Query Panel ===== */
+.query-panel{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+
+/* Tabs */
+.tab-bar{display:flex;align-items:stretch;background:var(--bg-secondary);border-bottom:1px solid var(--border);overflow-x:auto;flex-shrink:0}
+.tab-bar::-webkit-scrollbar{height:0}
+.tab-item{display:flex;align-items:center;gap:6px;padding:7px 12px;font-size:13px;color:var(--text-muted);border-right:1px solid var(--border);cursor:pointer;transition:var(--transition);min-width:0;position:relative;white-space:nowrap}
+.tab-item:hover{color:var(--text-secondary);background:var(--bg-tertiary)}
+.tab-item.active{color:var(--text-primary);background:var(--bg-primary)}
+.tab-item.active::after{content:'';position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--accent)}
+.tab-item .tab-title{max-width:160px;overflow:hidden;text-overflow:ellipsis}
+.tab-item .tab-modified{font-size:10px;color:var(--warning)}
+.tab-item .tab-close{padding:2px;border-radius:3px;font-size:11px;opacity:0;transition:var(--transition)}
+.tab-item:hover .tab-close{opacity:.6}
+.tab-item .tab-close:hover{opacity:1;background:var(--bg-hover)}
+.tab-item.active .tab-close{opacity:.6}
+.tab-add{padding:7px 12px;font-size:13px;color:var(--text-muted);transition:var(--transition);flex-shrink:0}
+.tab-add:hover{color:var(--text-primary);background:var(--bg-hover)}
+
+/* Editor */
+.editor-container{flex:1;display:flex;flex-direction:column;min-height:120px;max-height:50vh;position:relative}
+.editor-toolbar{display:flex;align-items:center;gap:4px;padding:4px 8px;background:var(--bg-tertiary);border-bottom:1px solid var(--border);flex-shrink:0}
+.editor-toolbar button{padding:3px 8px;border-radius:4px;font-size:12px;color:var(--text-muted);transition:var(--transition);display:flex;align-items:center;gap:4px}
+.editor-toolbar button:hover{background:var(--bg-hover);color:var(--text-primary)}
+.editor-toolbar .exec-hint{margin-left:auto;font-size:11px;color:var(--text-muted)}
+.editor-toolbar .exec-hint kbd{padding:1px 5px;background:var(--bg-primary);border:1px solid var(--border);border-radius:3px;font-family:var(--font-mono);font-size:11px}
+.editor-wrapper{flex:1;display:flex;overflow:hidden;position:relative}
+.line-numbers{padding:10px 0;background:var(--bg-primary);color:var(--text-muted);font-family:var(--font-mono);font-size:13px;line-height:1.6;text-align:right;min-width:44px;padding-right:8px;overflow:hidden;user-select:none;border-right:1px solid var(--border)}
+.line-numbers div{padding:0 2px}
+.code-editor{flex:1;padding:10px 12px;background:var(--bg-primary);color:var(--text-primary);font-family:var(--font-mono);font-size:13px;line-height:1.6;border:none;outline:none;resize:none;tab-size:2;white-space:pre;overflow:auto}
+.code-editor::placeholder{color:var(--text-muted)}
+
+/* Resizer */
+.resizer{height:4px;background:var(--border);cursor:ns-resize;flex-shrink:0;transition:background .15s;position:relative}
+.resizer:hover,.resizer.active{background:var(--accent)}
+.resizer::after{content:'';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:40px;height:3px;background:var(--text-muted);border-radius:2px;opacity:0;transition:opacity .15s}
+.resizer:hover::after{opacity:.5}
+
+/* Results */
+.results-panel{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.results-tabs{display:flex;align-items:center;gap:0;padding:0 8px;background:var(--bg-secondary);border-bottom:1px solid var(--border);flex-shrink:0;font-size:12px}
+.result-tab{padding:6px 12px;cursor:pointer;color:var(--text-muted);border-bottom:2px solid transparent;transition:var(--transition)}
+.result-tab:hover{color:var(--text-secondary)}
+.result-tab.active{color:var(--text-primary);border-bottom-color:var(--accent)}
+.result-info{margin-left:auto;font-size:12px;color:var(--text-muted);padding-right:8px;display:flex;align-items:center;gap:8px}
+.result-info span{display:flex;align-items:center;gap:3px}
+.table-container{flex:1;overflow:auto;padding:0}
+.result-table{width:100%;border-collapse:collapse;font-size:13px}
+.result-table thead{position:sticky;top:0;z-index:2}
+.result-table th{padding:7px 12px;background:var(--bg-tertiary);border-bottom:2px solid var(--border);border-right:1px solid var(--border);text-align:left;font-weight:600;color:var(--text-secondary);cursor:pointer;white-space:nowrap;user-select:none;transition:var(--transition);position:relative}
+.result-table th:hover{background:var(--bg-hover);color:var(--text-primary)}
+.result-table th .sort-icon{margin-left:4px;font-size:10px;opacity:.4}
+.result-table th.sorted-asc .sort-icon,.result-table th.sorted-desc .sort-icon{opacity:1;color:var(--accent)}
+.result-table td{padding:6px 12px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);color:var(--text-primary);white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis}
+.result-table tr:hover td{background:var(--bg-hover)}
+.result-table td.null{color:var(--text-muted);font-style:italic}
+.result-table td.number{color:var(--number);font-family:var(--font-mono)}
+.result-table td.blob{color:var(--function)}
+
+/* Messages panel */
+.messages-panel{flex:1;overflow:auto;padding:8px 12px;font-size:12px;font-family:var(--font-mono)}
+.msg-row{padding:3px 0;display:flex;align-items:flex-start;gap:6px;border-bottom:1px solid rgba(59,66,97,.3)}
+.msg-row .msg-time{color:var(--text-muted);flex-shrink:0}
+.msg-row.msg-ok{color:var(--success)}
+.msg-row.msg-err{color:var(--error)}
+.msg-row.msg-info{color:var(--text-secondary)}
+
+/* Empty states */
+.empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-muted);gap:12px;user-select:none}
+.empty-state i{font-size:40px;opacity:.3}
+.empty-state p{font-size:14px}
+.empty-state .hint{font-size:12px;opacity:.6}
+
+/* Context Menu */
+.ctx-menu{position:fixed;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:var(--radius);padding:4px;min-width:180px;box-shadow:0 8px 24px rgba(0,0,0,.4);z-index:100;display:none;font-size:13px}
+.ctx-menu.show{display:block}
+.ctx-menu-item{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:4px;cursor:pointer;transition:var(--transition);color:var(--text-secondary)}
+.ctx-menu-item:hover{background:var(--accent-bg);color:var(--accent)}
+.ctx-menu-item i{width:16px;text-align:center;font-size:12px}
+.ctx-menu-sep{height:1px;background:var(--border);margin:4px 0}
+.ctx-menu-item .shortcut{margin-left:auto;font-size:11px;color:var(--text-muted)}
+
+/* Toast */
+.toast-container{position:fixed;top:16px;right:16px;z-index:200;display:flex;flex-direction:column;gap:8px}
+.toast{padding:10px 16px;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 4px 16px rgba(0,0,0,.3);display:flex;align-items:center;gap:8px;font-size:13px;animation:slideIn .25s ease}
+.toast.success{border-left:3px solid var(--success)}
+.toast.error{border-left:3px solid var(--error)}
+.toast.info{border-left:3px solid var(--accent)}
+@keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
+
+/* Modal */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:150;display:none;align-items:center;justify-content:center}
+.modal-overlay.show{display:flex}
+.modal{background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;padding:20px;min-width:400px;max-width:600px;box-shadow:0 16px 48px rgba(0,0,0,.5)}
+.modal h3{margin-bottom:16px;color:var(--text-primary);font-size:16px}
+.modal label{display:block;margin-bottom:12px;font-size:13px;color:var(--text-secondary)}
+.modal label span{display:block;margin-bottom:4px;font-weight:500}
+.modal input,.modal select{width:100%;padding:6px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);outline:none;color:var(--text-primary)}
+.modal input:focus,.modal select:focus{border-color:var(--accent)}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.modal-actions button{padding:7px 16px;border-radius:var(--radius);font-size:13px;transition:var(--transition)}
+.modal-actions .btn-primary{background:var(--accent);color:var(--bg-primary);font-weight:600}
+.modal-actions .btn-primary:hover{background:var(--accent-hover)}
+.modal-actions .btn-cancel{background:var(--bg-tertiary);border:1px solid var(--border)}
+.modal-actions .btn-cancel:hover{background:var(--bg-hover)}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Toolbar -->
+  <div class="toolbar">
+    <div class="logo"><i class="fas fa-database"></i> DBMS Query</div>
+    <div class="conn-selector">
+      <span class="conn-status"></span>
+      <select id="connSelect">
+        <option value="local">localhost:5432 / postgres</option>
+        <option value="staging">staging-db:5432 / app_db</option>
+        <option value="analytics">analytics:3306 / reports</option>
+      </select>
+    </div>
+    <div class="toolbar-sep"></div>
+    <button class="toolbar-btn" onclick="showConnections()" title="Connections"><i class="fas fa-plug"></i></button>
+    <button class="toolbar-btn" onclick="showHistory()" title="Query History"><i class="fas fa-clock-rotate-left"></i></button>
+    <button class="toolbar-btn" onclick="exportResults()" title="Export"><i class="fas fa-download"></i> Export</button>
+    <div class="spacer"></div>
+    <button class="toolbar-btn" onclick="formatSQL()" title="Format SQL"><i class="fas fa-align-left"></i> Format</button>
+    <button class="toolbar-btn" onclick="clearEditor()" title="Clear"><i class="fas fa-eraser"></i> Clear</button>
+    <button class="toolbar-btn run" onclick="executeQuery()" title="Execute (F5)"><i class="fas fa-play"></i> Run</button>
+  </div>
+
+  <!-- Main Area -->
+  <div class="main-area">
+    <!-- Object Tree -->
+    <div class="tree-panel" id="treePanel">
+      <div class="tree-header">
+        <span><i class="fas fa-sitemap"></i> Explorer</span>
+        <div style="display:flex;gap:2px">
+          <button onclick="treeCollapseAll()" title="Collapse All"><i class="fas fa-compress-alt"></i></button>
+          <button onclick="treeRefresh()" title="Refresh"><i class="fas fa-sync-alt"></i></button>
+        </div>
+      </div>
+      <div class="tree-search">
+        <i class="fas fa-search"></i>
+        <input type="text" placeholder="Filter objects..." id="treeFilter" oninput="filterTree(this.value)">
+      </div>
+      <div class="tree-content" id="treeContent"></div>
+    </div>
+
+    <!-- Query Panel -->
+    <div class="query-panel" id="queryPanel">
+      <!-- Tabs -->
+      <div class="tab-bar" id="tabBar"></div>
+      <!-- Editor -->
+      <div class="editor-container" id="editorContainer">
+        <div class="editor-toolbar">
+          <button onclick="executeQuery()" title="Execute"><i class="fas fa-play"></i> Execute</button>
+          <button onclick="executeSelected()" title="Execute Selected"><i class="fas fa-terminal"></i> Run Selection</button>
+          <button onclick="cancelQuery()" title="Cancel"><i class="fas fa-stop"></i> Cancel</button>
+          <div class="exec-hint"><kbd>F5</kbd> Execute &nbsp; <kbd>Ctrl+Enter</kbd> Run &nbsp; <kbd>Ctrl+S</kbd> Save</div>
+        </div>
+        <div class="editor-wrapper">
+          <div class="line-numbers" id="lineNumbers"></div>
+          <textarea class="code-editor" id="codeEditor" placeholder="-- Write your SQL query here...&#10;-- Press F5 or Ctrl+Enter to execute" spellcheck="false"></textarea>
+        </div>
+      </div>
+      <!-- Resizer -->
+      <div class="resizer" id="resizer"></div>
+      <!-- Results -->
+      <div class="results-panel" id="resultsPanel">
+        <div class="results-tabs">
+          <div class="result-tab active" data-tab="result" onclick="switchResultTab(this)">
+            <i class="fas fa-table"></i> Result
+          </div>
+          <div class="result-tab" data-tab="messages" onclick="switchResultTab(this)">
+            <i class="fas fa-comment-dots"></i> Messages
+          </div>
+          <div class="result-info" id="resultInfo"></div>
+        </div>
+        <div class="table-container" id="resultTableWrap">
+          <div class="empty-state" id="emptyState">
+            <i class="fas fa-table"></i>
+            <p>No results yet</p>
+            <div class="hint">Execute a query to see results (Ctrl+Enter)</div>
+          </div>
+        </div>
+        <div class="messages-panel" id="messagesPanel" style="display:none"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Status Bar -->
+  <div class="status-bar">
+    <span class="status-item"><i class="fas fa-circle" style="color:var(--success);font-size:8px"></i> Connected</span>
+    <span class="status-item" id="statusConn"><i class="fas fa-plug"></i> localhost:5432</span>
+    <span class="status-item" id="statusDb"><i class="fas fa-database"></i> postgres</span>
+    <span class="spacer"></span>
+    <span class="status-item" id="statusRows"></span>
+    <span class="status-item" id="statusTime"></span>
+    <span class="status-item" id="statusPos">Ln 1, Col 1</span>
+  </div>
+</div>
+
+<!-- Context Menu -->
+<div class="ctx-menu" id="ctxMenu">
+  <div class="ctx-menu-item" onclick="ctxSelectTop()"><i class="fas fa-arrow-up"></i> SELECT TOP 1000</div>
+  <div class="ctx-menu-item" onclick="ctxSelectAll()"><i class="fas fa-arrows-alt"></i> SELECT ALL</div>
+  <div class="ctx-menu-sep"></div>
+  <div class="ctx-menu-item" onclick="ctxInsert()"><i class="fas fa-plus"></i> INSERT Template</div>
+  <div class="ctx-menu-item" onclick="ctxUpdate()"><i class="fas fa-pen"></i> UPDATE Template</div>
+  <div class="ctx-menu-item" onclick="ctxDelete()"><i class="fas fa-trash"></i> DELETE Template</div>
+  <div class="ctx-menu-sep"></div>
+  <div class="ctx-menu-item" onclick="ctxCopyName()"><i class="fas fa-copy"></i> Copy Name <span class="shortcut">Ctrl+C</span></div>
+  <div class="ctx-menu-item" onclick="ctxScriptCreate()"><i class="fas fa-file-code"></i> Script as CREATE</div>
+  <div class="ctx-menu-sep"></div>
+  <div class="ctx-menu-item" onclick="ctxRefresh()"><i class="fas fa-sync-alt"></i> Refresh <span class="shortcut">F5</span></div>
+  <div class="ctx-menu-item" onclick="ctxProperties()"><i class="fas fa-info-circle"></i> Properties</div>
+</div>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- Connections Modal -->
+<div class="modal-overlay" id="connModal">
+  <div class="modal">
+    <h3><i class="fas fa-plug"></i> Connection Manager</h3>
+    <label><span>Host</span><input id="mHost" value="localhost" placeholder="Host address"></label>
+    <label><span>Port</span><input id="mPort" value="5432" placeholder="Port number"></label>
+    <label><span>Database</span><input id="mDb" value="postgres" placeholder="Database name"></label>
+    <label><span>Username</span><input id="mUser" value="postgres" placeholder="Username"></label>
+    <label><span>Password</span><input id="mPass" type="password" placeholder="Password"></label>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="hideModal('connModal')">Cancel</button>
+      <button class="btn-primary" onclick="testConnection()"><i class="fas fa-vial"></i> Test</button>
+      <button class="btn-primary" onclick="connectDB()"><i class="fas fa-plug"></i> Connect</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================
+//  Simulated Database Schema
+// ============================================
+const DB_SCHEMA = {
+  databases: [
+    {
+      name: 'postgres',
+      schemas: [
+        {
+          name: 'public',
+          tables: [
+            {
+              name: 'users',
+              columns: [
+                { name: 'id', type: 'serial', pk: true, nullable: false },
+                { name: 'username', type: 'varchar(50)', pk: false, nullable: false },
+                { name: 'email', type: 'varchar(100)', pk: false, nullable: false },
+                { name: 'full_name', type: 'varchar(100)', pk: false, nullable: true },
+                { name: 'avatar_url', type: 'text', pk: false, nullable: true },
+                { name: 'status', type: 'integer', pk: false, nullable: false, default: '1' },
+                { name: 'created_at', type: 'timestamp', pk: false, nullable: false, default: 'NOW()' },
+                { name: 'updated_at', type: 'timestamp', pk: false, nullable: true }
+              ],
+              indexes: ['users_pkey', 'idx_users_email', 'idx_users_username']
+            },
+            {
+              name: 'orders',
+              columns: [
+                { name: 'id', type: 'serial', pk: true, nullable: false },
+                { name: 'user_id', type: 'integer', pk: false, nullable: false },
+                { name: 'total_amount', type: 'numeric(10,2)', pk: false, nullable: false },
+                { name: 'status', type: 'varchar(20)', pk: false, nullable: false, default: "'pending'" },
+                { name: 'shipping_address', type: 'text', pk: false, nullable: true },
+                { name: 'created_at', type: 'timestamp', pk: false, nullable: false, default: 'NOW()' }
+              ],
+              indexes: ['orders_pkey', 'idx_orders_user_id', 'idx_orders_status']
+            },
+            {
+              name: 'products',
+              columns: [
+                { name: 'id', type: 'serial', pk: true, nullable: false },
+                { name: 'name', type: 'varchar(200)', pk: false, nullable: false },
+                { name: 'description', type: 'text', pk: false, nullable: true },
+                { name: 'price', type: 'numeric(10,2)', pk: false, nullable: false },
+                { name: 'stock', type: 'integer', pk: false, nullable: false, default: '0' },
+                { name: 'category_id', type: 'integer', pk: false, nullable: true },
+                { name: 'is_active', type: 'boolean', pk: false, nullable: false, default: 'true' },
+                { name: 'created_at', type: 'timestamp', pk: false, nullable: false, default: 'NOW()' }
+              ],
+              indexes: ['products_pkey', 'idx_products_category', 'idx_products_active']
+            },
+            {
+              name: 'order_items',
+              columns: [
+                { name: 'id', type: 'serial', pk: true, nullable: false },
+                { name: 'order_id', type: 'integer', pk: false, nullable: false },
+                { name: 'product_id', type: 'integer', pk: false, nullable: false },
+                { name: 'quantity', type: 'integer', pk: false, nullable: false },
+                { name: 'unit_price', type: 'numeric(10,2)', pk: false, nullable: false }
+              ],
+              indexes: ['order_items_pkey', 'idx_oi_order', 'idx_oi_product']
+            },
+            {
+              name: 'categories',
+              columns: [
+                { name: 'id', type: 'serial', pk: true, nullable: false },
+                { name: 'name', type: 'varchar(100)', pk: false, nullable: false },
+                { name: 'description', type: 'text', pk: false, nullable: true },
+                { name: 'parent_id', type: 'integer', pk: false, nullable: true }
+              ],
+              indexes: ['categories_pkey']
+            },
+            {
+              name: 'sessions',
+              columns: [
+                { name: 'id', type: 'uuid', pk: true, nullable: false },
+                { name: 'user_id', type: 'integer', pk: false, nullable: false },
+                { name: 'token', type: 'text', pk: false, nullable: false },
+                { name: 'ip_address', type: 'varchar(45)', pk: false, nullable: true },
+                { name: 'user_agent', type: 'text', pk: false, nullable: true },
+                { name: 'expires_at', type: 'timestamp', pk: false, nullable: false },
+                { name: 'created_at', type: 'timestamp', pk: false, nullable: false, default: 'NOW()' }
+              ],
+              indexes: ['sessions_pkey', 'idx_sessions_token', 'idx_sessions_user']
+            },
+            {
+              name: 'audit_log',
+              columns: [
+                { name: 'id', type: 'bigserial', pk: true, nullable: false },
+                { name: 'table_name', type: 'varchar(100)', pk: false, nullable: false },
+                { name: 'action', type: 'varchar(10)', pk: false, nullable: false },
+                { name: 'old_data', type: 'jsonb', pk: false, nullable: true },
+                { name: 'new_data', type: 'jsonb', pk: false, nullable: true },
+                { name: 'performed_by', type: 'integer', pk: false, nullable: true },
+                { name: 'created_at', type: 'timestamp', pk: false, nullable: false, default: 'NOW()' }
+              ],
+              indexes: ['audit_log_pkey', 'idx_audit_table', 'idx_audit_time']
+            }
+          ],
+          views: [
+            { name: 'v_order_summary', definition: 'SELECT o.id, o.user_id, COUNT(oi.id) as item_count, SUM(oi.quantity * oi.unit_price) as total FROM orders o JOIN order_items oi ON o.id = oi.order_id GROUP BY o.id' },
+            { name: 'v_user_activity', definition: 'SELECT u.id, u.username, COUNT(a.id) as actions FROM users u LEFT JOIN audit_log a ON u.id = a.performed_by GROUP BY u.id' },
+            { name: 'v_product_stats', definition: 'SELECT p.id, p.name, p.price, p.stock, c.name as category FROM products p LEFT JOIN categories c ON p.category_id = c.id' }
+          ],
+          procedures: [
+            { name: 'sp_create_user(p_username, p_email)', returnType: 'void' },
+            { name: 'sp_update_stock(p_product_id, p_delta)', returnType: 'void' },
+            { name: 'sp_get_monthly_sales(p_months)', returnType: 'TABLE(month date, total numeric)' }
+          ],
+          functions: [
+            { name: 'calculate_order_total(p_order_id)', returnType: 'numeric' },
+            { name: 'is_product_available(p_product_id)', returnType: 'boolean' },
+            { name: 'get_user_full_name(p_user_id)', returnType: 'varchar' }
+          ]
+        }
+      ]
+    },
+    {
+      name: 'template1',
+      schemas: [{ name: 'public', tables: [], views: [], procedures: [], functions: [] }]
+    }
+  ]
+};
+
+// ============================================
+//  Simulated Query Results
+// ============================================
+const MOCK_DATA = {
+  'select': {
+    'users': [
+      { id: 1, username: 'john_doe', email: 'john@example.com', full_name: 'John Doe', status: 1, created_at: '2024-01-15 09:30:00' },
+      { id: 2, username: 'jane_smith', email: 'jane@example.com', full_name: 'Jane Smith', status: 1, created_at: '2024-01-18 14:22:00' },
+      { id: 3, username: 'bob_wilson', email: 'bob@example.com', full_name: 'Bob Wilson', status: 2, created_at: '2024-02-03 11:05:00' },
+      { id: 4, username: 'alice_brown', email: 'alice@example.com', full_name: 'Alice Brown', status: 1, created_at: '2024-02-14 16:40:00' },
+      { id: 5, username: 'charlie_davis', email: 'charlie@example.com', full_name: null, status: 3, created_at: '2024-03-01 08:15:00' },
+      { id: 6, username: 'diana_miller', email: 'diana@example.com', full_name: 'Diana Miller', status: 1, created_at: '2024-03-10 10:55:00' },
+      { id: 7, username: 'eve_jackson', email: 'eve@example.com', full_name: 'Eve Jackson', status: 1, created_at: '2024-03-22 13:30:00' },
+      { id: 8, username: 'frank_white', email: 'frank@example.com', full_name: 'Frank White', status: 2, created_at: '2024-04-05 17:20:00' },
+      { id: 9, username: 'grace_lee', email: 'grace@example.com', full_name: 'Grace Lee', status: 1, created_at: '2024-04-18 09:10:00' },
+      { id: 10, username: 'henry_taylor', email: 'henry@example.com', full_name: 'Henry Taylor', status: 1, created_at: '2024-05-02 15:45:00' }
+    ],
+    'orders': [
+      { id: 1001, user_id: 1, total_amount: 159.99, status: 'completed', created_at: '2024-02-01 10:30:00' },
+      { id: 1002, user_id: 2, total_amount: 89.50, status: 'completed', created_at: '2024-02-05 14:20:00' },
+      { id: 1003, user_id: 1, total_amount: 234.00, status: 'processing', created_at: '2024-02-10 09:15:00' },
+      { id: 1004, user_id: 3, total_amount: 42.99, status: 'cancelled', created_at: '2024-02-12 16:45:00' },
+      { id: 1005, user_id: 4, total_amount: 520.00, status: 'completed', created_at: '2024-02-15 11:00:00' },
+      { id: 1006, user_id: 6, total_amount: 175.30, status: 'pending', created_at: '2024-03-01 08:30:00' },
+      { id: 1007, user_id: 2, total_amount: 310.75, status: 'completed', created_at: '2024-03-05 12:00:00' },
+      { id: 1008, user_id: 7, total_amount: 68.00, status: 'processing', created_at: '2024-03-10 15:30:00' },
+      { id: 1009, user_id: 5, total_amount: 445.20, status: 'completed', created_at: '2024-03-15 10:20:00' },
+      { id: 1010, user_id: 9, total_amount: 199.99, status: 'pending', created_at: '2024-03-20 14:10:00' },
+      { id: 1011, user_id: 10, total_amount: 78.50, status: 'completed', created_at: '2024-04-01 09:00:00' },
+      { id: 1012, user_id: 4, total_amount: 662.00, status: 'processing', created_at: '2024-04-05 16:40:00' }
+    ],
+    'products': [
+      { id: 101, name: 'Mechanical Keyboard', description: 'Cherry MX Blue switches', price: 129.99, stock: 45, category_id: 1, is_active: true, created_at: '2024-01-01 00:00:00' },
+      { id: 102, name: 'Wireless Mouse', description: 'Ergonomic design', price: 49.99, stock: 120, category_id: 1, is_active: true, created_at: '2024-01-01 00:00:00' },
+      { id: 103, name: 'USB-C Hub', description: '7-in-1 adapter', price: 39.99, stock: 80, category_id: 1, is_active: true, created_at: '2024-01-05 00:00:00' },
+      { id: 104, name: 'Monitor Stand', description: 'Adjustable arm', price: 89.99, stock: 0, category_id: 2, is_active: false, created_at: '2024-01-10 00:00:00' },
+      { id: 105, name: 'Webcam HD', description: '1080p auto-focus', price: 79.99, stock: 35, category_id: 1, is_active: true, created_at: '2024-01-15 00:00:00' },
+      { id: 106, name: 'Desk Lamp', description: 'LED dimmable', price: 59.99, stock: 65, category_id: 2, is_active: true, created_at: '2024-02-01 00:00:00' },
+      { id: 107, name: 'Laptop Sleeve', description: '15 inch waterproof', price: 24.99, stock: 200, category_id: 3, is_active: true, created_at: '2024-02-10 00:00:00' },
+      { id: 108, name: 'Noise Cancelling Headphones', description: 'Bluetooth 5.0', price: 199.99, stock: 15, category_id: 4, is_active: true, created_at: '2024-02-15 00:00:00' }
+    ],
+    'order_items': [
+      { id: 1, order_id: 1001, product_id: 101, quantity: 1, unit_price: 129.99 },
+      { id: 2, order_id: 1001, product_id: 102, quantity: 1, unit_price: 49.99 },
+      { id: 3, order_id: 1002, product_id: 107, quantity: 2, unit_price: 24.99 },
+      { id: 4, order_id: 1002, product_id: 106, quantity: 1, unit_price: 39.48 },
+      { id: 5, order_id: 1003, product_id: 108, quantity: 1, unit_price: 199.99 },
+      { id: 6, order_id: 1003, product_id: 103, quantity: 1, unit_price: 34.01 },
+      { id: 7, order_id: 1005, product_id: 101, quantity: 2, unit_price: 129.99 },
+      { id: 8, order_id: 1005, product_id: 108, quantity: 1, unit_price: 199.99 },
+      { id: 9, order_id: 1005, product_id: 102, quantity: 2, unit_price: 50.01 },
+      { id: 10, order_id: 1009, product_id: 101, quantity: 1, unit_price: 129.99 },
+      { id: 11, order_id: 1009, product_id: 103, quantity: 4, unit_price: 39.99 },
+      { id: 12, order_id: 1009, product_id: 108, quantity: 1, unit_price: 199.99 }
+    ],
+    'categories': [
+      { id: 1, name: 'Peripherals', description: 'Computer peripherals and accessories', parent_id: null },
+      { id: 2, name: 'Desk Setup', description: 'Desk organization and lighting', parent_id: null },
+      { id: 3, name: 'Bags & Cases', description: 'Laptop bags and protective sleeves', parent_id: null },
+      { id: 4, name: 'Audio', description: 'Headphones, speakers and microphones', parent_id: null }
+    ],
+    'sessions': [
+      { id: 'a1b2c3d4-...-e5f6', user_id: 1, token: '$2b$10$xYz...', ip_address: '192.168.1.100', user_agent: 'Mozilla/5.0...', expires_at: '2024-04-15 00:00:00', created_at: '2024-04-01 09:30:00' },
+      { id: 'b2c3d4e5-...-f6a7', user_id: 2, token: '$2b$10$AbC...', ip_address: '10.0.0.42', user_agent: 'Chrome/122.0...', expires_at: '2024-04-20 00:00:00', created_at: '2024-04-05 14:20:00' },
+      { id: 'c3d4e5f6-...-a7b8', user_id: 4, token: '$2b$10$DeF...', ip_address: '172.16.0.8', user_agent: 'Safari/17.2...', expires_at: '2024-04-18 00:00:00', created_at: '2024-04-03 16:10:00' }
+    ]
+  },
+  'dml': {
+    insert: (table) => ({ affectedRows: 1, message: `INSERT 0 1` }),
+    update: (table) => ({ affectedRows: Math.floor(Math.random() * 5) + 1, message: `UPDATE ${Math.floor(Math.random() * 5) + 1}` }),
+    delete: (table) => ({ affectedRows: Math.floor(Math.random() * 3) + 1, message: `DELETE ${Math.floor(Math.random() * 3) + 1}` })
+  }
+};
+
+// ============================================
+//  State Management
+// ============================================
+let state = {
+  tabs: [],
+  activeTabId: null,
+  nextTabId: 1,
+  treeContext: null,
+  sorting: { col: null, dir: null },
+  currentResult: null,
+  queryHistory: []
+};
+
+function createTab(sql = '', title = null) {
+  const id = state.nextTabId++;
+  const tab = {
+    id,
+    title: title || `Query ${id}`,
+    sql,
+    modified: false,
+    result: null,
+    messages: [],
+    sort: { col: null, dir: null }
+  };
+  state.tabs.push(tab);
+  state.activeTabId = id;
+  renderTabs();
+  loadTab(id);
+  document.getElementById('codeEditor').focus();
+  return id;
+}
+
+function switchTab(id) {
+  // Save current tab
+  saveCurrentTab();
+  state.activeTabId = id;
+  renderTabs();
+  loadTab(id);
+}
+
+function closeTab(id, e) {
+  if (e) e.stopPropagation();
+  const idx = state.tabs.findIndex(t => t.id === id);
+  if (idx === -1) return;
+  state.tabs.splice(idx, 1);
+  if (state.activeTabId === id) {
+    if (state.tabs.length === 0) {
+      createTab();
+    } else {
+      state.activeTabId = state.tabs[Math.min(idx, state.tabs.length - 1)].id;
+      loadTab(state.activeTabId);
+    }
+  }
+  renderTabs();
+}
+
+function saveCurrentTab() {
+  const tab = getActiveTab();
+  if (tab) {
+    tab.sql = document.getElementById('codeEditor').value;
+  }
+}
+
+function getActiveTab() {
+  return state.tabs.find(t => t.id === state.activeTabId);
+}
+
+function loadTab(id) {
+  const tab = state.tabs.find(t => t.id === id);
+  if (!tab) return;
+  const editor = document.getElementById('codeEditor');
+  editor.value = tab.sql;
+  updateLineNumbers();
+  renderResult(tab);
+}
+
+function renderTabs() {
+  const bar = document.getElementById('tabBar');
+  bar.innerHTML = state.tabs.map(t => `
+    <div class="tab-item ${t.id === state.activeTabId ? 'active' : ''}" onclick="switchTab(${t.id})">
+      <i class="fas fa-file-code" style="font-size:12px;color:var(--text-muted)"></i>
+      <span class="tab-title">${escHtml(t.title)}</span>
+      ${t.modified ? '<span class="tab-modified">●</span>' : ''}
+      <span class="tab-close" onclick="closeTab(${t.id}, event)"><i class="fas fa-times"></i></span>
+    </div>
+  `).join('') + `<div class="tab-add" onclick="createTab()" title="New Tab"><i class="fas fa-plus"></i></div>`;
+}
+
+// ============================================
+//  SQL Editor
+// ============================================
+const editor = document.getElementById('codeEditor');
+const lineNumbers = document.getElementById('lineNumbers');
+
+function updateLineNumbers() {
+  const lines = editor.value.split('\n').length;
+  lineNumbers.innerHTML = Array.from({ length: lines }, (_, i) => {
+    const activeTab = getActiveTab();
+    const hasResult = activeTab && activeTab.messages && activeTab.messages.length > 0;
+    const errorLines = hasResult && activeTab.messages.some(m => m.type === 'error');
+    return `<div>${i + 1}</div>`;
+  }).join('');
+}
+
+editor.addEventListener('input', () => {
+  updateLineNumbers();
+  const tab = getActiveTab();
+  if (tab) {
+    tab.modified = true;
+    tab.sql = editor.value;
+    renderTabs();
+  }
+});
+
+editor.addEventListener('scroll', () => {
+  lineNumbers.scrollTop = editor.scrollTop;
+});
+
+editor.addEventListener('keydown', (e) => {
+  // Tab key
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    editor.value = editor.value.substring(0, start) + '  ' + editor.value.substring(end);
+    editor.selectionStart = editor.selectionEnd = start + 2;
+    editor.dispatchEvent(new Event('input'));
+  }
+  // F5 execute
+  if (e.key === 'F5') {
+    e.preventDefault();
+    executeQuery();
+  }
+  // Ctrl+Enter execute
+  if (e.ctrlKey && e.key === 'Enter') {
+    e.preventDefault();
+    executeQuery();
+  }
+  // Ctrl+S
+  if (e.ctrlKey && e.key === 's') {
+    e.preventDefault();
+    const tab = getActiveTab();
+    if (tab) { tab.modified = false; renderTabs(); }
+    showToast('Query saved', 'success');
+  }
+});
+
+// Cursor position tracking
+editor.addEventListener('keyup', updateCursorPos);
+editor.addEventListener('click', updateCursorPos);
+function updateCursorPos() {
+  const pos = editor.selectionStart;
+  const text = editor.value.substring(0, pos);
+  const lines = text.split('\n');
+  const ln = lines.length;
+  const col = lines[lines.length - 1].length + 1;
+  document.getElementById('statusPos').innerHTML = `<i class="fas fa-map-marker-alt"></i> Ln ${ln}, Col ${col}`;
+}
+
+// ============================================
+//  Resizer
+// ============================================
+const resizer = document.getElementById('resizer');
+const editorContainer = document.getElementById('editorContainer');
+const resultsPanel = document.getElementById('resultsPanel');
+let isResizing = false;
+
+resizer.addEventListener('mousedown', (e) => {
+  isResizing = true;
+  resizer.classList.add('active');
+  document.addEventListener('mousemove', onResize);
+  document.addEventListener('mouseup', stopResize);
+  e.preventDefault();
+});
+
+function onResize(e) {
+  if (!isResizing) return;
+  const rect = document.getElementById('queryPanel').getBoundingClientRect();
+  const toolbarH = editorContainer.querySelector('.editor-toolbar').offsetHeight;
+  const offset = e.clientY - rect.top - toolbarH;
+  const pct = (offset / rect.height) * 100;
+  if (pct > 15 && pct < 80) {
+    editorContainer.style.flex = 'none';
+    editorContainer.style.height = pct + '%';
+  }
+}
+
+function stopResize() {
+  isResizing = false;
+  resizer.classList.remove('active');
+  document.removeEventListener('mousemove', onResize);
+  document.removeEventListener('mouseup', stopResize);
+}
+
+// ============================================
+//  Query Execution (Simulated)
+// ============================================
+function executeQuery() {
+  const editor = document.getElementById('codeEditor');
+  const sql = editor.value.trim();
+  if (!sql) { showToast('No SQL to execute', 'info'); return; }
+
+  const tab = getActiveTab();
+  if (tab) tab.sql = sql;
+
+  const start = performance.now();
+  addMessage('info', `Executing query...`);
+
+  setTimeout(() => {
+    const elapsed = (performance.now() - start).toFixed(1);
+    const result = simulateExecution(sql);
+    if (tab) {
+      tab.result = result;
+      tab.messages = [];
+    }
+    addMessage(result.success ? 'ok' : 'err', result.message);
+    if (result.data && result.rows) {
+      addMessage('info', `${result.rows} rows returned in ${elapsed} ms`);
+    }
+    renderResult(tab || { result, messages: [...state.queryHistory.slice(-5)] });
+    document.getElementById('statusTime').innerHTML = `<i class="fas fa-clock"></i> ${elapsed} ms`;
+    if (result.rows) {
+      document.getElementById('statusRows').innerHTML = `<i class="fas fa-table"></i> ${result.rows} rows`;
+    } else {
+      document.getElementById('statusRows').innerHTML = '';
+    }
+    // Update tab title from SQL
+    if (tab && !tab.title.startsWith('Query')) {
+      // keep custom title
+    } else if (tab) {
+      const m = sql.match(/FROM\s+(\w+)/i) || sql.match(/INTO\s+(\w+)/i) || sql.match(/UPDATE\s+(\w+)/i);
+      if (m) tab.title = m[1] + ' (Query ' + tab.id + ')';
+      renderTabs();
+    }
+  }, 200 + Math.random() * 400);
+}
+
+function executeSelected() {
+  const editor = document.getElementById('codeEditor');
+  const sel = editor.value.substring(editor.selectionStart, editor.selectionEnd);
+  if (sel.trim()) {
+    editor.value = sel;
+    editor.dispatchEvent(new Event('input'));
+    executeQuery();
+  } else {
+    showToast('Select some SQL text first', 'info');
+  }
+}
+
+function cancelQuery() {
+  showToast('Query cancelled', 'info');
+}
+
+function simulateExecution(sql) {
+  const lower = sql.toLowerCase().replace(/\s+/g, ' ').trim();
+
+  // SELECT
+  if (lower.startsWith('select')) {
+    // Try to match table name
+    let tableName = null;
+    const fromMatch = sql.match(/FROM\s+(\w+)/i);
+    const joinMatch = sql.match(/JOIN\s+(\w+)/i);
+    if (fromMatch) tableName = fromMatch[1].toLowerCase();
+
+    if (tableName && MOCK_DATA.select[tableName]) {
+      let data = [...MOCK_DATA.select[tableName]];
+
+      // Basic WHERE simulation
+      const whereMatch = sql.match(/WHERE\s+(.+?)(?:\s+GROUP|\s+ORDER|\s+LIMIT|\s+OFFSET|$)/i);
+      if (whereMatch) {
+        const clause = whereMatch[1].trim();
+        const eqMatch = clause.match(/(\w+)\s*=\s*(\d+)/);
+        const strMatch = clause.match(/(\w+)\s*=\s*'([^']+)'/);
+        if (eqMatch) {
+          const col = eqMatch[1].toLowerCase();
+          const val = Number(eqMatch[2]);
+          data = data.filter(r => r[col] == val);
+        } else if (strMatch) {
+          const col = strMatch[1].toLowerCase();
+          const val = strMatch[2];
+          data = data.filter(r => r[col] && String(r[col]).toLowerCase().includes(val.toLowerCase()));
+        }
+      }
+
+      // ORDER BY
+      const orderMatch = sql.match(/ORDER\s+BY\s+(\w+)(?:\s+(ASC|DESC))?/i);
+      if (orderMatch) {
+        const col = orderMatch[1].toLowerCase();
+        const dir = (orderMatch[2] || 'ASC').toUpperCase();
+        data.sort((a, b) => {
+          const av = a[col] ?? '', bv = b[col] ?? '';
+          if (typeof av === 'number' && typeof bv === 'number') return dir === 'ASC' ? av - bv : bv - av;
+          return dir === 'ASC' ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av));
+        });
+      }
+
+      // LIMIT
+      const limitMatch = sql.match(/LIMIT\s+(\d+)/i);
+      if (limitMatch) data = data.slice(0, parseInt(limitMatch[1]));
+
+      const cols = data.length > 0 ? Object.keys(data[0]) : [];
+      return { success: true, data, columns: cols, rows: data.length, message: `Query executed successfully. ${data.length} rows returned.` };
+    }
+
+    // Generic select (e.g., with JOIN or functions)
+    if (tableName) return { success: true, data: MOCK_DATA.select['users'] || [], columns: Object.keys(MOCK_DATA.select['users'][0] || {}), rows: 5, message: 'Query executed successfully.' };
+
+    // SELECT without FROM
+    return { success: true, data: [{ result: 1 }], columns: ['result'], rows: 1, message: 'Query executed successfully.' };
+  }
+
+  // Other DML
+  if (lower.startsWith('insert')) return { success: true, data: null, rows: 0, message: 'INSERT 0 1 -- Query executed successfully.' };
+  if (lower.startsWith('update')) { const n = Math.floor(Math.random() * 10) + 1; return { success: true, data: null, rows: 0, message: `UPDATE ${n} -- Query executed successfully.` }; }
+  if (lower.startsWith('delete')) { const n = Math.floor(Math.random() * 5) + 1; return { success: true, data: null, rows: 0, message: `DELETE ${n} -- Query executed successfully.` }; }
+  if (lower.startsWith('create')) return { success: true, data: null, rows: 0, message: 'CREATE TABLE -- Query executed successfully.' };
+  if (lower.startsWith('drop')) return { success: true, data: null, rows: 0, message: 'DROP -- Query executed successfully.' };
+  if (lower.startsWith('alter')) return { success: true, data: null, rows: 0, message: 'ALTER TABLE -- Query executed successfully.' };
+
+  // EXPLAIN
+  if (lower.startsWith('explain')) {
+    return {
+      success: true,
+      data: [
+        { 'QUERY PLAN': 'Seq Scan on users  (cost=0.00..10.50 rows=50 width=68)' },
+        { 'QUERY PLAN': '  Filter: (status = 1)' },
+        { 'QUERY PLAN': 'Planning Time: 0.085 ms' },
+        { 'QUERY PLAN': 'Execution Time: 0.245 ms' }
+      ],
+      columns: ['QUERY PLAN'],
+      rows: 4,
+      message: 'EXPLAIN -- Query executed successfully.'
+    };
+  }
+
+  return { success: false, data: null, columns: [], rows: 0, message: `ERROR: syntax error at or near "${sql.substring(0, 20)}..."` };
+}
+
+// ============================================
+//  Result Rendering
+// ============================================
+function renderResult(tab) {
+  const wrap = document.getElementById('resultTableWrap');
+  const info = document.getElementById('resultInfo');
+  const empty = document.getElementById('emptyState');
+
+  if (!tab || !tab.result || !tab.result.data || tab.result.data.length === 0) {
+    // Check if it's a DML message
+    if (tab && tab.result && tab.result.message && !tab.result.data) {
+      wrap.innerHTML = `<div class="empty-state"><i class="fas fa-check-circle" style="color:var(--success);opacity:.6"></i><p>${escHtml(tab.result.message)}</p></div>`;
+    } else {
+      wrap.innerHTML = `<div class="empty-state" id="emptyState"><i class="fas fa-table"></i><p>No results yet</p><div class="hint">Execute a query to see results (Ctrl+Enter)</div></div>`;
+    }
+    info.innerHTML = '';
+    document.getElementById('statusRows').innerHTML = '';
+    return;
+  }
+
+  const { data, columns } = tab.result;
+  const sort = tab.sort || { col: null, dir: null };
+
+  info.innerHTML = `<span><i class="fas fa-layer-group"></i> ${data.length} rows</span><span><i class="fas fa-columns"></i> ${columns.length} cols</span>`;
+
+  // Sort data
+  let sortedData = [...data];
+  if (sort.col !== null && sort.dir) {
+    sortedData.sort((a, b) => {
+      const av = a[columns[sort.col]] ?? '';
+      const bv = b[columns[sort.col]] ?? '';
+      if (av === null || av === undefined) return 1;
+      if (bv === null || bv === undefined) return -1;
+      if (typeof av === 'number' && typeof bv === 'number') return sort.dir === 'asc' ? av - bv : bv - av;
+      const cmp = String(av).localeCompare(String(bv));
+      return sort.dir === 'asc' ? cmp : -cmp;
+    });
+  }
+
+  // Determine type info for styling
+  const typeMap = getTypeMap(tab);
+
+  let html = '<table class="result-table"><thead><tr>';
+  columns.forEach((col, i) => {
+    const sortClass = sort.col === i ? (sort.dir === 'asc' ? 'sorted-asc' : 'sorted-desc') : '';
+    const sortIcon = sort.col === i ? (sort.dir === 'asc' ? 'fa-sort-up' : 'fa-sort-down') : 'fa-sort';
+    html += `<th class="${sortClass}" onclick="sortColumn(${i})">${escHtml(col)} <i class="fas ${sortIcon} sort-icon"></i></th>`;
+  });
+  html += '</tr></thead><tbody>';
+  sortedData.forEach(row => {
+    html += '<tr>';
+    columns.forEach((col, ci) => {
+      const val = row[col];
+      let cls = '';
+      if (val === null || val === undefined) cls = 'null';
+      else if (typeof val === 'number') cls = 'number';
+      else if (String(val).startsWith('$2b$')) cls = 'blob';
+      const display = val === null || val === undefined ? 'NULL' : escHtml(String(val));
+      html += `<td class="${cls}" title="${display}">${display}</td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+  document.getElementById('statusRows').innerHTML = `<i class="fas fa-table"></i> ${data.length} rows`;
+}
+
+function getTypeMap(tab) {
+  // Try to infer from schema
+  const map = {};
+  return map;
+}
+
+let lastSortCol = null, lastSortDir = 'asc';
+function sortColumn(colIndex) {
+  const tab = getActiveTab();
+  if (!tab || !tab.result) return;
+
+  if (lastSortCol === colIndex) {
+    lastSortDir = lastSortDir === 'asc' ? 'desc' : (lastSortDir === 'desc' ? null : 'asc');
+    if (!lastSortDir) lastSortCol = null;
+  } else {
+    lastSortCol = colIndex;
+    lastSortDir = 'asc';
+  }
+  tab.sort = { col: lastSortCol, dir: lastSortDir };
+  renderResult(tab);
+}
+
+function switchResultTab(el) {
+  document.querySelectorAll('.result-tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  const tab = el.dataset.tab;
+  document.getElementById('resultTableWrap').style.display = tab === 'result' ? '' : 'none';
+  document.getElementById('messagesPanel').style.display = tab === 'messages' ? '' : 'none';
+}
+
+// ============================================
+//  Messages
+// ============================================
+let messageStore = [];
+function addMessage(type, text) {
+  const now = new Date();
+  const time = now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  messageStore.push({ type, text, time });
+  const tab = getActiveTab();
+  if (tab) tab.messages = messageStore;
+  renderMessages();
+}
+
+function renderMessages() {
+  const panel = document.getElementById('messagesPanel');
+  panel.innerHTML = messageStore.map(m => {
+    const cls = m.type === 'ok' ? 'msg-ok' : m.type === 'err' ? 'msg-err' : 'msg-info';
+    const icon = m.type === 'ok' ? '✓' : m.type === 'err' ? '✗' : 'ℹ';
+    return `<div class="msg-row ${cls}"><span class="msg-time">[${m.time}]</span> ${icon} ${escHtml(m.text)}</div>`;
+  }).join('');
+  panel.scrollTop = panel.scrollHeight;
+}
+
+// ============================================
+//  Object Tree
+// ============================================
+function buildTree() {
+  const content = document.getElementById('treeContent');
+  let html = '';
+  DB_SCHEMA.databases.forEach(db => {
+    html += `<div class="tree-node" data-type="database" data-name="${db.name}">
+      <div class="tree-node-content" onclick="toggleTree(this)">
+        <span class="tree-toggle"><i class="fas fa-chevron-right"></i></span>
+        <span class="tree-icon icon-database"><i class="fas fa-database"></i></span>
+        <span class="tree-label">${db.name}</span>
+      </div>
+      <div class="tree-children">
+        <div class="tree-node" data-type="schema" data-name="${db.name}.public">
+          <div class="tree-node-content" onclick="toggleTree(this)" oncontextmenu="showCtxMenu(event,'schema','${db.name}')">
+            <span class="tree-toggle open"><i class="fas fa-chevron-right"></i></span>
+            <span class="tree-icon" style="color:var(--text-secondary)"><i class="fas fa-folder-open"></i></span>
+            <span class="tree-label">public</span>
+          </div>
+          <div class="tree-children open">`;
+
+    // Tables
+    html += `<div class="tree-node">
+      <div class="tree-node-content" onclick="toggleTree(this)">
+        <span class="tree-toggle open"><i class="fas fa-chevron-right"></i></span>
+        <span class="tree-icon" style="color:var(--text-muted)"><i class="fas fa-folder-open"></i></span>
+        <span class="tree-label">Tables</span>
+        <span class="badge">(${db.schemas[0].tables.length})</span>
+      </div>
+      <div class="tree-children open">`;
+    db.schemas[0].tables.forEach(table => {
+      html += buildTableNode(table, db.name);
+    });
+    html += `</div></div>`;
+
+    // Views
+    const views = db.schemas[0].views;
+    html += `<div class="tree-node">
+      <div class="tree-node-content" onclick="toggleTree(this)">
+        <span class="tree-toggle"><i class="fas fa-chevron-right"></i></span>
+        <span class="tree-icon" style="color:var(--text-muted)"><i class="fas fa-folder"></i></span>
+        <span class="tree-label">Views</span>
+        <span class="badge">(${views.length})</span>
+      </div>
+      <div class="tree-children">`;
+    views.forEach(v => {
+      html += `<div class="tree-node">
+        <div class="tree-node-content" oncontextmenu="showCtxMenu(event,'view','${db.name}','${v.name}')" ondblclick="ctxSelectTopView('${db.name}','${v.name}','${escAttr(v.definition)}')">
+          <span class="tree-toggle empty"><i class="fas fa-chevron-right"></i></span>
+          <span class="tree-icon icon-view"><i class="fas fa-eye"></i></span>
+          <span class="tree-label">${v.name}</span>
+        </div></div>`;
+    });
+    html += `</div></div>`;
+
+    // Procedures
+    const procs = db.schemas[0].procedures;
+    if (procs.length) {
+      html += `<div class="tree-node">
+        <div class="tree-node-content" onclick="toggleTree(this)">
+          <span class="tree-toggle"><i class="fas fa-chevron-right"></i></span>
+          <span class="tree-icon" style="color:var(--text-muted)"><i class="fas fa-folder"></i></span>
+          <span class="tree-label">Procedures</span>
+          <span class="badge">(${procs.length})</span>
+        </div>
+        <div class="tree-children">`;
+      procs.forEach(p => {
+        html += `<div class="tree-node">
+          <div class="tree-node-content" oncontextmenu="showCtxMenu(event,'procedure','${db.name}','${p.name}')">
+            <span class="tree-toggle empty"><i class="fas fa-chevron-right"></i></span>
+            <span class="tree-icon icon-procedure"><i class="fas fa-cogs"></i></span>
+            <span class="tree-label" title="${escAttr(p.name)}">${p.name}</span>
+          </div></div>`;
+      });
+      html += `</div></div>`;
+    }
+
+    // Functions
+    const funcs = db.schemas[0].functions;
+    if (funcs.length) {
+      html += `<div class="tree-node">
+        <div class="tree-node-content" onclick="toggleTree(this)">
+          <span class="tree-toggle"><i class="fas fa-chevron-right"></i></span>
+          <span class="tree-icon" style="color:var(--text-muted)"><i class="fas fa-folder"></i></span>
+          <span class="tree-label">Functions</span>
+          <span class="badge">(${funcs.length})</span>
+        </div>
+        <div class="tree-children">`;
+      funcs.forEach(f => {
+        html += `<div class="tree-node">
+          <div class="tree-node-content" oncontextmenu="showCtxMenu(event,'function','${db.name}','${f.name}')">
+            <span class="tree-toggle empty"><i class="fas fa-chevron-right"></i></span>
+            <span class="tree-icon icon-function"><i class="fas fa-fx"></i></span>
+            <span class="tree-label" title="${escAttr(f.name)}">${f.name}</span>
+          </div></div>`;
+      });
+      html += `</div></div>`;
+    }
+
+    html += `</div></div></div></div>`;
+  });
+  content.innerHTML = html;
+}
+
+function buildTableNode(table, dbName) {
+  let html = `<div class="tree-node">
+    <div class="tree-node-content" onclick="toggleTree(this)" oncontextmenu="showCtxMenu(event,'table','${dbName}','${table.name}')">
+      <span class="tree-toggle"><i class="fas fa-chevron-right"></i></span>
+      <span class="tree-icon icon-table"><i class="fas fa-table"></i></span>
+      <span class="tree-label">${table.name}</span>
+      <span class="badge">(${table.columns.length})</span>
+    </div>
+    <div class="tree-children">`;
+
+  // Columns
+  html += `<div class="tree-node">
+    <div class="tree-node-content" onclick="toggleTree(this)">
+      <span class="tree-toggle open"><i class="fas fa-chevron-right"></i></span>
+      <span class="tree-icon" style="color:var(--text-muted)"><i class="fas fa-folder-open"></i></span>
+      <span class="tree-label">Columns</span>
+    </div>
+    <div class="tree-children open">`;
+  table.columns.forEach(col => {
+    const icon = col.pk ? 'icon-column-pk fa-key' : 'icon-column fa-columns';
+    const pkBadge = col.pk ? ' <span style="color:var(--warning);font-size:10px">PK</span>' : '';
+    const nullBadge = col.nullable ? '' : ' <span style="color:var(--text-muted);font-size:10px">NN</span>';
+    html += `<div class="tree-node">
+      <div class="tree-node-content" title="${col.type}${col.nullable ? '' : ' NOT NULL'}${col.default ? ' DEFAULT ' + col.default : ''}">
+        <span class="tree-toggle empty"><i class="fas fa-chevron-right"></i></span>
+        <span class="tree-icon ${icon}"><i class="fas ${col.pk ? 'fa-key' : 'fa-columns'}"></i></span>
+        <span class="tree-label">${col.name}</span>${pkBadge}${nullBadge}
+        <span class="badge">${col.type}</span>
+      </div>
+    </div>`;
+  });
+  html += `</div></div>`;
+
+  // Indexes
+  if (table.indexes && table.indexes.length > 0) {
+    html += `<div class="tree-node">
+      <div class="tree-node-content" onclick="toggleTree(this)">
+        <span class="tree-toggle"><i class="fas fa-chevron-right"></i></span>
+        <span class="tree-icon" style="color:var(--text-muted)"><i class="fas fa-folder"></i></span>
+        <span class="tree-label">Indexes</span>
+        <span class="badge">(${table.indexes.length})</span>
+      </div>
+      <div class="tree-children">`;
+    table.indexes.forEach(idx => {
+      html += `<div class="tree-node">
+        <div class="tree-node-content">
+          <span class="tree-toggle empty"><i class="fas fa-chevron-right"></i></span>
+          <span class="tree-icon icon-index"><i class="fas fa-bolt"></i></span>
+          <span class="tree-label">${idx}</span>
+        </div>
+      </div>`;
+    });
+    html += `</div></div>`;
+  }
+
+  html += `</div></div>`;
+  return html;
+}
+
+function toggleTree(el) {
+  const node = el.closest('.tree-node');
+  const Children = node.querySelector(':scope > .tree-children');
+  const toggle = el.querySelector('.tree-toggle');
+  if (!Children || toggle.classList.contains('empty')) return;
+
+  const isOpen = Children.classList.contains('open');
+  Children.classList.toggle('open');
+  toggle.classList.toggle('open');
+
+  // Toggle folder icon
+  const folderIcon = el.querySelector('.tree-icon .fa-folder, .tree-icon .fa-folder-open');
+  if (folderIcon) {
+    folderIcon.classList.toggle('fa-folder');
+    folderIcon.classList.toggle('fa-folder-open');
+  }
+}
+
+function treeCollapseAll() {
+  document.querySelectorAll('.tree-children.open').forEach(el => el.classList.remove('open'));
+  document.querySelectorAll('.tree-toggle.open').forEach(el => el.classList.remove('open'));
+}
+
+function treeRefresh() {
+  buildTree();
+  showToast('Object tree refreshed', 'success');
+}
+
+function filterTree(text) {
+  const term = text.toLowerCase();
+  document.querySelectorAll('#treeContent .tree-node').forEach(node => {
+    const label = node.querySelector(':scope > .tree-node-content .tree-label');
+    if (!label) return;
+    const name = label.textContent.toLowerCase();
+    const childContent = node.querySelector('.tree-children');
+    if (name.includes(term) || !term) {
+      node.style.display = '';
+      // show parents
+      let parent = node.parentElement.closest('.tree-node');
+      while (parent) {
+        parent.style.display = '';
+        parent = parent.parentElement.closest('.tree-node');
+      }
+    } else if (childContent && childContent.textContent.toLowerCase().includes(term)) {
+      node.style.display = '';
+    } else {
+      node.style.display = 'none';
+    }
+  });
+}
+
+// ============================================
+//  Context Menu
+// ============================================
+function showCtxMenu(e, type, dbName, objName) {
+  e.preventDefault();
+  e.stopPropagation();
+  state.treeContext = { type, dbName, objName };
+  const menu = document.getElementById('ctxMenu');
+  menu.style.left = e.clientX + 'px';
+  menu.style.top = e.clientY + 'px';
+  menu.classList.add('show');
+
+  // Select the clicked node
+  document.querySelectorAll('.tree-node-content.selected').forEach(n => n.classList.remove('selected'));
+  e.target.closest('.tree-node-content')?.classList.add('selected');
+}
+
+document.addEventListener('click', () => {
+  document.getElementById('ctxMenu').classList.remove('show');
+  document.querySelectorAll('.tree-node-content.selected').forEach(n => n.classList.remove('selected'));
+});
+
+function ctxSelectTop() {
+  const ctx = state.treeContext;
+  if (!ctx || ctx.type === 'table') {
+    setEditor(`SELECT * FROM ${ctx.objName}\nLIMIT 1000;`);
+  }
+}
+
+function ctxSelectAll() {
+  const ctx = state.treeContext;
+  if (ctx && ctx.objName) {
+    setEditor(`SELECT * FROM ${ctx.objName};`);
+  }
+}
+
+function ctxInsert() {
+  const ctx = state.treeContext;
+  if (!ctx) return;
+  const db = DB_SCHEMA.databases.find(d => d.name === ctx.dbName);
+  if (!db) return;
+  const schema = db.schemas[0];
+  if (ctx.type === 'table') {
+    const table = schema.tables.find(t => t.name === ctx.objName);
+    if (table) {
+      const cols = table.columns.filter(c => !c.pk || c.type !== 'serial' && c.type !== 'uuid' && c.type !== 'bigserial').map(c => c.name);
+      const vals = cols.map((c, i) => {
+        const col = table.columns.find(cc => cc.name === c);
+        if (col.type.startsWith('int') || col.type === 'serial' || col.type === 'numeric' || col.type === 'bigserial') return `0`;
+        if (col.type === 'boolean') return 'true';
+        if (col.type.startsWith('timestamp')) return "'2024-01-01 00:00:00'";
+        return `'value${i + 1}'`;
+      });
+      setEditor(`INSERT INTO ${ctx.objName} (${cols.join(', ')})\nVALUES (${vals.join(', ')});`);
+    }
+  }
+}
+
+function ctxUpdate() {
+  const ctx = state.treeContext;
+  if (ctx && ctx.objName) {
+    setEditor(`UPDATE ${ctx.objName}\nSET column1 = value1\nWHERE condition;\n\n-- Warning: Always use WHERE clause with UPDATE!`);
+  }
+}
+
+function ctxDelete() {
+  const ctx = state.treeContext;
+  if (ctx && ctx.objName) {
+    setEditor(`DELETE FROM ${ctx.objName}\nWHERE condition;\n\n-- Warning: Always use WHERE clause with DELETE!`);
+  }
+}
+
+function ctxCopyName() {
+  const ctx = state.treeContext;
+  if (ctx?.objName) {
+    navigator.clipboard?.writeText(ctx.objName);
+    showToast(`Copied: ${ctx.objName}`, 'success');
+  } else if (ctx?.dbName) {
+    navigator.clipboard?.writeText(ctx.dbName);
+    showToast(`Copied: ${ctx.dbName}`, 'success');
+  }
+}
+
+function ctxScriptCreate() {
+  const ctx = state.treeContext;
+  if (!ctx || ctx.type !== 'table') { showToast('Only tables supported', 'info'); return; }
+  const db = DB_SCHEMA.databases.find(d => d.name === ctx.dbName);
+  const table = db?.schemas[0].tables.find(t => t.name === ctx.objName);
+  if (!table) return;
+  let sql = `CREATE TABLE ${ctx.objName} (\n`;
+  sql += table.columns.map(c => {
+    let def = `  ${c.name} ${c.type}`;
+    if (c.pk) def += ' PRIMARY KEY';
+    if (!c.nullable && !c.pk) def += ' NOT NULL';
+    return def;
+  }).join(',\n');
+  sql += '\n);\n';
+  setEditor(sql);
+}
+
+function ctxRefresh() {
+  treeRefresh();
+}
+
+function ctxProperties() {
+  const ctx = state.treeContext;
+  if (!ctx) return;
+  if (ctx.type === 'table') {
+    const db = DB_SCHEMA.databases.find(d => d.name === ctx.dbName);
+    const table = db?.schemas[0].tables.find(t => t.name === ctx.objName);
+    if (table) {
+      setEditor(`-- Table: ${ctx.objName}\n-- Schema: public\n-- Database: ${ctx.dbName}\n-- Columns: ${table.columns.length}\n-- Indexes: ${table.indexes?.length || 0}\n\n` +
+        table.columns.map(c =>
+          `-- ${c.name} ${c.type}${c.pk ? ' [PK]' : ''}${c.nullable ? '' : ' [NOT NULL]'}${c.default ? ' [DEFAULT: ' + c.default + ']' : ''}`
+        ).join('\n'));
+    }
+  }
+}
+
+function setEditor(sql) {
+  const editor = document.getElementById('codeEditor');
+  editor.value = sql;
+  editor.dispatchEvent(new Event('input'));
+  editor.focus();
+}
+
+// ============================================
+//  Utility Functions
+// ============================================
+function escHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+function escAttr(str) {
+  return str.replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function formatSQL() {
+  const editor = document.getElementById('codeEditor');
+  let sql = editor.value;
+  // Basic formatting
+  const keywords = ['SELECT', 'FROM', 'WHERE', 'AND', 'OR', 'ORDER BY', 'GROUP BY', 'HAVING', 'INSERT INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE FROM', 'JOIN', 'LEFT JOIN', 'RIGHT JOIN', 'INNER JOIN', 'ON', 'LIMIT', 'OFFSET', 'CREATE TABLE', 'ALTER TABLE', 'DROP TABLE', 'AS', 'DISTINCT', 'CASE', 'WHEN', 'THEN', 'ELSE', 'END', 'UNION', 'EXCEPT', 'INTERSECT'];
+  keywords.forEach(kw => {
+    const regex = new RegExp(`\\b${kw.replace(/ /g, '\\s+')}\\b`, 'gi');
+    sql = sql.replace(regex, '\n' + kw);
+  });
+  // Clean up
+  sql = sql.replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n').trim();
+  // Indent
+  const lines = sql.split('\n');
+  const result = [];
+  const indentKeys = ['SELECT', 'SET', 'VALUES', 'AND', 'OR'];
+  const dedentKeys = ['FROM', 'WHERE', 'ORDER BY', 'GROUP BY', 'HAVING', 'LIMIT', 'UNION'];
+  let indent = 0;
+  lines.forEach(line => {
+    const trimmed = line.trim();
+    if (!trimmed) { result.push(''); return; }
+    const upper = trimmed.split(/\s+/)[0];
+    if (dedentKeys.includes(trimmed.split(' ')[0] + (trimmed.split(' ')[1] ? ' ' + trimmed.split(' ')[1] : ''))) indent = Math.max(0, indent - 1);
+    if (dedentKeys.some(k => trimmed.toUpperCase().startsWith(k))) indent = Math.max(0, indent - 1);
+    result.push('  '.repeat(indent) + trimmed);
+    if (indentKeys.some(k => trimmed.toUpperCase().startsWith(k))) indent++;
+  });
+  editor.value = result.join('\n');
+  editor.dispatchEvent(new Event('input'));
+  showToast('SQL formatted', 'success');
+}
+
+function clearEditor() {
+  setEditor('');
+  const tab = getActiveTab();
+  if (tab) { tab.result = null; tab.messages = []; }
+  renderResult(tab || {});
+  document.getElementById('statusRows').innerHTML = '';
+  document.getElementById('statusTime').innerHTML = '';
+}
+
+function exportResults() {
+  const tab = getActiveTab();
+  if (!tab?.result?.data?.length) { showToast('No results to export', 'info'); return; }
+  const { data, columns } = tab.result;
+  let csv = columns.join(',') + '\n';
+  data.forEach(row => {
+    csv += columns.map(c => {
+      const v = row[c];
+      if (v === null || v === undefined) return '';
+      const s = String(v);
+      return s.includes(',') || s.includes('"') ? `"${s.replace(/"/g, '""')}"` : s;
+    }).join(',') + '\n';
+  });
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'query_result.csv'; a.click();
+  URL.revokeObjectURL(url);
+  showToast('Exported as CSV', 'success');
+}
+
+function showToast(message, type = 'info') {
+  const container = document.getElementById('toastContainer');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  const icons = { success: 'fa-check-circle', error: 'fa-exclamation-circle', info: 'fa-info-circle' };
+  const colors = { success: 'var(--success)', error: 'var(--error)', info: 'var(--accent)' };
+  toast.innerHTML = `<i class="fas ${icons[type]}" style="color:${colors[type]}"></i> ${message}`;
+  container.appendChild(toast);
+  setTimeout(() => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 300); }, 2500);
+}
+
+function showConnections() {
+  document.getElementById('connModal').classList.add('show');
+}
+
+function hideModal(id) {
+  document.getElementById(id).classList.remove('show');
+}
+
+function testConnection() {
+  showToast('Testing connection...', 'info');
+  setTimeout(() => showToast('Connection successful!', 'success'), 800);
+}
+
+function connectDB() {
+  const host = document.getElementById('mHost').value;
+  const port = document.getElementById('mPort').value;
+  const db = document.getElementById('mDb').value;
+  hideModal('connModal');
+  document.getElementById('statusConn').innerHTML = `<i class="fas fa-plug"></i> ${host}:${port}`;
+  document.getElementById('statusDb').innerHTML = `<i class="fas fa-database"></i> ${db}`;
+  showToast(`Connected to ${host}:${port}/${db}`, 'success');
+}
+
+function showHistory() {
+  const tab = getActiveTab();
+  if (tab && tab.messages?.length) {
+    // Switch to messages tab
+    document.querySelector('.result-tab[data-tab="messages"]').click();
+    showToast('Showing query messages', 'info');
+  } else {
+    showToast('No query history for current tab', 'info');
+  }
+}
+
+// Double-click on a table to SELECT TOP
+document.addEventListener('dblclick', (e) => {
+  const nodeContent = e.target.closest('.tree-node-content');
+  if (!nodeContent) return;
+  const node = nodeContent.closest('.tree-node');
+  if (!node) return;
+  const tableName = node.querySelector('.tree-label')?.textContent;
+  if (!tableName) return;
+  // Check if it's a table (has icon-table)
+  if (nodeContent.querySelector('.icon-table')) {
+    setEditor(`SELECT *\nFROM ${tableName}\nLIMIT 1000;`);
+    executeQuery();
+  }
+});
+
+// Connection selector
+document.getElementById('connSelect').addEventListener('change', (e) => {
+  const val = e.target.value;
+  const connections = {
+    local: { host: 'localhost', port: '5432', db: 'postgres' },
+    staging: { host: 'staging-db', port: '5432', db: 'app_db' },
+    analytics: { host: 'analytics', port: '3306', db: 'reports' }
+  };
+  const c = connections[val];
+  if (c) {
+    document.getElementById('statusConn').innerHTML = `<i class="fas fa-plug"></i> ${c.host}:${c.port}`;
+    document.getElementById('statusDb').innerHTML = `<i class="fas fa-database"></i> ${c.db}`;
+    showToast(`Switched to ${c.host}:${c.port}/${c.db}`, 'success');
+  }
+});
+
+// ============================================
+//  Initialize
+// ============================================
+buildTree();
+createTab(`SELECT u.id, u.username, u.email, u.full_name, u.status,\n       COUNT(o.id) AS order_count,\n       COALESCE(SUM(o.total_amount), 0) AS total_spent\nFROM users u\nLEFT JOIN orders o ON u.id = o.user_id\nGROUP BY u.id, u.username, u.email, u.full_name, u.status\nORDER BY total_spent DESC\nLIMIT 20;`, 'User Orders Summary');
+
+// Execute the initial query automatically
+setTimeout(() => executeQuery(), 500);
+</script>
+</body>
+</html>
